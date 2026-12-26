@@ -34,3 +34,18 @@ jobs:
           node-version: '24.22.0'
       - run: node --test cloud/test.mjs scripts/check-cloud-client.mjs
       - run: node --max-old-space-size=144 cloud/check-install.mjs
+      - name: Verify the isolated cloud container
+        working-directory: cloud
+        run: |
+          export NOCTLUME_SECRET_PATH="$RUNNER_TEMP/empty-noctlume-test-secret"
+          touch "$NOCTLUME_SECRET_PATH"
+          chmod 0444 "$NOCTLUME_SECRET_PATH"
+          export COMPOSE_PROJECT_NAME="noctlume-test-$GITHUB_RUN_ID"
+          trap 'docker compose down --volumes' EXIT
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 90
+          curl --fail --silent http://127.0.0.1:8787/healthz | grep -q '"ok":true'
+          docker compose exec -T cloud node admin.mjs check
+          docker compose restart cloud
+          docker compose up --wait --wait-timeout 90
+          curl --fail --silent http://127.0.0.1:8787/healthz | grep -q '"ok":true'

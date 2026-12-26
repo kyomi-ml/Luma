@@ -1,0 +1,29 @@
+services:
+  cloud:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NOCTLUME_HOST_PORT:-8787}:8787"
+    environment:
+      NOCTLUME_CLIENT_ID: "${NOCTLUME_CLIENT_ID:-}"
+      NOCTLUME_CLIENT_SECRET_FILE: /run/secrets/yandex
+      NOCTLUME_ORIGIN: "${NOCTLUME_ORIGIN:-http://127.0.0.1:8787}"
+      NOCTLUME_QUOTA_MIB: "${NOCTLUME_QUOTA_MIB:-20480}"
+      NOCTLUME_LIMIT_MIB: "${NOCTLUME_LIMIT_MIB:-102400}"
+      NOCTLUME_RESERVE_MIB: "${NOCTLUME_RESERVE_MIB:-1024}"
+    secrets:
+      - yandex
+    volumes:
+      - library:/data
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+volumes:
+  library:
+secrets:
+  yandex:
+    file: "${NOCTLUME_SECRET_PATH:?Set NOCTLUME_SECRET_PATH to the Yandex OAuth secret file}"

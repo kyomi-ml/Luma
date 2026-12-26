@@ -370,7 +370,7 @@ function App({ warning }) {
   }
   const p = usePlayer({ resolve, notice, settings, chart, files, change })
   const now = p.selected
-  const personal = usePersonalCloud({ account, p, files, settings, change, lists, saveList, notice })
+  const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice })
   const stems = useSeparation(p, notice)
   const integration = useIntegrations(p, settings, notice)
   const experience = useExperience(settings, p, notice)

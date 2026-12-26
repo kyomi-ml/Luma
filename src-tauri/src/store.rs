@@ -179,6 +179,13 @@ fn read_state(c: &Connection) -> Result<Value> {
     for name in COLLECTIONS {
         result[name] = get_rows(c, name)?;
     }
+    result["lists"] = read_playlists(c)?;
+    let (slot,point):(Option<i64>,String)=c.query_row("SELECT e.slot,p.resume FROM playback p LEFT JOIN entries e ON p.current_id=e.id WHERE singleton=1",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    result["position"] = json!(slot.unwrap_or(0));
+    result["resume"] = serde_json::from_str(&point)?;
+    Ok(result)
+}
+fn read_playlists(c: &Connection) -> Result<Value> {
     let mut lists = Vec::new();
     let mut stmt =
         c.prepare("SELECT name,metadata FROM collections WHERE name LIKE 'list:%' ORDER BY name")?;
@@ -188,11 +195,7 @@ fn read_state(c: &Connection) -> Result<Value> {
         meta["tracks"] = get_rows(c, row.get_ref(0)?.as_str()?)?;
         lists.push(meta);
     }
-    result["lists"] = Value::Array(lists);
-    let (slot,point):(Option<i64>,String)=c.query_row("SELECT e.slot,p.resume FROM playback p LEFT JOIN entries e ON p.current_id=e.id WHERE singleton=1",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
-    result["position"] = json!(slot.unwrap_or(0));
-    result["resume"] = serde_json::from_str(&point)?;
-    Ok(result)
+    Ok(Value::Array(lists))
 }
 fn save_playback(c: &Connection, slot: i64, point: &Value) -> Result<()> {
     let entry: Option<i64> = c

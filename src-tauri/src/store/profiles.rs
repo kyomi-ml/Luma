@@ -454,6 +454,24 @@ impl Hub {
                     |r| r.get(0),
                 )?;
                 let mut context = json!({"uid":uid});
+                if request["op"] == "syncPlaylists" {
+                    // Use one verified SQLite snapshot. No renderer-provided list,
+                    // digest or file path is authoritative for automatic exchange.
+                    let mut q = tx.prepare(
+                        "SELECT location.key, json_extract(entry.value,'$.digest')
+                         FROM json_each((SELECT data FROM device.device_values WHERE key='files')) AS entry
+                         JOIN device.locations AS location ON location.key=json_extract(entry.value,'$.file')
+                         WHERE entry.type='object' AND location.owner=?
+                         AND json_type(entry.value,'$.digest')='text'",
+                    )?;
+                    let owned = q
+                        .query_map([owner], |r| {
+                            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    context["owned"] = json!(owned);
+                    context["playlists"] = read_playlists(&tx)?;
+                }
                 if request["op"] == "owned" {
                     let mut q = tx.prepare("SELECT key FROM device.locations WHERE owner=?")?;
                     let keys = q

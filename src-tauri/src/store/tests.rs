@@ -365,10 +365,28 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
         hub.run(&v5, "cloudContext", request(&a))?["source"]["path"],
         "track.wav"
     );
+    let sync = |profile: &Value| json!({"epoch":profile["epoch"],"op":"syncPlaylists"});
+    let lists = json!([{"id":"private","title":"Synthetic","tracks":[{"id":"1"}]}]);
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":a["epoch"],"value":{"lists":lists,"files":[
+            {"file":"x","digest":"mine"},{"file":"missing","digest":"unknown"}
+        ]}}),
+    )?;
+    let context = hub.run(&v5, "cloudContext", sync(&a))?;
+    assert_eq!(context["owned"], json!([["x", "mine"]]));
+    assert_eq!(context["playlists"], lists);
+    assert!(!context.to_string().contains("track.wav"));
     let b = hub.run(&v5, "profileOpen", open(78))?;
+    assert!(hub.run(&v5, "cloudContext", sync(&a)).is_err());
+    let context = hub.run(&v5, "cloudContext", sync(&b))?;
+    assert_eq!(context["owned"], json!([]));
+    assert_eq!(context["playlists"], json!([]));
     assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
     assert!(hub.run(&v5, "cloudContext", request(&b)).is_err());
     let local = hub.run(&v5, "profileOpen", json!({}))?;
+    assert!(hub.run(&v5, "cloudContext", sync(&local)).is_err());
     assert!(hub.run(&v5, "cloudContext", request(&local)).is_err());
     drop(hub);
     fs::remove_dir_all(dir)?;

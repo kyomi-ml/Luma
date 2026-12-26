@@ -11,7 +11,7 @@
     "build": "node scripts/icon.mjs && vite build",
     "package:portable": "npm run package:win && node scripts/launcher.mjs && python scripts/portable.py",
     "package:win": "npm run build && node scripts/build-native.mjs && node scripts/package-windows.mjs",
-    "test": "node scripts/check-home130.mjs && node scripts/check-audio150.mjs && node scripts/check-replay.mjs && node scripts/check-sense.mjs && node scripts/check-local-catalog.mjs && node scripts/check-track-window.mjs && node scripts/check-models.mjs && node scripts/check-mix.mjs && node scripts/check-library.mjs && node scripts/check-auth.mjs && node scripts/check-extras.mjs && node scripts/check-features.mjs && node scripts/check-storage.mjs && node scripts/check-health070.mjs && node scripts/check-folders070.mjs && node scripts/check-sound-next.mjs && node --test cloud/test.mjs scripts/check-cloud-client.mjs",
+    "test": "node scripts/check-home130.mjs && node scripts/check-audio150.mjs && node scripts/check-replay.mjs && node scripts/check-sense.mjs && node scripts/check-cloud180.mjs && node scripts/check-local-catalog.mjs && node scripts/check-track-window.mjs && node scripts/check-models.mjs && node scripts/check-mix.mjs && node scripts/check-library.mjs && node scripts/check-auth.mjs && node scripts/check-extras.mjs && node scripts/check-features.mjs && node scripts/check-storage.mjs && node scripts/check-health070.mjs && node scripts/check-folders070.mjs && node scripts/check-sound-next.mjs && node --test cloud/test.mjs scripts/check-cloud-client.mjs",
     "test:ui":"node scripts/check-tauri.mjs"
   },
   "dependencies": {

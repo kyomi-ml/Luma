@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!server.mjs
+!store.mjs
+!auth.mjs
+!input.mjs
+!uploads.mjs
+!admin.mjs
+!container.mjs

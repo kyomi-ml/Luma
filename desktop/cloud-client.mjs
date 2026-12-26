@@ -13,6 +13,8 @@ import {
 import { open, stat, rm, rename } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { planPlaylists } from './playlist-sync.mjs'
+import { parseState } from '../cloud/input.mjs'
 
 const validId = /^[a-f0-9]{64}$/
 const resource = /^[a-f0-9]{32}$/
@@ -48,6 +50,7 @@ export function createPersonalCloud({
 }) {
   let pending = null,
     transfer = null,
+    exchanging = null,
     session = new AbortController()
   const current = () => String(account()?.uid ?? '')
   const root = (uid) => join(data, 'cloud-v1', uid)
@@ -57,12 +60,38 @@ export function createPersonalCloud({
     const saved = JSON.parse(safeStorage.decryptString(readFileSync(key(uid))))
     return saved.base === base && saved.uid === uid ? saved : null
   }
+  const consentFile = (uid) => join(root(uid), 'playlist-sync.bin')
+  function consent(uid, deviceId) {
+    if (!resource.test(deviceId)) return null
+    try {
+      const value = JSON.parse(safeStorage.decryptString(readFileSync(consentFile(uid))))
+      if (
+        value.uid === uid &&
+        value.base === base &&
+        value.deviceId === deviceId &&
+        typeof value.enabled === 'boolean' &&
+        Array.isArray(value.seen) &&
+        value.seen.every((hash) => validId.test(hash))
+      )
+        return value
+    } catch {}
+    return null
+  }
+  function writeConsent(uid, deviceId, enabled, seen) {
+    const path = consentFile(uid)
+    writeFileSync(
+      path + '.tmp',
+      safeStorage.encryptString(JSON.stringify({ uid, base, deviceId, enabled, seen })),
+    )
+    renameSync(path + '.tmp', path)
+  }
   function disconnect(forget = true) {
     const uid = current()
     pending = null
     session.abort()
     session = new AbortController()
     transfer?.abort()
+    exchanging?.abort()
     if (forget && /^\d{1,32}$/.test(uid)) rmSync(key(uid), { force: true })
   }
   function offline(uid) {
@@ -99,10 +128,76 @@ export function createPersonalCloud({
     requireValue(current() === uid)
     if (!r.ok) {
       const error = await r.json().catch(() => ({}))
+      signal.throwIfAborted()
+      requireValue(current() === uid)
       if (r.status === 401 && credential && saved(uid)?.token === credential.token) disconnect()
-      throw Error(error.message || 'Сервер отклонил запрос. Обновите список и повторите.')
+      const failure = Error(error.message || 'Сервер отклонил запрос. Обновите список и повторите.')
+      if (r.status === 409 && error.error === 'conflict') failure.code = 'conflict'
+      throw failure
     }
-    return route.startsWith('/files/') && ['GET', 'HEAD'].includes(method) ? r : r.json()
+    if (route.startsWith('/files/') && ['GET', 'HEAD'].includes(method)) return r
+    const reply = await r.json()
+    signal.throwIfAborted()
+    requireValue(current() === uid)
+    return reply
+  }
+  async function exchange(context, deviceId, signal) {
+    const { uid } = context
+    const sessionToken = saved(uid)?.token
+    const previous = consent(uid, deviceId)
+    requireValue(
+      previous?.enabled && sessionToken && Array.isArray(context.owned),
+      'Включите обмен плейлистами на этом ПК.',
+    )
+    const check = () => {
+      signal.throwIfAborted()
+      const now = saved(uid)
+      requireValue(
+        uid === current() &&
+          !account()?.offline &&
+          now?.deviceId === deviceId &&
+          now.token === sessionToken &&
+          consent(uid, deviceId)?.enabled,
+        'Обмен приостановлен. Проверьте подключение профиля.',
+      )
+    }
+    const api = (path, method, body) => {
+      check()
+      return send(uid, path, method, body, {}, signal)
+    }
+    const me = await api('/me')
+    requireValue(me.account?.id === uid && me.deviceId === deviceId, 'Сменился профиль облака.')
+    for (let attempt = 0; ; attempt++) {
+      const state = await api('/state')
+      const media = await api('/files')
+      const available = new Set(media.files.map((t) => t.id))
+      const plan = planPlaylists({
+        state,
+        playlists: context.playlists,
+        owned: new Map(context.owned),
+        available,
+        seen: new Set(previous.seen),
+      })
+      const { data, confirmed, ...result } = plan
+      let snapshot = state
+      if (result.sent) {
+        try {
+          snapshot = await api('/state', 'PUT', { revision: state.revision, data })
+        } catch (error) {
+          if (error.code === 'conflict' && !attempt) continue
+          throw error
+        }
+        requireValue(
+          snapshot.revision === state.revision + 1 &&
+            parseState(snapshot.data, available) === parseState(data, available),
+          'Сервер не подтвердил версию плейлистов. Обновите облако.',
+        )
+      }
+      check()
+      if (JSON.stringify(previous.seen) !== JSON.stringify(confirmed))
+        writeConsent(uid, deviceId, true, confirmed)
+      return { snapshot, ...result }
+    }
   }
   async function upload(uid, context, q, signal) {
     const path = context.source?.path
@@ -215,7 +310,33 @@ export function createPersonalCloud({
               localOnly: true,
             })
           }
-        return { connected: !!saved(uid), local: [...disk.keys()], cached }
+        const credential = saved(uid)
+        const deviceId = credential?.deviceId
+        return {
+          connected: !!credential,
+          deviceId,
+          playlistEnabled: !!consent(uid, deviceId)?.enabled,
+          local: [...disk.keys()],
+          cached,
+        }
+      }
+      case 'playlistConsent': {
+        const { deviceId, enabled } = q
+        requireValue(
+          resource.test(deviceId) && saved(uid)?.deviceId === deviceId && typeof enabled === 'boolean',
+        )
+        exchanging?.abort()
+        writeConsent(uid, deviceId, enabled, consent(uid, deviceId)?.seen || [])
+        return { enabled }
+      }
+      case 'syncPlaylists': {
+        requireValue(!exchanging && !transfer, 'Дождитесь окончания передачи или остановите её.')
+        const active = (exchanging = new AbortController())
+        try {
+          return await exchange(context, q.deviceId, active.signal)
+        } finally {
+          if (exchanging === active) exchanging = null
+        }
       }
       case 'owned':
         return context.keys
@@ -251,6 +372,7 @@ export function createPersonalCloud({
       }
       case 'cancel':
         transfer?.abort()
+        exchanging?.abort()
         return
       case 'upload':
       case 'download': {
