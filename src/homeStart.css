@@ -1,0 +1,132 @@
+.homeStart {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  display: flex;
+  gap: 18px 26px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: clamp(16px, 2.4cqw, 26px);
+  border: 1px solid var(--hair);
+  border-radius: var(--panel);
+  box-shadow: var(--rim);
+  background: linear-gradient(112deg, #303030ee, #1a1a1aec 64%, #252525cc);
+}
+.homeStart::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  --center: calc(100% - 103px) 20px;
+  opacity: 0.26;
+  background:
+    repeating-radial-gradient(
+      circle at var(--center),
+      transparent 0 2px,
+      #ffffff26 2px 3px,
+      transparent 3px 5px
+    ),
+    conic-gradient(
+      from 25deg at var(--center),
+      transparent,
+      #fff5 18%,
+      transparent 36% 50%,
+      #fff8 66%,
+      transparent 85%
+    );
+  mask-image: radial-gradient(circle at var(--center), black 170px, transparent 176px);
+}
+.homeStart > div:first-child {
+  flex: 1 1 300px;
+}
+.homeStart h2 {
+  margin: 0 0 6px;
+  letter-spacing: -0.025em;
+  font-size: clamp(20px, 2.5cqw, 24px);
+}
+.homeStart p {
+  color: #d3d3d3;
+  font-size: 14px;
+  max-width: 46ch;
+}
+.homeStartActions,
+.layoutFiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.homeStart .round,
+.layoutFiles .round,
+.homeStart .skipStart {
+  min-height: 40px;
+  padding-inline: 14px;
+  white-space: normal;
+}
+.homeStart .skipStart {
+  color: #ddd;
+  border-radius: 20px;
+}
+.homeStart .skipStart:hover {
+  background: #ffffff10;
+  color: white;
+}
+.layoutTransfer {
+  margin: 10px 0 6px;
+  border-bottom: 1px solid var(--hair);
+}
+.layoutFiles .round {
+  flex: 1 1 104px;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.layoutTransfer p {
+  overflow-wrap: anywhere;
+}
+.homeStart button:focus-visible,
+.customize :is(select, button):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.customize :is(select, button) {
+  scroll-margin-block: 8px 84px;
+}
+.shell[data-solid] .homeStart {
+  background: #252525;
+}
+@container (max-width: 480px) {
+  .homeStartActions {
+    width: 100%;
+  }
+  .homeStartActions .round {
+    flex: 1 1 150px;
+  }
+  .homeStartActions .skipStart {
+    flex-basis: 100%;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .homeStart {
+    background: #252525;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .homeStart button,
+  .customize button {
+    transition: none;
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .homeStart button,
+  .layoutFiles button {
+    border: 1px solid ButtonText;
+  }
+  .homeStart::before {
+    display: none;
+  }
+}

@@ -22,37 +22,9 @@ import { Button, IconButton as Icon } from './panels'
 import { Wave } from './graphics'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { engine, unique } from './player'
-
-const names = {
-  resume: 'Продолжить',
-  wave: 'Моя волна',
-  recent: 'Недавно слушали',
-  repeat: 'На повторе',
-  lists: 'Мои плейлисты',
-  albums: 'Альбомы из чарта',
-  chart: 'Чарт Яндекс Музыки',
-  files: 'На устройстве',
-  releases: 'Новые релизы',
-}
-const pages = {
-  home: 'Главная',
-  library: 'Медиатека',
-  likes: 'Мне нравится',
-  files: 'Мои файлы',
-  lists: 'Плейлисты',
-  history: 'История',
-  browse: 'Поиск',
-}
-export const defaultLayout = { order: Object.keys(names), hidden: [], start: 'home' }
-export function layoutOf(raw) {
-  return {
-    order: [...new Set([...(Array.isArray(raw?.order) ? raw.order : []), ...defaultLayout.order])].filter(
-      (k) => Object.hasOwn(names, k),
-    ),
-    hidden: Array.isArray(raw?.hidden) ? raw.hidden : [],
-    start: Object.hasOwn(pages, raw?.start) ? raw.start : 'home',
-  }
-}
+import { HomeStart, LayoutTransfer } from './HomeStart'
+import { defaultLayout, names, pages } from './homeLayout.mjs'
+export { defaultLayout, layoutOf } from './homeLayout.mjs'
 
 export function Customize({ value, change, save, cancel }) {
   const move = (id, to) => {
@@ -72,6 +44,7 @@ export function Customize({ value, change, save, cancel }) {
       <label className="field">
         При запуске{' '}
         <select
+          autoFocus
           aria-label="Стартовый раздел"
           value={value.start}
           onChange={(e) => change({ ...value, start: e.target.value })}
@@ -83,9 +56,8 @@ export function Customize({ value, change, save, cancel }) {
           ))}
         </select>
       </label>
-      <p className="muted">
-        Перетащите блок или используйте стрелки. Разделы без музыки появятся после добавления треков.
-      </p>
+      <LayoutTransfer value={value} change={change} />
+      <p className="muted">Перетащите блок или используйте стрелки.</p>
       {value.order.map((id, i) => (
         <div
           className="layoutItem"
@@ -184,6 +156,8 @@ export function Home({
   layout,
   customize,
   editing,
+  welcome,
+  chooseStart,
   p,
   account,
   files,
@@ -211,17 +185,26 @@ export function Home({
     for (const t of p.history) if (!t.failed) counts.set(t.id, 1 + (counts.get(t.id) || 0))
     return recent.filter((t) => counts.get(t.id) > 1).sort((a, b) => counts.get(b.id) - counts.get(a.id))
   }, [recent, p.history])
+  const customizeButton = useRef(null)
+  const wasEditing = useRef(false)
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing && document.activeElement === document.body)
+      customizeButton.current?.focus({ preventScroll: true })
+    wasEditing.current = editing
+  }, [editing])
+  const introductory =
+    welcome === 'offer' && !editing && !account && !files.length && !lists.length && !recent.length
   const heading = (
     <header className="homeHead section">
       <h1>Главная</h1>
       <div className="hrow">
-        {!account && !files.length && !recent.length && (
+        {!introductory && !account && !files.length && !recent.length && (
           <button className="plainLink" title="Добавить файлы" onClick={importFiles}>
             <FolderPlus />
             Добавить файлы
           </button>
         )}
-        <button className="customButton" aria-label="Настроить главную" onClick={customize}>
+        <button ref={customizeButton} className="customButton" aria-label="Настроить главную" onClick={customize}>
           <SlidersHorizontal />
           {editing ? 'Готово' : 'Настроить'}
         </button>
@@ -350,6 +333,15 @@ export function Home({
   return (
     <div className="homeView">
       {heading}
+      {introductory && (
+        <HomeStart
+          movement={movement}
+          choose={(source) => {
+            if (!source) customizeButton.current?.focus({ preventScroll: true })
+            chooseStart(source)
+          }}
+        />
+      )}
       {active.map((k) => (
         <div key={k} className={'block block-' + k}>
           {blocks[k]}
@@ -361,7 +353,7 @@ export function Home({
           Нет доступных блоков<Button onClick={customize}>Выбрать блоки</Button>
         </div>
       )}
-      {!account && !files.length && (
+      {welcome === 'existing' && !account && !files.length && (
         <div className="welcomeFoot">
           <UserRound />
           <div className="grow">

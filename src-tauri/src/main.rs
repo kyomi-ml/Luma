@@ -337,7 +337,11 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         "exportPrefs" => {
             if let Some(f) = rfd::AsyncFileDialog::new()
                 .set_parent(&window)
-                .set_file_name("noctlume.json")
+                .set_file_name(if args[1] == "home" {
+                    "noctlume-home.json"
+                } else {
+                    "noctlume.json"
+                })
                 .add_filter("JSON", &["json"])
                 .save_file()
                 .await

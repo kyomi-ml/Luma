@@ -258,6 +258,8 @@ function App({ warning }) {
   const [profile, setProfile] = useState(() => storedValue('profile', {}))
   const [account, setUser] = useState(profile.account)
   const [layout, storeLayout] = saved('homeLayout', defaultLayout)
+  const [welcome, setWelcome] = useState(() => (storedValue('firstLaunch', false) ? 'offer' : 'existing'))
+  const focusStart = useRef(false)
   const [draft, setDraft] = useState(null)
   const [drawer, setDrawer] = useState('')
   const source = ['Яндекс', 'На устройстве'].includes(settings.searchSource) ? settings.searchSource : 'Все'
@@ -1038,11 +1040,24 @@ function App({ warning }) {
       ],
     })
   }
+  function chooseStart(source) {
+    setWelcome('dismissed')
+    if (!source) return
+    focusStart.current = true
+    go(source === 'files' ? 'files' : { kind: 'settings', tab: 'account' })
+  }
+  useLayoutEffect(() => {
+    if (!focusStart.current) return
+    focusStart.current = false
+    main.current?.querySelector('[data-start-action]')?.focus()
+  }, [page, welcome])
   function home() {
     return (
       <Home
         layout={surface}
         editing={drawer === 'home'}
+        welcome={welcome}
+        chooseStart={chooseStart}
         albums={homeAlbums}
         focus={() => setFocus(true)}
         {...{
@@ -1204,7 +1219,7 @@ function App({ warning }) {
                   Выйти
                 </Button>
               ) : (
-                <Button icon={UserRound} onClick={login}>
+                <Button data-start-action="" icon={UserRound} onClick={login}>
                   Войти по коду
                 </Button>
               )}
@@ -1510,7 +1525,7 @@ function App({ warning }) {
             {localPage && <div className="muted">Треков на устройстве · {rows.length}</div>}
           </div>
           {page === 'files' && (
-            <Button icon={FolderOpen} onClick={importFiles}>
+            <Button data-start-action="" icon={FolderOpen} onClick={importFiles}>
               Добавить файлы
             </Button>
           )}

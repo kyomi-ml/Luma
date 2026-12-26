@@ -149,6 +149,9 @@ export async function initialize() {
   const { call } = window.music
   let warning = ''
   let profile = await call('profileOpen')
+  // Only a new on-device database asks for a Web Storage snapshot. Older profiles
+  // with localStorage, SQL data or a pending transfer always keep their usual home.
+  const firstLaunch = profile.needSnapshot === true && window.localStorage.length === 0
   if (profile.needSnapshot) {
     const legacy = legacyState(window.localStorage)
     warning = legacy.warning
@@ -157,6 +160,12 @@ export async function initialize() {
   await call('storageMount')
   initial = await call('storageRead')
   initial.profile = profile
+  initial.firstLaunch =
+    firstLaunch &&
+    !profile.account &&
+    !profile.unowned?.length &&
+    !Object.keys(profile.groups || {}).length &&
+    !initial.homeLayout
   return warning
 }
 
