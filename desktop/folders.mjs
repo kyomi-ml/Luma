@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs'
 import { lstat, opendir, realpath, writeFile } from 'node:fs/promises'
 import { basename, join, relative, isAbsolute, parse, sep } from 'node:path'
 import { formatLabel } from './quality.mjs'
+import { readGain } from './replayGain.mjs'
 
 const music = /\.(?:mp3|m4a|aac|wav|ogg|opus|flac|webm)$/i
 export const pathKey = (path) => (process.platform === 'win32' ? path.toLowerCase() : path)
@@ -98,6 +99,8 @@ function catalogTags(common) {
     if (Number.isSafeInteger(value) && value > 0) tags[field] = value
   }
   if (common?.compilation === true) tags.compilation = true
+  const replayGain = readGain(common)
+  if (replayGain) tags.replayGain = replayGain
   return tags
 }
 

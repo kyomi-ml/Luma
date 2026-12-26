@@ -7,6 +7,7 @@ import { call, engine } from './player'
 import { transcribe } from './analysis.mjs'
 import { effects, frequencies, presets, defaultEQ } from './audio'
 import { Spectrum } from './graphics'
+import { ParametricEQ } from './SignalPath'
 export const PagePills = createContext(false)
 export function Button({ children, icon: Icon, primary = false, ...props }) {
   return (
@@ -168,6 +169,7 @@ export function Equalizer({ player: p }) {
           ))}
         </select>
       </label>
+      <ParametricEQ eq={eq} change={change} />
       <Switch label="Автоматическое предусиление" value={eq.auto} onChange={(auto) => change({ auto })} />
       {!eq.auto && (
         <label className="field">
@@ -332,6 +334,7 @@ export function Editor({ item, save, reset, notice, isAlbum }) {
           seconds: data[0].seconds,
           filename: data[0].title,
           format: data[0].format,
+          replayGain: data[0].replayGain,
           lyrics: data[0].lyrics,
         })
     } catch (e) {

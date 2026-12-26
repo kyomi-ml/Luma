@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { fresh, fingerprint } from './library.mjs'
 import { audioEngine, defaultEQ } from './audio'
 import { deviceEq, outputLevel, playRate, transitionSeconds } from './soundPlan.mjs'
+import { levelMode } from './dsp.mjs'
 import { replan } from './mix.mjs'
 import { markSkipped } from './insights.mjs'
 import { addManual, continuationSource, continueQueue, moveQueue, planContinuation } from './queuePlan.mjs'
@@ -243,16 +244,24 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     [eq, settings.slowed, profile],
   )
   const rate = playRate(settings)
+  const normalization = levelMode(settings)
   useEffect(() => {
-    if (!settings.normalize) {
-      engine.normalize(false)
-      return
-    }
-    if (!playing) return
-    engine.normalize(true)
-    const timer = setInterval(() => engine.normalize(true), 160)
+    engine.normalize(normalization)
+    if (!playing || normalization === 'off') return
+    const timer = setInterval(() => engine.normalize(normalization), 160)
     return () => clearInterval(timer)
-  }, [playing, settings.normalize])
+  }, [playing, normalization])
+  useEffect(() => {
+    if (loading || !playing || !active?.file || active.replayGain || !['track', 'album'].includes(normalization))
+      return
+    // Older libraries have no stored ReplayGain. The service accepts only already-mounted opaque keys.
+    let live = true
+    const audio = engine.current
+    call('readCatalogTags', [active.file]).then(([tags]) => {
+      if (live && tags?.replayGain) engine.tagLevel(audio, tags.replayGain)
+    }).catch(() => {})
+    return () => { live = false }
+  }, [loading, playing, active?.file, active?.replayGain, normalization, playId])
   useEffect(() => {
     if (!goal || goal.edited || !playing || loading || finiteQueue.current !== queue) return
     const planned = replan(
@@ -387,6 +396,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
           rate,
           settings.slowed,
           settings.autoDJ || settings.adaptiveTransition,
+          t.file ? t.replayGain : null,
         )
       } catch (e) {
         const preferred = source.preferred

@@ -1,4 +1,5 @@
 import profiles from './profiles.json' with { type: 'json' }
+import { filters } from './dsp.mjs'
 const flags =
   'originals autoplay motion solid tray slowed normalize adaptiveTransition autoDJ gapless skipSilence trimLong resume privateMode artMotion tint eco sounds waveform pauseDisconnect'.split(
     ' ',
@@ -11,6 +12,7 @@ export function preferences(settings, eq, center) {
   if (['Обложка', 'Текст', 'Спектр', 'Караоке'].includes(settings.stage)) out.stage = settings.stage
   for (const k of flags) if (typeof settings[k] === 'boolean') out[k] = settings[k]
   if (['best', 128, 192, 320].includes(settings.quality)) out.quality = settings.quality
+  if (['adaptive', 'track', 'album'].includes(settings.replayGain)) out.replayGain = settings.replayGain
   if (['stop', 'library', 'catalog'].includes(settings.localContinuation))
     out.localContinuation = settings.localContinuation
   if (['Все', 'На устройстве', 'Яндекс'].includes(settings.searchSource))
@@ -30,6 +32,7 @@ export function preferences(settings, eq, center) {
   )
     throw Error('Проверьте файл настроек')
   const sound = { gains: eq.gains, bands: eq.bands }
+  if (Array.isArray(eq.peq)) sound.peq = filters(eq.peq)
   for (const k of ['auto', 'level', 'orbit', 'limiter']) sound[k] = !!eq[k]
   if (Object.hasOwn(profiles, eq.profile)) sound.profile = eq.profile
   if (

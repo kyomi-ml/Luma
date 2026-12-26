@@ -20,10 +20,14 @@ if (host) {
   window.music = {
     async call(name, ...args) {
       if (name === 'pcm' || (name === 'infer' && args[0] === 'split')) {
-        const response = await fetch((await ready) + (name === 'pcm' ? 'pcm' : 'split'), {
+        const pcm = name === 'pcm'
+        if (pcm && !/^[0-9a-f-]{36}$/.test(args[0])) throw Error('Вывод отключён')
+        const response = await fetch((await ready) + (pcm ? 'pcm/' + args[0] : 'split'), {
           method: 'POST',
           body: args.at(-1),
+          signal: pcm ? AbortSignal.timeout(1500) : undefined,
         })
+        if (pcm) return response.ok
         if (!response.ok) throw Error('Не удалось обработать запись. Завершите другую задачу и повторите.')
         if (name === 'infer') return new Int16Array(await response.arrayBuffer())
         return

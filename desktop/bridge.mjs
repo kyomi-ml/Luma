@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { wasapi } from './wasapi.mjs'
 import { join } from 'node:path'
 import { createConnection } from 'node:net'
 import { randomUUID } from 'node:crypto'
@@ -100,7 +100,8 @@ export function presence(connect = createConnection) {
 }
 
 export function helpers({ utilityProcess, root, send }) {
-  let child, owner, waiting, timer, output
+  let child, owner, waiting, timer
+  const audio = wasapi(root, send)
   const rpc = presence()
   function cancel() {
     clearTimeout(timer)
@@ -110,15 +111,10 @@ export function helpers({ utilityProcess, root, send }) {
     waiting?.reject(Error('Обработка остановлена'))
     waiting = null
   }
-  function stop() {
-    const old = output
-    output = null
-    old?.kill()
-  }
   return {
     cleanup() {
       cancel()
-      stop()
+      audio.stop()
       rpc.close()
     },
     actions: {
@@ -165,47 +161,8 @@ export function helpers({ utilityProcess, root, send }) {
           child.postMessage({ kind, data })
         })
       },
-      exclusive(rate) {
-        stop()
-        if (!rate) return
-        if (![44100, 48000, 88200, 96000, 176400, 192000].includes(rate))
-          throw Error('Неподдерживаемая частота')
-        return new Promise((resolve, reject) => {
-          const proc = spawn(join(root, 'noctlume-output.exe'), [String(rate)], {
-            windowsHide: true,
-            stdio: ['pipe', 'pipe', 'ignore'],
-          })
-          output = proc
-          const timer = setTimeout(() => proc.kill(), 4500)
-          let active = false
-          function finish() {
-            clearTimeout(timer)
-            if (output === proc) {
-              output = null
-              if (active) send('outputLost')
-            }
-            reject(Error('Устройство занято или не поддерживает монопольный вывод'))
-          }
-          proc.once('error', finish)
-          proc.once('exit', finish)
-          proc.stdin.on('error', () => proc.kill())
-          proc.stdout.once('data', (d) => {
-            clearTimeout(timer)
-            if (!d.toString().startsWith('ready')) return proc.kill()
-            active = true
-            resolve(true)
-          })
-        })
-      },
-      pcm(data) {
-        if (
-          output &&
-          data instanceof Float32Array &&
-          data.length === 2048 &&
-          output.stdin.writableLength < 65536
-        )
-          output.stdin.write(Buffer.from(data.buffer, data.byteOffset, data.byteLength))
-      },
+      exclusive: audio.exclusive,
+      pcm: audio.pcm,
     },
   }
 }

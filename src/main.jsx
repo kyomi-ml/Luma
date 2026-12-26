@@ -103,6 +103,7 @@ import { Ambience } from './ambience'
 import { useAnalysis } from './analyser'
 import { note } from './analysis.mjs'
 import { Surface } from './surface'
+import { SignalPath } from './SignalPath'
 
 const emptyDB = { tracks: {}, albums: {}, count: 0 }
 const titles = {
@@ -1938,6 +1939,7 @@ function App({ warning }) {
                       filename: other.filename || other.title,
                       seconds: other.seconds,
                       format: other.format,
+                      replayGain: other.replayGain,
                       lyrics: other.lyrics,
                     }
                   : {}
@@ -1969,21 +1971,7 @@ function App({ warning }) {
       return wrap(
         'Информация о звуке',
         <>
-          <div className="field">
-            <span>Источник</span>
-            <strong>{p.tag || 'Загрузка…'}</strong>
-          </div>
-          <div className="field">
-            <span>Аудиодвижок</span>
-            <strong>{(engine.ctx.sampleRate / 1000).toLocaleString('ru')} кГц</strong>
-          </div>
-          <div className="field">
-            <span>Скорость</span>
-            <strong>{p.rate}×</strong>
-          </div>
-          <p className="muted">
-            Формат относится к записи. Эффекты и системный микшер могут менять звук на выходе.
-          </p>
+          <SignalPath {...{ p, settings, integration }} />
           <div className="hrow">
             <Button icon={SlidersVertical} onClick={() => show({ kind: 'eq' })}>
               Эквалайзер

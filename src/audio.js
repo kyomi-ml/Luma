@@ -1,6 +1,7 @@
 import profiles from './profiles.json'
 import { output } from './output'
 import { measureLevel } from './soundPlan.mjs'
+import { correction, eqPlan } from './dsp.mjs'
 import { stereoStage } from './stereo.mjs'
 export const presets = {
   Ровный: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -34,13 +35,15 @@ export function audioEngine() {
   let graph,
     eq = defaultEQ,
     center = 0,
-    volume = 0.7
+    volume = 0.7,
+    normalization = 'off'
   function ready() {
     if (!graph) {
       graph = createGraph(tracks)
       graph.configure(eq)
       graph.adjustCenter(center)
       graph.volume(volume)
+      graph.normalize(normalization)
     }
     return graph
   }
@@ -67,14 +70,21 @@ export function audioEngine() {
       volume = value
       graph?.volume(value)
     },
-    exclusive(value) {
-      return ready().exclusive(value)
+    exclusive(value, lost) {
+      return ready().exclusive(value, lost)
+    },
+    diagnostics() {
+      return graph?.diagnostics() ?? null
+    },
+    tagLevel(audio, tags) {
+      if (graph?.current === audio) graph.tagLevel(tags)
     },
     prepare(url) {
       graph?.prepare(url)
     },
-    normalize(on) {
-      graph?.normalize(on)
+    normalize(mode) {
+      normalization = mode === true ? 'adaptive' : mode || 'off'
+      graph?.normalize(normalization)
     },
     pitch(value) {
       if (value || graph) return ready().pitch(value)
@@ -105,7 +115,8 @@ function createGraph(tracks) {
   }
   let index = 0,
     stops = []
-  let room
+  let room, plan, normalization = 'off'
+  const exclusive = output(ctx, master)
   const configure = (eq) => {
     bus.disconnect()
     stops.forEach((stop) => stop())
@@ -148,9 +159,11 @@ function createGraph(tracks) {
       comp.release.value = 0.5
       add(ctx.createGain()).gain.value = 1.8
     }
-    const gains = eq.gains.filter((_, i) => eq.bands === 12 || i % 2 === 0)
-    add(ctx.createGain()).gain.value = 10 ** ((eq.auto ? -Math.max(0, ...gains) : eq.preamp) / 20)
+    plan = eqPlan(eq, ctx.sampleRate)
+    const { gains, peq, preamp } = plan
+    add(ctx.createGain()).gain.value = 10 ** (preamp / 20)
     gains.forEach((g, i) => filter('peaking', frequencies[i * (12 / eq.bands)], g))
+    for (const { hz, db, q } of peq) filter('peaking', hz, db).Q.value = q
     function modulate(parameter, rate, depth) {
       const osc = ctx.createOscillator(),
         gain = ctx.createGain()
@@ -232,17 +245,27 @@ function createGraph(tracks) {
     } else spectrum.connect(master)
   }
   // Split the stereo mix only when enabled. Opposite-phase channels must not cancel in the meter.
-  function normalize(on) {
+  function normalize(mode) {
+    normalization = mode
     for (const slot of tracks) {
-      if (!on) {
+      const fixed = correction(slot.tags, mode)
+      if (mode === 'off' || fixed) {
         if (slot.splitter) {
           slot.dry.disconnect(slot.splitter)
           slot.splitter.disconnect()
           slot.splitter = slot.meters = slot.samples = null
         }
         slot.measured = null
-        slot.level.gain.setTargetAtTime(1, ctx.currentTime, 0.1)
+        const source = fixed?.source ?? 'off'
+        if (slot.levelSource !== source) {
+          slot.level.gain.setTargetAtTime(fixed?.gain ?? 1, ctx.currentTime, 0.1)
+          slot.levelSource = source
+        }
         continue
+      }
+      if (slot.levelSource !== 'adaptive') {
+        slot.levelSource = 'adaptive'
+        slot.level.gain.setTargetAtTime(1, ctx.currentTime, 0.1)
       }
       if (slot.audio.paused || slot.audio.seeking || slot.audio.readyState < 3) continue
       if (!slot.splitter) {
@@ -272,6 +295,7 @@ function createGraph(tracks) {
     slot.fade.gain.cancelScheduledValues(ctx.currentTime)
     slot.fade.gain.value = 1
     slot.measured = null
+    slot.tags = slot.levelSource = null
     slot.level.gain.cancelScheduledValues(ctx.currentTime)
     slot.level.gain.value = 1
   }
@@ -279,6 +303,28 @@ function createGraph(tracks) {
     ctx,
     spectrum,
     normalize,
+    tagLevel(tags) {
+      const slot = tracks[index]
+      slot.tags = tags
+      slot.levelSource = null
+      normalize(normalization)
+    },
+    diagnostics() {
+      const slot = tracks[index]
+      return {
+        rate: ctx.sampleRate,
+        state: ctx.state,
+        rateFactor: slot.audio.playbackRate,
+        output: exclusive.status(),
+        mutedSink: ctx.sinkId?.type === 'none',
+        level: slot.levelSource,
+        gain: slot.level.gain.value,
+        preamp: plan.preamp,
+        filters: plan.peq.length,
+        volume: master.gain.value,
+        pitch: pitchNode ? semitones : 0,
+      }
+    },
     configure,
     pitch,
     prepare(url) {
@@ -289,7 +335,7 @@ function createGraph(tracks) {
         other.audio.src = url
       }
     },
-    exclusive: output(ctx, master),
+    exclusive,
     adjustCenter: stereo.adjust,
     get current() {
       return tracks[index].audio
@@ -300,7 +346,7 @@ function createGraph(tracks) {
     pause() {
       tracks.forEach((slot) => slot.audio.pause())
     },
-    async load(url, fadeSeconds, rate, slowed = false, dj = false) {
+    async load(url, fadeSeconds, rate, slowed = false, dj = false, tags = null) {
       await ctx.resume()
       clearTimeout(timer)
       const prior = tracks[index]
@@ -311,6 +357,12 @@ function createGraph(tracks) {
       const duration = prior.audio.paused ? 0 : fadeSeconds
       if (!duration) stop(prior)
       if (!warm) next.audio.src = url
+      // Apply tags before playback. The other crossfade slot keeps its own gain.
+      next.tags = tags
+      const fixed = correction(tags, normalization)
+      next.levelSource = fixed?.source ?? (normalization === 'off' ? 'off' : 'adaptive')
+      next.level.gain.cancelScheduledValues(ctx.currentTime)
+      next.level.gain.value = fixed?.gain ?? 1
       next.audio.playbackRate = rate
       next.audio.preservesPitch = !slowed
       if (duration) {

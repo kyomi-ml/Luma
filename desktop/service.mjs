@@ -86,8 +86,7 @@ const local = createServer(async (req, res) => {
       if (buf.byteLength !== expected) return fail()
       const f = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4)
       if (area === 'pcm') {
-        audioTools.actions.pcm(f)
-        return fail(204)
+        return fail(audioTools.actions.pcm(key, f) ? 204 : 429)
       }
       const parts = await audioTools.actions.infer('split', f)
       return res.end(Buffer.from(parts.buffer, parts.byteOffset, parts.byteLength))

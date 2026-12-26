@@ -35,7 +35,12 @@ export function useIntegrations(p, settings, notice) {
     pending.current = true
     setBusy(true)
     try {
-      await engine.exclusive(value)
+      await engine.exclusive(value, (restored) => {
+        setExclusive(false)
+        notice(restored
+          ? 'WASAPI отключён. Восстановлен обычный звук.'
+          : 'Не удалось вернуть обычный вывод. Проверьте устройство Windows и перезапустите плеер.')
+      })
       setExclusive(value)
     } catch (e) {
       setExclusive(false)
@@ -45,16 +50,6 @@ export function useIntegrations(p, settings, notice) {
       setBusy(false)
     }
   }
-  useEffect(
-    () =>
-      window.music.events((name) => {
-        if (name === 'outputLost') {
-          toggle(false)
-          notice('WASAPI отключён. Восстановлен обычный звук.')
-        }
-      }),
-    [],
-  )
   useEffect(() => {
     let live = true
     const id = settings.discord && !settings.privateMode ? settings.clientId : null

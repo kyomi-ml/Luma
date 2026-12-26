@@ -1,4 +1,5 @@
 import { ModelManager } from './Models'
+import { SignalPath } from './SignalPath'
 import manifest from '../package.json' with { type: 'json' }
 import { useEffect, useState, useRef } from 'react'
 import {
@@ -474,6 +475,7 @@ export function Preferences(props) {
                   ? 'Вернуть обычный вывод'
                   : 'Включить WASAPI Exclusive'}
             </Button>
+            <SignalPath p={p} settings={s} integration={integration} />
           </>
         )}
         {tab === 'eq' && (
@@ -494,7 +496,20 @@ export function Preferences(props) {
             <Switch label="Объёмный звук 8D" value={p.eq.orbit} onChange={(x) => patch('orbit', x)} />
             {toggle('Slowed + Reverb', 'slowed')}
             {toggle('Нормализация громкости', 'normalize')}
-            <p>Автоматическая подстройка уровня записи во время прослушивания. Усиление ограничено 6 дБ.</p>
+            {s.normalize && (
+              <label className="field">
+                Режим нормализации
+                <select value={s.replayGain || 'adaptive'} onChange={(e) => change({ replayGain: e.target.value })}>
+                  <option value="adaptive">По уровню записи</option>
+                  <option value="track">ReplayGain · трек</option>
+                  <option value="album">ReplayGain · альбом</option>
+                </select>
+              </label>
+            )}
+            <p>
+              ReplayGain использует теги локальных файлов. Если нет тега альбома, берётся тег трека.
+              Без подходящего тега плеер подстраивается по уровню записи. Усиление ограничено 6 дБ.
+            </p>
             <Switch label="Компрессор динамики" value={p.eq.level} onChange={(x) => patch('level', x)} />
             <Level
               title="Усиление баса"
