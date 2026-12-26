@@ -17,6 +17,8 @@ jobs:
           cache: npm
       - run: npm.cmd ci --ignore-scripts
       - run: New-Item -ItemType Directory -Force .cache | Out-Null
+      - run: python -B scripts/check-packaging.py
+      - run: pwsh -NoProfile -File ./scripts/build-setup.ps1 -Test
       - run: npm.cmd test
       - run: node scripts/check-cloud-form.mjs
       - run: npm.cmd run build

@@ -5,6 +5,7 @@ import { createReadStream, statSync, existsSync, unlinkSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import { fork } from 'node:child_process'
 import { Readable } from 'node:stream'
+import { createModels } from './models.mjs'
 import { createPersonalCloud } from './cloud-client.mjs'
 import { setupCatalog } from './catalog.mjs'
 import { helpers } from './bridge.mjs'
@@ -34,6 +35,7 @@ function mediaKey(path, bindings) {
   return id
 }
 const { methods, restore } = setupCatalog(data, safeStorage, send, files)
+const models = createModels({ root: __dirname, data, send })
 const personal = createPersonalCloud({data,safeStorage,account:methods.account,files})
 const audioTools = helpers({
   root: __dirname,
@@ -42,6 +44,7 @@ const audioTools = helpers({
     fork(file) {
       const child = fork(file, [], {
         serialization: 'advanced',
+        env: { ...process.env, NOCTLUME_MODELS_DATA: data },
         windowsHide: true,
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       })
@@ -163,6 +166,10 @@ const actions = {
   ...methods,
   ...audioTools.actions,
   ...remote.actions,
+  modelsList: () => models.list(),
+  modelInstall: (id) => models.install(id),
+  modelCancel: (id) => models.cancel(id),
+  modelRemove: (id) => models.remove(id),
   checkVersion,
   async init() {
     return ready
@@ -244,7 +251,8 @@ lines.on('line', async (line) => {
     if (msg.name === 'logout') {
       personal.disconnect()
       sources.clear()
-      remote.close()
+      models.close()
+  remote.close()
     }
     const value = await actions[msg.name](...msg.args)
     write({ id, value: value ?? null })
@@ -258,6 +266,7 @@ lines.on('line', async (line) => {
   }
 })
 lines.on('close', () => {
+  models.close()
   remote.close()
   personal.disconnect(false)
   audioTools.cleanup()

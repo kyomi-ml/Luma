@@ -2,6 +2,7 @@
 import ctypes as c
 from ctypes import wintypes as w
 from pathlib import Path
+import subprocess
 import sys
 import time
 
@@ -11,7 +12,22 @@ folder = Path(sys.argv[2]).resolve(strict=True)
 relative = folder.relative_to((root / ".cache/v05").resolve(strict=True))
 if not folder.is_dir() or not relative.parts or not relative.parts[0].startswith("qa-"):
     raise ValueError("A host-test folder under .cache/v05/qa-* is required")
-exe = (root / "release/noctlume-x64/noctlume.exe").resolve(strict=True)
+exe = (root / "release/noctlume-x64/noctlume.exe").resolve()
+# Portable exits after unpacking. Only accept one player under this test profile,
+# then verify the process image again via its handle before touching the dialog.
+runtime = (root / ".cache/v05" / relative.parts[0] / "nosociety-music/runtime").resolve()
+if runtime.is_dir():
+    query = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Process -Name noctlume -ErrorAction SilentlyContinue | ForEach-Object { Write-Output ($_.Id.ToString() + '|' + $_.Path) }; exit 0"
+    output = subprocess.check_output(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", query],
+                                     encoding="utf-8-sig", timeout=8, creationflags=subprocess.CREATE_NO_WINDOW)
+    players = []
+    for line in output.splitlines():
+        number, _, image = line.partition("|")
+        path = Path(image).resolve()
+        if path.name.lower() == "noctlume.exe" and path.parent.parent == runtime:
+            players.append((int(number), path))
+    if len(players) == 1:
+        pid, exe = players[0]
 win = c.WinDLL("user32", use_last_error=True)
 kernel = c.WinDLL("kernel32", use_last_error=True)
 callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)

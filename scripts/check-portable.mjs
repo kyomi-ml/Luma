@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 const version = JSON.parse(readFileSync('package.json')).version
 const opts = {
   profile: 'portable-' + Date.now(),
-  exe: resolve('release/noctlume-' + version + '-Portable.exe'),
+  exe: resolve(process.env.TEST_EXE || 'release/noctlume-' + version + '-Portable.exe'),
   defaultDir: true,
 }
 const digest = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')

@@ -1,3 +1,4 @@
+import { ModelManager } from './Models'
 import manifest from '../package.json' with { type: 'json' }
 import { useEffect, useState, useRef } from 'react'
 import {
@@ -49,7 +50,7 @@ const topic = {
   look: 'прозрачность анимация фон обложки осциллограмма трей звуки',
   eco: 'экономичный режим память',
   connect: 'горячие клавиши управление телефон discord',
-  data: 'кэш обновления версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап',
+  data: 'модели вокал перевод кэш обновления версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап',
 }
 export function SettingsRail({ tab, select, back }) {
   const [query, filter] = useState('')
@@ -618,6 +619,9 @@ export function Preferences(props) {
           <>
             <h3>Приложение · {manifest.version}</h3>
             {cacheView}
+            <h3>Локальные модели</h3>
+            <p>Файлы проверяются по SHA-256 и доступны всем профилям этого пользователя Windows. Обработка выполняется на компьютере.</p>
+            <ModelManager />
             <h3>Перенос настроек</h3>
             <p>
               Эквалайзер, интерфейс и воспроизведение. Данные входа, пути, история и привязки устройств
@@ -660,7 +664,7 @@ export function Preferences(props) {
                 Импорт
               </Button>
             </div>
-            <h3>Portable EXE</h3>
+            <h3>Обновления</h3>
             {toggle('Проверять обновления при запуске и раз в сутки', 'updates', true)}
             <p>Поиск новых версий рядом с EXE. Для онлайн-проверки укажите репозиторий с релизами GitHub.</p>
             <label className="field">
@@ -674,6 +678,9 @@ export function Preferences(props) {
             </label>
             <Button onClick={update}>Проверить обновления</Button>
             <p role="status">{result}</p>
+            <Button onClick={() => call('open', 'releases').catch((e) => notice(e.message))}>
+              Скачать noctlume с GitHub
+            </Button>
           </>
         )}
       </div>

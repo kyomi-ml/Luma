@@ -1,11 +1,11 @@
-# Карта кода noctlume 1.0.0
+# Карта кода noctlume 1.1.0
 
 [Руководство](../README.md) · [Сборка](DEVELOPMENT.md) · [Проверки](TESTING.md)
 
 ## Как устроен запуск
 
 ```text
-noctlume-1.0.0-Portable.exe     native/src/bin/portable.rs
+noctlume-1.1.0-Portable.exe     native/src/bin/portable.rs
   └─ runtime/<версия>-<идентификатор>/noctlume.exe
       ├─ Rust → SQLite → device.sqlite3 + profile-N.sqlite3
       ├─ Tauri 2 → основное окно WebView2 → React + Web Audio
@@ -17,7 +17,9 @@ noctlume-1.0.0-Portable.exe     native/src/bin/portable.rs
 
 **Распаковка.** [Загрузчик](../native/src/bin/portable.rs) читает ZIP в конце собственного EXE. Он строит идентификатор каталога по именам и CRC записей, проверяет наличие и размеры ранее извлечённых файлов, при необходимости распаковывает их во временную папку и переименовывает её. Это оптимизация повторного запуска. Она не заменяет проверку SHA-256 всего распространяемого EXE. Переменная `NOSOCIETY_PORTABLE` передаёт путь к исходному файлу для поиска обновлений.
 
-**Оболочка.** [main.rs](../src-tauri/src/main.rs) задаёт окно, режим мини-плеера, поведение при закрытии, трей, глобальные клавиши, файловые диалоги, буфер обмена, устройство по умолчанию и окно строк песни. На машине без системного WebView2 предусмотрен запасной путь через распаковку `webview.cab` и перезапуск. Настройки Tauri находятся в [tauri.conf.json](../src-tauri/tauri.conf.json), права окон в [capabilities/default.json](../src-tauri/capabilities/default.json).
+**Оболочка.** [main.rs](../src-tauri/src/main.rs) задаёт окно, режим мини-плеера, поведение при закрытии, трей, глобальные клавиши, файловые диалоги, буфер обмена, устройство по умолчанию и окно строк песни. В Offline для компьютера без системного WebView2 предусмотрен запасной путь через распаковку `webview.cab` и перезапуск. Настройки Tauri находятся в [tauri.conf.json](../src-tauri/tauri.conf.json), права окон в [capabilities/default.json](../src-tauri/capabilities/default.json).
+
+**Модели.** [Менеджер](../desktop/models.mjs) принимает три известных имени и хранит задания до завершения процесса сервиса. В первую очередь он проверяет встроенные файлы, затем профиль Windows в `nosociety-music/profile/v5/models-v1`. Частичные загрузки лежат отдельно до проверки размера и SHA-256. Незавершённый запрос можно повторить с Range после перезапуска. В [процессе инференса](../desktop/infer.cjs) файлы проверяются повторно перед созданием сессии.
 
 **Мост.** [src/host.js](../src/host.js) устанавливает `window.music.call(name, ...args)` и `window.music.events(callback)`. Команда Tauri `music` из основного окна выполняет нативные действия либо вызывает [Service::request](../src-tauri/src/service.rs). Служба [desktop/service.mjs](../desktop/service.mjs) работает отдельным дочерним процессом. Отдельная установка Node.js у пользователя не требуется.
 

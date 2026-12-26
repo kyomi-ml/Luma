@@ -256,6 +256,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         }
         "open" => {
             let url = match arg {
+                "releases" => "https://github.com/kyomi-ml/noctlume/releases/latest".to_owned(),
                 "login" => "https://ya.ru/device".to_owned(),
                 "report" => {
                     let id = args[1].as_str().unwrap_or("");
@@ -387,6 +388,17 @@ fn main() {
         use std::{os::windows::process::CommandExt, process::Command};
         let fixed = root.join("Microsoft.WebView2.FixedVersionRuntime.159.0.4402.78.x64");
         if !fixed.join("msedgewebview2.exe").is_file() {
+            if !root.join("webview.cab").is_file() {
+                let choice = rfd::MessageDialog::new()
+                    .set_title("noctlume")
+                    .set_description("Для запуска Portable нужен Microsoft Edge WebView2. Установите его или скачайте noctlume Offline с GitHub. Открыть страницу WebView2 на сайте Microsoft?")
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show();
+                if choice == rfd::MessageDialogResult::Yes {
+                    open::that_detached("https://developer.microsoft.com/microsoft-edge/webview2/").ok();
+                }
+                return;
+            }
             let exe = PathBuf::from(env::var_os("SystemRoot").unwrap())
                 .join("System32")
                 .join("expand.exe");

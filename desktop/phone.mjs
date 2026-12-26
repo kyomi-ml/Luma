@@ -102,7 +102,7 @@ export async function checkVersion(repo = '') {
   if (process.env.NOSOCIETY_PORTABLE) {
     try {
       for (const path of readdirSync(dirname(process.env.NOSOCIETY_PORTABLE))) {
-        const v = path.match(/^(?:nosociety|noctlume)-(\d+\.\d+\.\d+)-Portable\.exe$/i)
+        const v = path.match(/^(?:nosociety|noctlume)-(\d+\.\d+\.\d+)-(?:Portable|Offline)\.exe$/i)
         if (v) versions.push(v[1])
       }
     } catch {}

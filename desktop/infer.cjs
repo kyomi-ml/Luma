@@ -2,8 +2,10 @@ const ort = require('onnxruntime-node')
 const fs = require('node:fs')
 const path = require('node:path')
 const folder = path.join(__dirname, 'models')
-const load = (name) =>
-  ort.InferenceSession.create(path.join(folder, name + '.onnx'), {
+const { resolveModel } = require('./models.mjs')
+const location = { root: __dirname, data: process.env.NOCTLUME_MODELS_DATA || __dirname }
+const load = async (name) =>
+  ort.InferenceSession.create(await resolveModel(location, name + '.onnx'), {
     executionProviders: ['cpu'],
     intraOpNumThreads: 3,
     interOpNumThreads: 1,

@@ -1,3 +1,4 @@
+import { ModelManager } from './Models'
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react'
 import { X, ArrowUp, ArrowDown, Trash2, FolderOpen, ImagePlus, RotateCcw, Check } from 'lucide-react'
 import { GlassTabs } from './components/liquid-glass/glass-tabs'
@@ -278,9 +279,11 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
       )}
       {text && /[a-z]/i.test(text) && (
         <div className="translateBar">
+          <ModelManager kind="translate">
           <button className="link" onClick={translate}>
             {job.current ? 'Остановить' : Object.keys(lines).length ? 'Скрыть перевод' : 'Перевести EN → RU'}
           </button>
+          </ModelManager>
           <button className="link" onClick={() => toggle(!phonetic)}>
             {phonetic ? 'Скрыть чтение' : 'Чтение EN → РУ'}
           </button>

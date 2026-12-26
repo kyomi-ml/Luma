@@ -1,6 +1,6 @@
-# Сборка noctlume 1.0.1 для Windows x64
+# Сборка noctlume 1.1.0 для Windows x64
 
-Если нужен только плеер, [скачайте Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.1/noctlume-1.0.1-Portable.exe). Для сборки своей версии понадобятся [исходники 1.0.1](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v1.0.1.zip) и этот же Portable. Из него можно извлечь три большие модели ONNX, не запуская приложение. Git и облачный аккаунт для этого не требуются.
+Если нужен только плеер, [скачайте Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Portable.exe). Для сборки своей версии понадобятся [исходники 1.1.0](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v1.1.0.zip) и инструменты из таблицы. Для сборки Offline дополнительно скачайте [полный комплект](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Offline.exe). Из него можно извлечь три большие модели ONNX, не запуская приложение. Git и облачный аккаунт для этого не требуются.
 
 ## 1. Подготовьте рабочую папку
 
@@ -25,12 +25,20 @@ python --version
 
 Первой сборке нужен доступ к реестрам npm и Cargo и двум архивам Microsoft. Оставьте место для зависимостей Rust, временных файлов, распакованного плеера и Portable. Одна только папка моделей занимает около 270 МиБ.
 
-## 2. Восстановите модели
+## 2. Выберите состав
 
-Если скачанный файл находится в папке «Загрузки», команды можно выполнить без изменений. Для другого расположения укажите свой путь в `$portable`. Сверьте SHA-256 EXE с [данными выпуска](https://github.com/kyomi-ml/noctlume/releases/tag/v1.0.1).
+Для сборки только Portable выполните в этом окне PowerShell команду ниже и перейдите к шагу 3. Скачивать модели не нужно.
 
 ```powershell
-$portable = Join-Path $HOME 'Downloads/noctlume-1.0.1-Portable.exe'
+$env:NOCTLUME_VARIANT = 'light'
+```
+
+По умолчанию собираются сразу оба варианта. Для этого в новом окне PowerShell восстановите модели из Offline. Подойдут и Portable версий 1.0.0 и 1.0.1.
+
+Если скачанный файл находится в папке «Загрузки», команды можно выполнить без изменений. Для другого расположения укажите свой путь в `$portable`. Сверьте SHA-256 EXE с [данными выпуска](https://github.com/kyomi-ml/noctlume/releases/tag/v1.1.0).
+
+```powershell
+$portable = Join-Path $HOME 'Downloads/noctlume-1.1.0-Offline.exe'
 Get-FileHash -LiteralPath $portable -Algorithm SHA256
 python scripts/restore-models.py "$portable"
 if ($LASTEXITCODE) { throw 'Не удалось восстановить модели' }
@@ -46,7 +54,7 @@ if ($LASTEXITCODE) { throw 'Проверка моделей не пройден�
 | `models/encoder_model_quantized.onnx`, `models/decoder_model_quantized.onnx` | Локальный перевод с английского на русский OPUS-MT |
 | `models/tokenizer*.json`, `models/*.txt` | Токенизатор, лицензии и уведомления |
 
-Модели ONNX исключены из репозитория. Токенизатор и лицензии входят в исходники. При расхождении существующего файла скрипт остановится и сохранит вашу копию. Сначала сравните её с версией из выпуска. Для восстановления оригинала перенесите изменённый файл в отдельную резервную папку и повторите команду. Если загрузку Portable прервали, заново скачайте полный EXE.
+Модели ONNX исключены из репозитория. Токенизатор и лицензии входят в исходники. При расхождении существующего файла скрипт остановится и сохранит вашу копию. Сначала сравните её с версией из выпуска. Для восстановления оригинала перенесите изменённый файл в отдельную резервную папку и повторите команду. Если загрузку Offline прервали, заново скачайте полный EXE.
 
 ## 3. Соберите Portable и проверьте состав
 
@@ -55,7 +63,7 @@ pwsh -NoProfile -File ./scripts/build.ps1
 if ($LASTEXITCODE) { throw 'Сборка остановлена' }
 python scripts/verify-release.py
 if ($LASTEXITCODE) { throw 'Проверка выпуска не пройдена' }
-Get-FileHash -LiteralPath './release/noctlume-1.0.1-Portable.exe' -Algorithm SHA256
+Get-FileHash -LiteralPath './release/noctlume-1.1.0-Portable.exe' -Algorithm SHA256
 ```
 
 [build.ps1](../scripts/build.ps1) создаёт кэши внутри проекта. На чистой копии он устанавливает зависимости через `npm.cmd ci --ignore-scripts`, запускает `npm.cmd test` и `npm.cmd run package:portable`. В существующей рабочей папке с установленным Vite скрипт пропустит установку. После смены версий зависимостей заново выполните `npm.cmd ci --ignore-scripts` в отдельной копии проекта. Эта команда заменяет содержимое `node_modules`.
@@ -64,10 +72,14 @@ Get-FileHash -LiteralPath './release/noctlume-1.0.1-Portable.exe' -Algorithm SHA
 | --- | --- |
 | `npm.cmd run build` | PNG из слоёв `public/icon.ico` и интерфейс Vite в `dist` |
 | `npm.cmd run package:win` | Интерфейс, два проекта Cargo с `--locked`, локальный сервис, модели и лицензии в `release/noctlume-x64` |
-| `npm.cmd run package:portable` | Предыдущие этапы, ресурсы загрузчика и `release/noctlume-1.0.1-Portable.exe` |
+| `npm.cmd run package:portable` | Предыдущие этапы, ресурсы загрузчика и `release/noctlume-1.1.0-Portable.exe` |
 | `python scripts/verify-release.py` | CRC записей, сопоставление упакованных бинарников, слоёв иконки и загрузчика с результатами той же сборки, проверка имён файлов и путей |
 
 Для проверки Portable на Windows с доступным рабочим столом выполните `node scripts/check-portable.mjs`. Этот сценарий **запускает EXE дважды** с временным профилем, проверяет версию и сохранение состояния. Обычная команда `npm.cmd start` запускает распакованный плеер с пользовательским профилем Windows.
+
+## Установщик
+
+После окончательной сборки Portable запустите `pwsh -NoProfile -File ./scripts/build-setup.ps1 -Test`, затем `pwsh -NoProfile -File ./scripts/build-setup.ps1`. Каждый Setup содержит ожидаемые размер и SHA-256 конкретного Portable. При изменении EXE повторите сборку Setup до публикации. [Устройство и ограничения установщика](../installer/README.md).
 
 ## Что влияет на повторяемость
 

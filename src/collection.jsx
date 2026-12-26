@@ -1,3 +1,4 @@
+import { ModelManager } from './Models'
 import { useEffect, useRef, useState, useMemo } from 'react'
 import {
   AudioLines,
@@ -168,9 +169,11 @@ export function StemControls({ stems, p }) {
             Голос, ударные, бас и остальные инструменты. До 6 минут на трек. Расчёт на этом компьютере займёт
             время и увеличит расход памяти.
           </p>
+          <ModelManager kind="split">
           <Button icon={AudioLines} primary disabled={!p.active || !p.duration || p.loading} onClick={split}>
             {p.active ? 'Разделить трек' : 'Сначала включите трек'}
           </Button>
+          </ModelManager>
         </>
       )}
     </section>

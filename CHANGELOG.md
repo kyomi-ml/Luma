@@ -1,5 +1,14 @@
 # История выпусков
 
+## 1.1.0 · Windows x64
+
+[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Portable.exe) · [Установщик](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Setup.exe) · [Полный комплект](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Offline.exe)
+
+- В Portable остались плеер, локальный каталог и средства обработки звука. Модели перевода и разделения вокала скачиваются по выбору пользователя в **Настройки → Хранилище**.
+- Загрузку можно прервать и продолжить. Плеер сверяет размер и SHA-256 до запуска модели.
+- Offline включает три файла моделей и запасной WebView2 для компьютера без сети.
+- Установщик добавляет ярлык для текущего пользователя, сохраняет предыдущую версию при замене и позволяет удалить программу с сохранением профиля.
+
 ## 1.0.1 · Windows x64
 
 [Скачать для Windows](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.1/noctlume-1.0.1-Portable.exe)
