@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod library;
+mod playlists;
 mod service;
 mod store;
 use std::sync::Arc;
@@ -15,6 +16,7 @@ async fn database(app: &AppHandle, op: &str, data: Value) -> Reply {
                 "backupRestore" => "Не удалось восстановить профиль. Проверьте целостность копии и свободное место.".to_string(),
                 "backupList" | "backupCreate" | "backupDelete" => "Копия недоступна. Проверьте место на диске и права на папку профиля.".to_string(),
                 "cloudContext" => "Для облака войдите в Яндекс и выберите файлы своего профиля.".to_string(),
+                "playlistBindings" => "Не удалось получить файлы текущего профиля. Откройте плейлист заново.".to_string(),
                 "libraryCommit" => "Файлы изменились после проверки. Отмените задачу и повторите поиск.".to_string(),
                 "storageRead" => "Не удалось проверить базу медиатеки. Сохраните копию профиля перед восстановлением.".to_string(),
                 _ => "Не удалось сохранить данные. Проверьте свободное место и доступ к профилю.".to_string(),
@@ -179,7 +181,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             info["account"] = account;
             return Ok(info);
         }
-        "listenSummary" | "storageRead" | "storageWrite" | "profileInfo" | "chooseLocal"
+        "searchLocal" | "listenSummary" | "storageRead" | "storageWrite" | "profileInfo" | "chooseLocal"
         | "deferImport" | "importSelected" => {
             return database(
                 app,
@@ -328,6 +330,9 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             svc.request("__mount", json!([picked["bindings"].take(), true]))
                 .await?;
             return Ok(picked["items"].take());
+        }
+        "playlistImport" | "playlistExport" => {
+            return playlists::run(&window, name == "playlistExport", args[0].clone()).await;
         }
         "exportPrefs" => {
             if let Some(f) = rfd::AsyncFileDialog::new()

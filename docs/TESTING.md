@@ -51,7 +51,7 @@ cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-
 | `python scripts/verify-release.py` | Архив, перечень файлов, CRC, вложенные бинарники и слои значка |
 | `node scripts/check-portable.mjs` | Два запуска итогового EXE, распаковка, сохранение настроек и повторное использование runtime |
 
-Для проверки пользовательского EXE у поддерживающих сценариев задайте `$env:TEST_EXE = (Resolve-Path .\release\noctlume-1.1.0-Portable.exe).Path`. После проверки удалите только эту временную переменную текущей консоли.
+Для проверки пользовательского EXE у поддерживающих сценариев задайте `$env:TEST_EXE = (Resolve-Path .\release\noctlume-1.2.0-Portable.exe).Path`. После проверки удалите только эту временную переменную текущей консоли.
 
 ## Границы проверки
 
@@ -64,6 +64,15 @@ cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-
 - `node scripts/check-models.mjs` проверяет отмену, продолжение, источники и целостность без подключения к сети.
 - `node scripts/check-models-ui.mjs` запускает выбранный через TEST_EXE дистрибутив. Для Portable тест копирует две модели из models в отдельный тестовый профиль. При явном TEST_MODEL_DOWNLOAD=1 он вместо этого проверяет загрузку с GitHub. Для Offline проверяются встроенные модели. В обоих случаях запускается перевод тестовой фразы.
 - Для проверки обновления с 1.0.1 установите FROM_VERSION=1.0.1 в текущем процессе и запустите `node scripts/check-upgrade070.mjs`. Сохраните оба EXE в release.
+
+## Каталог и плейлисты 1.2.0
+
+| Проверка | Что проверяет |
+| --- | --- |
+| `node scripts/check-track-window-ui.mjs` | 2 400 треков, фокус, прокрутка, альбомы и порядок очереди после фильтра |
+| `node scripts/check-capacity.mjs` | 100 000 треков, начало и конец списка, первичный и повторный поиск FTS5 |
+| `node scripts/check-reindex-ui.mjs` | Теги, предварительная проверка и сохранение при повторном открытии |
+| `node scripts/check-playlist-files.mjs` | Нативные диалоги для изолированных M3U8 и XSPF, повтор записи и пропуск URL |
 
 ## Контрольный прогон 1.0.0
 

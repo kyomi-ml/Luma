@@ -578,7 +578,7 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
   )
 }
 const emptyRule = { term: '', mode: '', duration: 0 }
-export function SmartList({ library, formats, rules, setRules, p, renderRows, pageSize, more, save, go }) {
+export function SmartList({ library, formats, rules, setRules, p, renderRows, save, go }) {
   const [rule, set] = useState(emptyRule),
     [name, rename] = useState('')
   const rows = useMemo(() => smart(library, rule, formats), [library, rule, formats])
@@ -671,7 +671,6 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, pa
         </Button>
       </div>
       {renderRows(rows)}
-      {rows.length > pageSize && <Button onClick={more}>Показать ещё</Button>}
     </div>
   )
 }

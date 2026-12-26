@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -163,6 +164,20 @@ async function download(m, part, offset, signal, progress) {
   }
 }
 async function install(m, signal, emit) {
+  // A failed TLS handshake or mid-stream disconnect must not discard a valid prefix.
+  const transient = new Set(['ECONNRESET','EAI_AGAIN','ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT','UND_ERR_SOCKET','UND_ERR_BODY_TIMEOUT'])
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await transferModel(m, signal, emit)
+    } catch (error) {
+      signal.throwIfAborted()
+      if (attempt >= 3 || (!transient.has(error.cause?.code) && error.name !== 'AbortError')) throw error
+      await wait((500 + Math.random() * 250) * 2 ** attempt, undefined, { signal })
+    }
+  }
+}
+
+async function transferModel(m, signal, emit) {
   const before = await inspect(m, signal)
   if (before.state === 'ready') return before
   signal.throwIfAborted()

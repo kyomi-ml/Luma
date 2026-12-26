@@ -6,6 +6,8 @@ use super::*;
 mod backups;
 #[path = "library.rs"]
 mod library;
+#[path = "search.rs"]
+mod search;
 
 const DEVICE: &str = "
 CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, identity TEXT UNIQUE, name TEXT NOT NULL);
@@ -70,6 +72,9 @@ fn device_value(c: &Connection, key: &str) -> Result<Value> {
     Ok(serde_json::from_str(s.as_deref().unwrap_or("null"))?)
 }
 fn put(c: &Connection, key: &str, value: &Value) -> Result<()> {
+    if key == "files" {
+        search::invalidate(c)?;
+    }
     c.execute("INSERT INTO device.device_values(key,data) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",params![key,value.to_string()])?;
     Ok(())
 }
@@ -433,6 +438,12 @@ impl Hub {
         let tx = c.transaction()?;
         let result = match cmd {
             "storageRead" => state(&tx)?,
+            "searchLocal" => {
+                if request["epoch"].as_u64() != Some(self.epoch) {
+                    return Err("obsolete reader".into());
+                }
+                search::find(&tx, &request)?
+            }
             "cloudContext" => {
                 if !self.online || request["epoch"].as_u64() != Some(self.epoch) {
                     return Err("unavailable account".into());
@@ -461,9 +472,21 @@ impl Hub {
                 }
                 context
             }
-            "mount" => {
+            "mount" | "playlistBindings" => {
+                let query = if cmd == "playlistBindings" {
+                    if request["epoch"].as_u64() != Some(self.epoch) {
+                        return Err("obsolete playlist request".into());
+                    }
+                    // Exclude covers, removed files and bindings outside the current device library.
+                    "SELECT key,path FROM device.locations WHERE key IN (
+                        SELECT json_extract(entry.value,'$.file')
+                        FROM json_each((SELECT data FROM device.device_values WHERE key='files')) AS entry
+                        WHERE entry.type='object')"
+                } else {
+                    "SELECT key,path FROM device.locations"
+                };
                 let mut paths = json!({});
-                let mut q = tx.prepare("SELECT key,path FROM device.locations")?;
+                let mut q = tx.prepare(query)?;
                 let mut rows = q.query([])?;
                 while let Some(row) = rows.next()? {
                     paths[row.get::<_, String>(0)?] = json!(row.get::<_, String>(1)?);

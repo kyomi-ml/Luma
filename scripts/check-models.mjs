@@ -115,6 +115,14 @@ try {
     assert(!existsSync(target))
   }
 
+  let attempts = 0
+  start(() => {
+    if (++attempts === 1) throw new TypeError('fetch failed', {cause:{code:'ECONNRESET'}})
+    return new Response(payload)
+  })
+  await done('ready')
+  assert.equal(attempts, 2)
+  await models.remove(id)
   // A truncated response never becomes the active model. The next process can resume it.
   const offset = 81000
   start(() => new Response(payload.subarray(0, offset)))

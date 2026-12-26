@@ -1,6 +1,8 @@
 import { coverUrl } from './host'
 import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { useListView } from './views'
+import { canIndex, otherLayout } from './librarySearch.mjs'
+import { TrackWindow } from './TrackWindow.jsx'
 import { createRoot } from 'react-dom/client'
 import {
   ScanLine,
@@ -81,6 +83,7 @@ import './style.css'
 import { Stats, LibraryTools, Versions, SmartList, LiveView, useIntegrations } from './collection'
 import { useSeparation } from './separate'
 import { fresh, selectVersion, discover } from './library.mjs'
+import { catalogRoute, createLocalCatalog, isLocalPage, localSearchTabs, sortCards } from './localCatalog.mjs'
 import './collection.css'
 import './finish.css'
 import './desktop.css'
@@ -90,7 +93,8 @@ import { Home, Customize, defaultLayout, layoutOf } from './Home'
 import { Inspector } from './Inspector'
 import { Profiles, Sharing, Transfer, pending, transition } from './Profiles'
 import { LibraryHealth } from './LibraryHealth'
-import { Backups, FolderTools, useLibraryScan, ServiceStatus } from './LibraryCare'
+import { PlaylistFiles } from './PlaylistFiles'
+import { Backups, FolderTools, ReindexTags, useLibraryScan, ServiceStatus } from './LibraryCare'
 import { WindowButtons } from './WindowButtons'
 import { Preferences, SettingsRail, Tools } from './settings'
 import { useExperience } from './events'
@@ -169,7 +173,7 @@ function Cover({ item, size = 100 }) {
       : cover
   const src = failed === preview ? cover : preview
   return (
-    <span className={'cover ' + (item?.kind === 'artist' ? 'artist' : '')}>
+    <span className={'cover ' + (['artist', 'localArtist'].includes(item?.kind) ? 'artist' : '')}>
       {src && failed !== cover ? (
         <img src={src} alt="" decoding="async" draggable="false" loading="lazy" onError={() => set(src)} />
       ) : (
@@ -260,11 +264,12 @@ function App({ warning }) {
   const localOnly = source === 'На устройстве'
   const chooseSource = (value) => {
     change({ searchSource: value })
-    if (value === 'На устройстве') setTab('Треки')
+    if (value === 'На устройстве' && !localSearchTabs.includes(tab)) setTab('Треки')
     if (route.number) runSearch(route.text)
   }
   const [searchRetry, retrySearch] = useState(0)
   const [libTab, setLibTab] = useState('Списки')
+  const [albumOrder, setAlbumOrder] = useState('title')
   const surface = layoutOf(draft || layout)
   const saveLayout = () => {
     storeLayout(surface)
@@ -295,6 +300,7 @@ function App({ warning }) {
   const [fileRules, replaceRules] = useState(() => storedValue('fileRules', []))
   const libraryScan = useLibraryScan({ setFiles: replaceFiles, notice })
   const localIndex = useMemo(() => new Map(files.map((t) => [t.id, t])), [files])
+  const localCatalog = useMemo(() => createLocalCatalog(files), [files])
   function setFiles(update) {
     const filesNext = update(files)
     replaceFiles(filesNext)
@@ -315,6 +321,8 @@ function App({ warning }) {
   const [future, setFuture] = useState([])
   const route = stack.at(-1),
     page = route.kind
+  const localPage = isLocalPage(page)
+  const localDetails = useMemo(() => localCatalog.page(route), [localCatalog, route])
   const [content, setContent] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -398,7 +406,7 @@ function App({ warning }) {
     show(null)
     setModalText('')
   }
-  const { remember, focusIn } = useListView(
+  const { remember, focusIn, trackWindow } = useListView(
     main,
     route,
     filter,
@@ -685,6 +693,23 @@ function App({ warning }) {
     () => unique([...favorites, ...files, ...lists.flatMap((l) => l.tracks)]),
     [favorites, files, lists],
   )
+  const libraryCards = useMemo(() => {
+    if (page !== 'library' || !['Альбомы', 'Артисты'].includes(libTab)) return []
+    const artists = libTab === 'Артисты'
+    const remote = unique(
+      library
+        .filter((t) => !localIndex.has(t.id) && (artists ? t.artistId : t.albumId))
+        .map((t) =>
+          artists
+            ? { id: t.artistId, title: t.artist, kind: 'artist', cover: t.cover }
+            : { id: t.albumId, title: t.album, kind: 'album', artist: t.artist, cover: t.cover, year: t.year },
+        ),
+    )
+    return sortCards(
+      [...localCatalog.cards(artists ? 'artists' : 'albums'), ...remote],
+      artists ? 'title' : albumOrder,
+    )
+  }, [page, libTab, albumOrder, library, localIndex, localCatalog])
   const likedIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites])
   const changingLikes = useRef(new Set())
   const currentUser = useRef()
@@ -773,15 +798,16 @@ function App({ warning }) {
   }
   const localList = lists.find((l) => l.id === route.id)
   const sharedList = profile.shared.find((l) => l.owner === route.owner && l.id === route.id)
-  const details =
-    page === 'shared'
+  const details = localPage
+    ? localDetails
+    : page === 'shared'
       ? sharedList
       : page === 'list'
         ? localList
         : page === 'album' && settings.originals && albums[route.id]
           ? albums[route.id]
           : content
-  const restored = Object.values(db.albums).filter((x) => x.title)
+  const restored = useMemo(() => Object.values(db.albums).filter((x) => x.title), [db.albums])
   const match = (t, q) =>
     [t.title, t.artist, t.album].some(
       (v) => typeof v === 'string' && v.toLowerCase().includes(q.toLowerCase()),
@@ -793,31 +819,63 @@ function App({ warning }) {
     Плейлисты: 'playlists',
     Эпизоды: 'episodes',
   }
-  const category = localOnly ? 'tracks' : searchKeys[tab]
-  const found = content?.[category] || []
-  const extras =
-    page === 'search' && settings.originals && !route.number
-      ? (category === 'albums'
-          ? restored
-          : category === 'tracks'
-            ? Object.values(db.tracks).filter((x) => x.title && x.artist)
-            : []
-        ).filter((t) => match(t, route.text))
-      : []
-  const localMatches = useMemo(
-    () =>
-      page === 'search' && category === 'tracks' && (!route.number || source === 'На устройстве')
-        ? files.filter((t) => match(t, route.text))
-        : [],
-    [files, route, category, source],
-  )
-  const results =
-    source === 'На устройстве'
-      ? localMatches
-      : source === 'Яндекс'
-        ? found
-        : unique([...localMatches, ...extras, ...found])
-  const localSearch = page === 'search' && results.length > 0
+  const searchTab = localOnly && !localSearchTabs.includes(tab) ? 'Треки' : tab
+  const category = searchKeys[searchTab]
+  const found = useMemo(() => content?.[category] || [], [content, category])
+  const localQuery = page === 'search' && source !== 'Яндекс' && (!route.number || localOnly)
+    ? route.text || '' : null
+  const indexed = category === 'tracks' && localQuery !== null && canIndex(files, localQuery)
+  const [hit, setHit] = useState(null)
+  useEffect(() => {
+    if (!indexed) {
+      setHit(null)
+      return
+    }
+    let live = true
+    async function lookup() {
+      let items
+      try {
+        await writer.flush()
+        if (!live) return
+        const rows = await call('searchLocal', { text: localQuery.normalize('NFKC') })
+        if (!live) return
+        if (!Array.isArray(rows) || rows.some(i => !Number.isSafeInteger(i) || !files[i])) throw Error()
+        items = rows.map(i => files[i])
+      } catch {
+        if (!live) return
+        items = localCatalog.search('tracks', localQuery)
+      }
+      if (live) setHit({ files, text: localQuery, items })
+    }
+    lookup()
+    return () => { live = false }
+  }, [files, localCatalog, indexed, localQuery])
+  const indexPending = indexed && (hit?.files !== files || hit.text !== localQuery)
+  const localMatches = useMemo(() => {
+    if (localQuery === null || indexPending) return []
+    return indexed ? hit.items : localCatalog.search(category, localQuery)
+  }, [localCatalog, localQuery, category, indexPending, indexed, hit])
+  const suggestion = useMemo(() => {
+    if (!localOnly || !localQuery || indexPending || localMatches.length) return ''
+    const alternative = otherLayout(localQuery)
+    return alternative && localCatalog.search(category, alternative).length ? alternative : ''
+  }, [localOnly, localQuery, indexPending, localMatches, localCatalog, category])
+  // Playback ticks must not repeatedly merge or refilter a large search result.
+  const results = useMemo(() => {
+    if (page !== 'search' || localOnly) return localMatches
+    if (source === 'Яндекс') return found
+    const extras =
+      settings.originals && !route.number
+        ? (category === 'albums'
+            ? restored
+            : category === 'tracks'
+              ? Object.values(db.tracks).filter((x) => x.title && x.artist)
+              : []
+          ).filter((t) => match(t, route.text))
+        : []
+    return unique([...localMatches, ...extras, ...found])
+  }, [route, source, category, localMatches, found, restored, settings.originals, db.tracks])
+  const gridSearch = page === 'search' && !['tracks', 'episodes'].includes(category)
   const rows =
     {
       likes: favorites,
@@ -831,21 +889,25 @@ function App({ warning }) {
     details?.tracks ||
     []
   const visible = useMemo(
-    () => (filter ? rows.filter((t) => match(resolve(t), filter)) : rows),
-    [rows, filter, settings.originals, choices, db.tracks, custom, localIndex],
+    () => (filter && !gridSearch ? rows.filter((t) => match(resolve(t), filter)) : rows),
+    [rows, filter, gridSearch, settings.originals, choices, db.tracks, custom, localIndex],
   )
   const heading = page === 'shared' ? sharedList?.title : titles[page] || details?.title || route.title
   const isQueue = page === 'queue'
+  const artistTarget = (item) => catalogRoute(item, 'artist', localIndex)
+  const albumTarget = (item) => catalogRoute(item, 'album', localIndex)
   function openArtist(t) {
-    if (t?.artistId) go({ kind: 'artist', id: t.artistId, title: t.artist })
+    const target = artistTarget(t)
+    if (target) go(target)
   }
   function openAlbum(t) {
-    if (t?.albumId) go({ kind: 'album', id: t.albumId, title: t.album })
+    const target = albumTarget(t)
+    if (target) go(target)
   }
   function TrackRows({ items, numbered = false, context = items, offset = 0 }) {
     return (
-      <div className="trackRows">
-        {items.map((raw, i) => {
+      <TrackWindow items={items} control={trackWindow}>
+        {(raw, i, layout) => {
           const t = resolve(raw)
           const current = t.id === p.active?.id && (!isQueue || i === p.index)
           function start() {
@@ -854,6 +916,7 @@ function App({ warning }) {
           }
           return (
             <div
+              {...layout}
               key={i + '-' + t.id}
               data-track={raw.id}
               className={'track ' + (current ? 'selected' : '')}
@@ -866,6 +929,12 @@ function App({ warning }) {
               }}
             >
               {numbered && <span className="rank">{i + 1 + offset}</span>}
+              {page === 'localAlbum' && (raw.trackNumber || raw.discNumber) && (
+                <small className="rank" style={{ width: '5ch' }}>
+                  {raw.discNumber ? raw.discNumber + '·' : ''}
+                  {raw.trackNumber || '–'}
+                </small>
+              )}
               <button className="artButton" aria-label={'Слушать ' + t.title} onClick={start}>
                 <Cover item={t} size={page === 'home' ? albumSize() : 100} />
                 <span className={current ? 'show' : ''}>
@@ -878,7 +947,7 @@ function App({ warning }) {
                   {t.explicit && <sup> E</sup>}
                   {t.changed && <Sparkles size={13} />}
                 </button>
-                <button disabled={!t.artistId} onClick={() => openArtist(t)}>
+                <button disabled={!artistTarget(t)} onClick={() => openArtist(t)}>
                   {t.artist}
                 </button>
               </div>
@@ -914,8 +983,8 @@ function App({ warning }) {
               />
             </div>
           )
-        })}
-      </div>
+        }}
+      </TrackWindow>
     )
   }
   function Grid({ items }) {
@@ -926,11 +995,13 @@ function App({ warning }) {
             <Cover item={t} size={albumSize()} />
             <strong>{t.title}</strong>
             <small>
-              {t.kind === 'list'
-                ? (t.shared ? 'Общий' : 'Личный') + ' · ' + t.tracks.length
-                : t.count != null
-                  ? 'Треков · ' + t.count
-                  : t.artist || t.year}
+              {isLocalPage(t.kind)
+                ? [t.artist, t.year, 'На устройстве', t.count].filter(Boolean).join(' · ')
+                : t.kind === 'list'
+                  ? (t.shared ? 'Общий' : 'Личный') + ' · ' + t.tracks.length
+                  : t.count != null
+                    ? 'Треков · ' + t.count
+                    : t.artist || t.year}
             </small>
           </button>
         ))}
@@ -1020,16 +1091,6 @@ function App({ warning }) {
     </section>
   )
   function libraryView() {
-    const artists = unique(
-      library
-        .filter((t) => t.artistId)
-        .map((t) => ({ id: t.artistId, title: t.artist, kind: 'artist', cover: t.cover })),
-    )
-    const albums = unique(
-      library
-        .filter((t) => t.albumId)
-        .map((t) => ({ id: t.albumId, kind: 'album', title: t.album, artist: t.artist, cover: t.cover })),
-    )
     return (
       <>
         <div className="section">
@@ -1077,24 +1138,33 @@ function App({ warning }) {
         ) : libTab === 'Треки' ? (
           <>
             <h2>Все треки · {library.length}</h2>
-            {TrackRows({ items: library.slice(0, pageSize), context: library })}
-            {library.length > pageSize && (
-              <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
-            )}
+            {TrackRows({ items: library })}
           </>
         ) : (
           <>
-            <h2>{libTab}</h2>
-            {Grid({ items: (libTab === 'Артисты' ? artists : albums).slice(0, pageSize) })}
-            {(libTab === 'Артисты' ? artists : albums).length > pageSize && (
+            <div className="section">
+              <h2>{libTab} · {libraryCards.length}</h2>
+              {libTab === 'Альбомы' && libraryCards.length > 1 && (
+                <select
+                  aria-label="Сортировка альбомов"
+                  value={albumOrder}
+                  onChange={(e) => setAlbumOrder(e.target.value)}
+                >
+                  <option value="title">По названию</option>
+                  <option value="artist">По исполнителю</option>
+                  <option value="year">Сначала новые</option>
+                </select>
+              )}
+            </div>
+            {Grid({ items: libraryCards.slice(0, pageSize) })}
+            {libraryCards.length > pageSize && (
               <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
             )}
           </>
         )}
-        {libTab !== 'Списки' &&
-          !(libTab === 'Артисты' ? artists : libTab === 'Альбомы' ? albums : library).length && (
-            <div className="empty">В этом разделе пока нет записей</div>
-          )}
+        {libTab !== 'Списки' && !(libTab === 'Треки' ? library : libraryCards).length && (
+          <div className="empty">В этом разделе пока нет записей</div>
+        )}
       </>
     )
   }
@@ -1228,9 +1298,7 @@ function App({ warning }) {
       rules,
       setRules,
       save: (title, tracks) => go(saveList(title, tracks)),
-      renderRows: (items) => TrackRows({ items: items.slice(0, pageSize), context: items }),
-      more: () => setPageSize((n) => n + 100),
-      pageSize,
+      renderRows: (items) => TrackRows({ items }),
     }
 
     if (page === 'smart') return <SmartList {...shared} />
@@ -1271,14 +1339,21 @@ function App({ warning }) {
         </>
       )
     if (page === 'settings') return settingsPage()
-    if (busy && !localSearch && page !== 'search')
+    if (localPage && !localDetails)
+      return (
+        <div className="empty">
+          После изменения медиатеки эта страница недоступна.
+          <Button onClick={() => go('library')}>К медиатеке</Button>
+        </div>
+      )
+    if (busy && !localPage && page !== 'search')
       return (
         <div className="empty">
           <LoaderCircle className="spin" />
           Загрузка…
         </div>
       )
-    if (error && !localSearch && page !== 'search')
+    if (error && !localPage && page !== 'search')
       return (
         <div className="empty">
           {error}
@@ -1325,6 +1400,7 @@ function App({ warning }) {
               На компьютере <small>{lists.length}</small>
             </h2>
           </div>
+          <PlaylistFiles {...{ files, lists, saveList, notice }} />
           <div className="hrow actions folders">
             <select aria-label="Папка" value={folder} onChange={(e) => chooseFolder(e.target.value)}>
               <option value="">Все папки</option>
@@ -1423,10 +1499,15 @@ function App({ warning }) {
               {details?.verified && <CheckCircle2 size={22} />}
             </h1>
             {details?.artist && (
-              <button className="link" onClick={() => openArtist(details)}>
-                {details.artist} {details.year}
-              </button>
+              artistTarget(details) ? (
+                <button className="link" onClick={() => openArtist(details)}>
+                  {details.artist} {details.year}
+                </button>
+              ) : (
+                <span>{details.artist} {details.year}</span>
+              )
             )}
+            {localPage && <div className="muted">Треков на устройстве · {rows.length}</div>}
           </div>
           {page === 'files' && (
             <Button icon={FolderOpen} onClick={importFiles}>
@@ -1481,7 +1562,12 @@ function App({ warning }) {
           )}
         </div>
         {page === 'files' && (
-          <FolderTools scan={libraryScan} owner={profile.name} health={() => show({ kind: 'health' })} />
+          <FolderTools
+            scan={libraryScan}
+            owner={profile.name}
+            health={() => show({ kind: 'health' })}
+            reindex={files.length ? () => show({ kind: 'reindex' }) : null}
+          />
         )}
         {page === 'shared' && (
           <p className="muted">
@@ -1541,9 +1627,12 @@ function App({ warning }) {
                 <Button onClick={() => retrySearch((v) => v + 1)}>Повторить</Button>
               </div>
             )}
-            {source !== 'На устройстве' && (
-              <Tabs label="Что искать" values={Object.keys(searchKeys)} value={tab} onChange={setTab} />
-            )}
+            <Tabs
+              label="Что искать"
+              values={localOnly ? localSearchTabs : Object.keys(searchKeys)}
+              value={searchTab}
+              onChange={setTab}
+            />
             {source !== 'На устройстве' && (
               <div className="hrow">
                 <Icon
@@ -1561,9 +1650,12 @@ function App({ warning }) {
                 />
               </div>
             )}
+            {suggestion && (
+              <Button onClick={() => runSearch(suggestion)}>Искать «{suggestion}» на устройстве</Button>
+            )}
             {!visible.length &&
               !busy &&
-              (filter || (!localOnly && tab !== 'Треки') || route.number > 0) && (
+              (filter || searchTab !== 'Треки' || route.number > 0) && (
                 <Button
                   onClick={() => {
                     setFilter('')
@@ -1576,9 +1668,9 @@ function App({ warning }) {
               )}
           </div>
         )}
-        {page === 'search' && !['tracks', 'episodes'].includes(category) ? (
+        {gridSearch ? (
           results.length ? (
-            Grid({ items: results })
+            Grid({ items: results.slice(0, pageSize) })
           ) : (
             <div className="empty">Ничего не найдено</div>
           )
@@ -1638,13 +1730,13 @@ function App({ warning }) {
               </div>
             )}
             {visible.length ? (
-              TrackRows({ items: visible.slice(0, pageSize), context: visible, numbered: page === 'chart' })
+              TrackRows({ items: visible, numbered: page === 'chart' })
             ) : (
               <div className="empty">
                 {libraryBusy && page === 'likes'
                   ? 'Загрузка…'
                   : page === 'search' || filter
-                    ? busy && source !== 'На устройстве'
+                    ? indexPending || (busy && source !== 'На устройстве')
                       ? 'Ищу музыку…'
                       : 'Ничего не найдено'
                     : page === 'files'
@@ -1662,10 +1754,10 @@ function App({ warning }) {
             )}
           </>
         )}
-        {visible.length > pageSize && (
+        {gridSearch && visible.length > pageSize && (
           <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
         )}
-        {page === 'artist' && (
+        {(page === 'artist' || page === 'localArtist') && (
           <>
             {!!details?.albums?.length && (
               <>
@@ -1701,6 +1793,7 @@ function App({ warning }) {
       </Modal>
     )
     if (kind === 'backups') return <Backups name={profile.name} close={close} />
+    if (kind === 'reindex') return <ReindexTags {...{ files, replaceFiles, close, notice }} />
     if (kind === 'health')
       return wrap(
         'Проверка медиатеки',
@@ -2198,12 +2291,12 @@ function App({ warning }) {
         <button onClick={() => show({ kind: 'add', item })}>
           <ListMusic />В плейлист
         </button>
-        {!!t.albumId && (
+        {albumTarget(t) && (
           <button onClick={() => openAlbum(t)}>
             <Disc3 />К альбому
           </button>
         )}
-        {!!t.artistId && (
+        {artistTarget(t) && (
           <button onClick={() => openArtist(t)}>
             <UserRound />К исполнителю
           </button>
@@ -2283,7 +2376,8 @@ function App({ warning }) {
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown' && page === 'search') {
               e.preventDefault()
-              main.current?.querySelector('.track .artButton,.gridArt button')?.focus()
+              if (trackWindow.current) trackWindow.current.first()
+              else main.current?.querySelector('.track .artButton,.gridArt button')?.focus()
             }
           }}
           placeholder="Поиск музыки"

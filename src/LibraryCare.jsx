@@ -15,6 +15,7 @@ import { Button, IconButton, Modal } from './panels'
 import { call } from './player'
 import { transition } from './Profiles'
 import { writer } from './storage.mjs'
+import { labels, readMissingTags, mergeMissingTags } from './reindexTags.mjs'
 import './libraryCare.css'
 
 const when = (ms) =>
@@ -252,7 +253,93 @@ export function useLibraryScan({ setFiles, notice }) {
   }
 }
 
-export function FolderTools({ scan, health, owner }) {
+export function ReindexTags({ files, replaceFiles, close, notice }) {
+  const [preview, setPreview] = useState(null)
+  const [progress, update] = useState(null)
+  const [saving, wait] = useState(false)
+  const [error, fail] = useState('')
+  const controller = useRef(null)
+  useEffect(() => () => controller.current?.abort(), [])
+  async function check() {
+    if (controller.current || saving) return
+    const scan = new AbortController()
+    controller.current = scan
+    fail('')
+    update(0)
+    setPreview(null)
+    try {
+      const read = (keys) => call('readCatalogTags', keys)
+      const plan = await readMissingTags(files, read, scan.signal, update)
+      if (!scan.signal.aborted) setPreview(plan)
+    } catch (e) {
+      if (!scan.signal.aborted) fail(e.message)
+    } finally {
+      controller.current = null
+      if (!scan.signal.aborted) update(null)
+    }
+  }
+  async function apply() {
+    if (!preview || saving) return
+    wait(true)
+    fail('')
+    try {
+      await writer.flush()
+      const result = mergeMissingTags(files, preview)
+      if (result.changed) {
+        await call('storageWrite', { files: result.files })
+        replaceFiles(result.files)
+      }
+      close()
+      notice('Обновлено записей · ' + result.changed)
+    } catch (e) {
+      fail(e.message)
+      wait(false)
+    }
+  }
+  const cancel = () => {
+    if (saving) return
+    controller.current?.abort()
+    close()
+  }
+  return (
+    <Modal title="Обновить теги альбомов" close={cancel}>
+      <p>
+        Прочитаем недостающие номера дисков и треков, исполнителей альбомов, годы и сведения о сборниках.
+        Изменения увидят все профили на этом ПК. Ваши правки и файлы останутся без изменений.
+      </p>
+      {progress !== null && (
+        <div role="status">
+          Прочитано · {progress} из {files.length}
+          <progress aria-label="Чтение тегов" value={progress} max={files.length} />
+        </div>
+      )}
+      {preview && (
+        <>
+          <h3>Записей к обновлению · {preview.patches.size}</h3>
+          {Object.entries(preview.counts).map(([field, count]) => (
+            <div className="field" key={field}>{labels[field]}<strong>{count}</strong></div>
+          ))}
+          {!!preview.skipped && <p>Не удалось прочитать · {preview.skipped}. Эти записи пропустим.</p>}
+          {!preview.patches.size && <p>Новых тегов нет.</p>}
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="careActions">
+        <Button disabled={saving} onClick={cancel}>{progress === null ? 'Закрыть' : 'Отменить'}</Button>
+        {progress === null && (
+          <Button primary={!preview?.patches.size} disabled={saving} onClick={check}>
+            {preview || error ? 'Проверить снова' : 'Проверить'}
+          </Button>
+        )}
+        {!!preview?.patches.size && (
+          <Button primary disabled={saving} onClick={apply}>{saving ? 'Сохранение…' : 'Применить'}</Button>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+export function FolderTools({ scan, health, owner, reindex }) {
   const { job, error, action, load, busy, offline } = scan
   const [checked, choose] = useState([])
   const [limit, more] = useState(12)
@@ -285,6 +372,11 @@ export function FolderTools({ scan, health, owner }) {
         <Button icon={LibraryBig} disabled={busy} onClick={health}>
           Проверка медиатеки
         </Button>
+        {reindex && (
+          <Button icon={RotateCcw} disabled={!!job || busy || !!offline} onClick={reindex}>
+            Обновить теги альбомов
+          </Button>
+        )}
       </div>
       {job && (
         <section className="scanCard panel" aria-label="Проверка папки">

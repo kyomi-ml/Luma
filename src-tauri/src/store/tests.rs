@@ -318,6 +318,36 @@ fn rejected_late_file_import_and_timed_listening() -> Result<()> {
 }
 
 #[test]
+fn playlist_bindings_match_device_files_and_current_session() -> Result<()> {
+    let dir = fixture();
+    let v5 = dir.join("v5");
+    fs::create_dir(&v5)?;
+    let mut hub = profiles::Hub::default();
+    let user = hub.run(&v5, "profileOpen", json!({"snapshot":{}}))?;
+    let request = json!({"epoch":user["epoch"]});
+    hub.run(
+        &v5,
+        "bind",
+        json!({"epoch":user["epoch"],"value":{"x":"track.wav","old":"gone.wav","cover":"art.png"}}),
+    )?;
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":user["epoch"],"value":{"files":[{"file":"x"},{"file":"missing"}]}}),
+    )?;
+    assert_eq!(
+        hub.run(&v5, "playlistBindings", request.clone())?,
+        json!({"x":"track.wav"})
+    );
+    assert_eq!(hub.run(&v5, "mount", Value::Null)?["old"], "gone.wav");
+    hub.run(&v5, "profileOpen", json!({}))?;
+    assert!(hub.run(&v5, "playlistBindings", request).is_err());
+    drop(hub);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
     let dir = fixture();
     let v5 = dir.join("v5");

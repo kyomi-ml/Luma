@@ -8,9 +8,15 @@ import time
 
 root = Path(__file__).resolve().parents[1]
 pid = int(sys.argv[1])
-folder = Path(sys.argv[2]).resolve(strict=True)
+playlist = sys.argv[3:] == ["--playlist"]
+folder = Path(sys.argv[2]).resolve(strict=not playlist)
+if playlist:
+    if folder.suffix.lower() not in (".m3u8", ".xspf") or not folder.parent.is_dir():
+        raise ValueError("Expected a test playlist")
+    if folder.exists() and (folder.name != "sample.m3u8" or not folder.is_file()):
+        raise ValueError("Cannot overwrite a test playlist")
 relative = folder.relative_to((root / ".cache/v05").resolve(strict=True))
-if not folder.is_dir() or not relative.parts or not relative.parts[0].startswith("qa-"):
+if (not playlist and not folder.is_dir()) or not relative.parts or not relative.parts[0].startswith("qa-"):
     raise ValueError("A host-test folder under .cache/v05/qa-* is required")
 exe = (root / "release/noctlume-x64/noctlume.exe").resolve()
 # Portable exits after unpacking. Only accept one player under this test profile,

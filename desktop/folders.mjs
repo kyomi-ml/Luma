@@ -87,6 +87,40 @@ async function fingerprint(path, signal) {
   return hash.digest('hex')
 }
 
+function catalogTags(common) {
+  const tags = {}
+  for (const field of ['albumArtist', 'mbReleaseId']) {
+    const text = common?.[field]
+    if (typeof text === 'string' && text.trim() && text.length <= 512) tags[field] = text.trim()
+  }
+  for (const field of ['discNumber', 'trackNumber', 'year']) {
+    const value = common?.[field]
+    if (Number.isSafeInteger(value) && value > 0) tags[field] = value
+  }
+  if (common?.compilation === true) tags.compilation = true
+  return tags
+}
+
+// The renderer can only name opaque keys that are already mounted. Paths stay here.
+export async function readCatalogTags(files, keys) {
+  if (!Array.isArray(keys) || keys.length > 8) throw Error('Некорректный размер группы файлов')
+  const { parseFile } = await import('music-metadata')
+  return Promise.all(keys.map(async (key) => {
+    if (typeof key !== 'string' || !Object.hasOwn(files, key)) return null
+    const path = files[key]
+    try {
+      const before = await info(path, null)
+      const meta = await parseFile(path, { skipCovers: true, duration: false })
+      const after = await info(path, null)
+      if (before.modified !== after.modified || before.bytes !== after.bytes || files[key] !== path)
+        return null
+      return catalogTags(meta.common)
+    } catch {
+      return null
+    }
+  }))
+}
+
 export async function inspectAudio(path, root, data, key, signal, repair = false) {
   const stamp = await info(path, root)
   const digest = await fingerprint(path, signal)
@@ -118,6 +152,7 @@ export async function inspectAudio(path, root, data, key, signal, repair = false
       titleFromFile: !common?.title,
       artist: common?.artist || 'Локальный файл',
       album: common?.album,
+      ...catalogTags(common),
       ...(common?.genre?.length && { genre: common.genre.join(', ') }),
       ...(common?.bpm && { bpm: common.bpm }),
       ...(common?.mood?.length && { mood: [common.mood].flat().join(', ') }),

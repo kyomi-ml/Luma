@@ -17,12 +17,19 @@ await launch(
       await p.locator('.modelKit').nth(1).waitFor()
       assert.equal(await p.locator('.modelKit').count(), 2)
     }
+    const resuming = live && !!process.env.TEST_PROFILE
     const check = await rows()
     assert.equal(check.length, 3)
     assert(
-      check.every((r) => (bundled ? r.state === 'ready' && r.source === 'bundled' : r.state === 'missing')),
+      check.every((r) =>
+        bundled
+          ? r.state === 'ready' && r.source === 'bundled'
+          : resuming
+            ? ['ready', 'partial', 'missing'].includes(r.state)
+            : r.state === 'missing',
+      ),
     )
-    assert(!existsSync(folder))
+    if (!live || !process.env.TEST_PROFILE) assert(!existsSync(folder))
     await settings()
     const kit = p.locator('.modelKit').nth(1)
     await kit.scrollIntoViewIfNeeded()
@@ -34,10 +41,19 @@ await launch(
       assert.equal(protectedItem.source, 'bundled')
       assert.equal(protectedItem.removable, false)
     } else {
-      assert.equal(await p.getByText('Скачать модель', { exact: true }).count(), 2)
+      if (!resuming) assert.equal(await p.getByText('Скачать модель', { exact: true }).count(), 2)
       if (live) {
-        await kit.getByRole('button', { name: 'Скачать модель' }).click()
-        await kit.getByRole('progressbar').waitFor()
+        const download = kit.getByRole('button', {
+          name: /Скачать модель|Продолжить загрузку|Повторить загрузку/,
+        })
+        for (let attempt = 0; attempt < 4; attempt++) {
+          if (await kit.getByText('Готово на этом ПК').isVisible()) break
+          await download.click()
+          await kit.getByRole('progressbar').waitFor()
+          await kit.getByRole('progressbar').waitFor({ state: 'hidden', timeout: 180000 })
+          if (await kit.getByText('Готово на этом ПК').isVisible()) break
+          await p.waitForTimeout(1000 * (attempt + 1))
+        }
       } else {
         mkdirSync(folder, { recursive: true })
         for (const { id } of check.filter((r) => r.id.startsWith('encoder') || r.id.startsWith('decoder')))
@@ -68,5 +84,5 @@ await launch(
             : 'external files and confirmed removal'),
     )
   },
-  { exe },
+  { exe, profile: live && /^\d{13}$/.test(process.env.TEST_PROFILE) ? process.env.TEST_PROFILE : undefined },
 )

@@ -23,14 +23,22 @@ export function useListView(
   const views = useRef(new WeakMap())
   const restoring = useRef(null)
   const focused = useRef(null)
+  const trackWindow = useRef(null)
   function remember() {
     const node = main.current
     if (!node) return
     const rows = rowsIn(node)
-    const top = node.getBoundingClientRect().top
-    const index = rows.findIndex((row) => row.getBoundingClientRect().bottom > top)
+    const { top, bottom } = node.getBoundingClientRect()
+    const index = rows.findIndex((row) => {
+      const rect = row.getBoundingClientRect()
+      return rect.bottom > top && rect.top < bottom
+    })
     const row = rows[index]
-    const anchor = row && { index, key: row.dataset.track, offset: row.getBoundingClientRect().top - top }
+    const anchor = row && {
+      index: Number(row.dataset.slot ?? index),
+      key: row.dataset.track,
+      offset: row.getBoundingClientRect().top - top,
+    }
     views.current.set(route, { filter, pageSize, tab, top: node.scrollTop, anchor, focus: focused.current })
   }
   function focusIn(e) {
@@ -39,7 +47,7 @@ export function useListView(
     focused.current = row
       ? {
           key: row.dataset.track,
-          index: rowsIn(main.current).indexOf(row),
+          index: Number(row.dataset.slot ?? rowsIn(main.current).indexOf(row)),
           button: [...row.querySelectorAll('button')].indexOf(target),
         }
       : target.matches('input.filter')
@@ -62,6 +70,12 @@ export function useListView(
       const node = main.current
       if (!node || restoring.current !== view) return
       const { anchor, focus } = view
+      if (trackWindow.current) {
+        trackWindow.current.restore(view)
+        if (focus?.filter) node.querySelector('input.filter')?.focus({ preventScroll: true })
+        restoring.current = null
+        return
+      }
       const rows = rowsIn(node)
       const row = anchor && locate(rows, anchor.key, anchor.index)
       if (row)
@@ -76,5 +90,5 @@ export function useListView(
     })
     return () => cancelAnimationFrame(handle)
   }, [route, filter, pageSize, busy, content, error])
-  return { remember, focusIn }
+  return { remember, focusIn, trackWindow }
 }

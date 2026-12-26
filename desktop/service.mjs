@@ -9,7 +9,7 @@ import { createModels } from './models.mjs'
 import { createPersonalCloud } from './cloud-client.mjs'
 import { setupCatalog } from './catalog.mjs'
 import { helpers } from './bridge.mjs'
-import { inspectAudio, folderTask, cancelFolder, pathKey } from './folders.mjs'
+import { inspectAudio, folderTask, cancelFolder, pathKey, readCatalogTags } from './folders.mjs'
 import { inspectFlac } from './quality.mjs'
 import { phone, checkVersion } from './phone.mjs'
 const data = process.argv[2]
@@ -220,6 +220,9 @@ const actions = {
   },
   __cancelFolder(id) {
     cancelFolder(id)
+  },
+  readCatalogTags(keys) {
+    return readCatalogTags(files, keys)
   },
   async pick(type, paths) {
     const bindings = Object.create(null)
