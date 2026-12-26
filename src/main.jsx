@@ -79,6 +79,7 @@ import { engine, call, saved, unique, usePlayer, clock } from './player'
 import { initialize, writer, releaseInitialState, storedValue } from './storage.mjs'
 import { Mix, Sleep } from './mix.jsx'
 import { Sense } from './Sense.jsx'
+import { Replay } from './Replay.jsx'
 import './style.css'
 import { Stats, LibraryTools, Versions, SmartList, LiveView, useIntegrations } from './collection'
 import { useSeparation } from './separate'
@@ -1331,7 +1332,7 @@ function App({ warning }) {
     }
 
     if (page === 'smart') return <SmartList {...shared} />
-    if (page === 'stats') return <Stats {...shared} />
+    if (page === 'stats') return <Stats {...shared} show={show} />
     if (page === 'tools') return <LibraryTools {...shared} />
     if (page === 'live') return <LiveView {...shared} />
     if (page === 'home') return home()
@@ -1952,6 +1953,8 @@ function App({ warning }) {
           />
         </>,
       )
+    if (kind === 'replay')
+      return wrap('Replay', <Replay journal={p.journal} initial={modal} />, true)
     if (kind === 'sense')
       return wrap(
         'Sense',

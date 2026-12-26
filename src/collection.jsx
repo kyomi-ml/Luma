@@ -24,6 +24,7 @@ import { engine, call, clock } from './player'
 import { duplicates, smart, summary, normalize } from './library.mjs'
 import { coverUrl } from './host'
 import { dayBounds, monthAt, skipsInPeriod, startsInMonth } from './insights.mjs'
+import { periodBounds, periods } from './replay.mjs'
 
 export function useIntegrations(p, settings, notice) {
   const [exclusive, setExclusive] = useState(false),
@@ -252,7 +253,7 @@ function ListeningCalendar({ journal, today, selected, pick }) {
   )
 }
 
-export function Stats({ p, settings }) {
+export function Stats({ p, settings, show }) {
   const [time, report] = useState(null)
   const [period, set] = useState('Год'),
     [year, choose] = useState(new Date().getFullYear()),
@@ -270,17 +271,10 @@ export function Stats({ p, settings }) {
     )
     return () => clearTimeout(timer)
   }, [today])
-  const bounds = useMemo(() => {
-    if (selected !== null) return dayBounds(selected)
-    const start = new Date(today)
-    if (period === 'Неделя') start.setDate(start.getDate() - 6)
-    if (period === 'Месяц') start.setDate(1)
-    if (period === 'Год') start.setFullYear(year, 0, 1)
-    return {
-      from: period === 'Всё' ? 0 : +start,
-      to: period === 'Год' ? +new Date(year + 1, 0, 1) : Number.MAX_SAFE_INTEGER,
-    }
-  }, [period, year, selected, today])
+  const bounds = useMemo(
+    () => periodBounds({ selected, period, year, today }),
+    [period, year, selected, today],
+  )
   const result = useMemo(() => summary(p.journal, bounds.from, bounds.to), [p.journal, bounds])
   const { measured, skipped } = useMemo(() => skipsInPeriod(p.journal, bounds), [p.journal, bounds])
   useEffect(() => {
@@ -319,7 +313,7 @@ export function Stats({ p, settings }) {
   ]
   return (
     <div className="workshop">
-      <div className="section">
+      <div className="section" style={{ flexWrap: 'wrap' }}>
         <h1>Статистика</h1>
         {selected === null && period === 'Год' && (
           <select aria-label="Год статистики" value={year} onChange={(e) => choose(+e.target.value)}>
@@ -328,10 +322,11 @@ export function Stats({ p, settings }) {
             ))}
           </select>
         )}
+        <Button onClick={() => show({ kind: 'replay', period, year, selected })}>Открыть Replay</Button>
       </div>
       {selected === null ? (
         <Tabs
-          values={['Сегодня', 'Неделя', 'Месяц', 'Год', 'Всё']}
+          values={periods}
           label="Период"
           value={period}
           onChange={set}

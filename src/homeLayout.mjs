@@ -2,6 +2,7 @@ export const names = {
   resume: 'Продолжить',
   wave: 'Моя волна',
   sense: 'Sense',
+  replay: 'Replay',
   recent: 'Недавно слушали',
   repeat: 'На повторе',
   lists: 'Мои плейлисты',

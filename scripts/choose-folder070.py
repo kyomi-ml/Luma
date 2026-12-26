@@ -11,9 +11,9 @@ pid = int(sys.argv[1])
 playlist = sys.argv[3:] == ["--playlist"]
 folder = Path(sys.argv[2]).resolve(strict=not playlist)
 if playlist:
-    if folder.suffix.lower() not in (".m3u8", ".xspf") or not folder.parent.is_dir():
+    if folder.suffix.lower() not in (".m3u8", ".xspf", ".png", ".json") or not folder.parent.is_dir():
         raise ValueError("Expected a test playlist")
-    if folder.exists() and (folder.name != "sample.m3u8" or not folder.is_file()):
+    if folder.exists() and (folder.name not in ("sample.m3u8", "layout.json") or not folder.is_file()):
         raise ValueError("Cannot overwrite a test playlist")
 relative = folder.relative_to((root / ".cache/v05").resolve(strict=True))
 if (not playlist and not folder.is_dir()) or not relative.parts or not relative.parts[0].startswith("qa-"):

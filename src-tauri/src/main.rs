@@ -2,6 +2,7 @@
 mod island;
 mod library;
 mod playlists;
+mod replay;
 mod service;
 mod store;
 use std::sync::Arc;
@@ -431,7 +432,7 @@ fn main() {
             dir: dir.clone(),
             ..Ui::default()
         })
-        .invoke_handler(tauri::generate_handler![music, close_overlay])
+        .invoke_handler(tauri::generate_handler![music, close_overlay, replay::export_replay])
         .setup(move |app| {
             let h = app.handle().clone();
             app.manage(Service::start(h.clone(), &root, &dir)?);

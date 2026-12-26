@@ -1,0 +1,46 @@
+.replayEntry,
+.replayTools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.replayEntry {
+  padding: 18px;
+  margin-bottom: 20px;
+}
+.replayEntry h2 {
+  margin-bottom: 4px;
+}
+.replayTools {
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.replay {
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.replay canvas {
+  width: min(100%, 416px, 45vh);
+  height: auto;
+  margin: 4px auto;
+  border-radius: 15px;
+  box-shadow:
+    var(--rim),
+    0 12px 25px #0003;
+}
+.replay small,
+.replayEntry small,
+.replay summary {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.replay small,
+.replay summary {
+  margin-top: 8px;
+}
+.replay summary {
+  display: list-item;
+  cursor: pointer;
+}

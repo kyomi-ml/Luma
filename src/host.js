@@ -19,6 +19,7 @@ if (host) {
   let epoch
   window.music = {
     async call(name, ...args) {
+      if (name === 'exportReplay') return host.core.invoke('export_replay', args[0])
       if (name === 'pcm' || (name === 'infer' && args[0] === 'split')) {
         const pcm = name === 'pcm'
         if (pcm && !/^[0-9a-f-]{36}$/.test(args[0])) throw Error('Вывод отключён')

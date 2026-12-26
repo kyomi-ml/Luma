@@ -1,6 +1,6 @@
-# Сборка noctlume 1.2.0 для Windows x64
+# Сборка noctlume 1.7.0 для Windows x64
 
-Если нужен только плеер, [скачайте Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.2.0/noctlume-1.2.0-Portable.exe). Для сборки своей версии понадобятся [исходники 1.2.0](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v1.2.0.zip) и инструменты из таблицы. Для сборки Offline дополнительно скачайте [полный комплект](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Offline.exe). Из него можно извлечь три большие модели ONNX, не запуская приложение. Git и облачный аккаунт для этого не требуются.
+Если нужен только плеер, [скачайте Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.7.0/noctlume-1.7.0-Portable.exe). Для сборки своей версии понадобятся [исходники 1.7.0](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v1.7.0.zip) и инструменты из таблицы. Для сборки Offline дополнительно скачайте [полный комплект](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Offline.exe). Из него можно извлечь три большие модели ONNX, не запуская приложение. Git и облачный аккаунт для этого не требуются.
 
 ## 1. Подготовьте рабочую папку
 
@@ -63,7 +63,7 @@ pwsh -NoProfile -File ./scripts/build.ps1
 if ($LASTEXITCODE) { throw 'Сборка остановлена' }
 python scripts/verify-release.py
 if ($LASTEXITCODE) { throw 'Проверка выпуска не пройдена' }
-Get-FileHash -LiteralPath './release/noctlume-1.2.0-Portable.exe' -Algorithm SHA256
+Get-FileHash -LiteralPath './release/noctlume-1.7.0-Portable.exe' -Algorithm SHA256
 ```
 
 [build.ps1](../scripts/build.ps1) создаёт кэши внутри проекта. На чистой копии он устанавливает зависимости через `npm.cmd ci --ignore-scripts`, запускает `npm.cmd test` и `npm.cmd run package:portable`. В существующей рабочей папке с установленным Vite скрипт пропустит установку. После смены версий зависимостей заново выполните `npm.cmd ci --ignore-scripts` в отдельной копии проекта. Эта команда заменяет содержимое `node_modules`.
@@ -72,7 +72,7 @@ Get-FileHash -LiteralPath './release/noctlume-1.2.0-Portable.exe' -Algorithm SHA
 | --- | --- |
 | `npm.cmd run build` | PNG из слоёв `public/icon.ico` и интерфейс Vite в `dist` |
 | `npm.cmd run package:win` | Интерфейс, два проекта Cargo с `--locked`, локальный сервис, модели и лицензии в `release/noctlume-x64` |
-| `npm.cmd run package:portable` | Предыдущие этапы, ресурсы загрузчика и `release/noctlume-1.2.0-Portable.exe` |
+| `npm.cmd run package:portable` | Предыдущие этапы, ресурсы загрузчика и `release/noctlume-1.7.0-Portable.exe` |
 | `python scripts/verify-release.py` | CRC записей, сопоставление упакованных бинарников, слоёв иконки и загрузчика с результатами той же сборки, проверка имён файлов и путей |
 
 Для проверки Portable на Windows с доступным рабочим столом выполните `node scripts/check-portable.mjs`. Этот сценарий **запускает EXE дважды** с временным профилем, проверяет версию и сохранение состояния. Обычная команда `npm.cmd start` запускает распакованный плеер с пользовательским профилем Windows.

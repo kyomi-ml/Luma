@@ -267,6 +267,15 @@ export function Home({
       </section>
     ),
     sense: files.length > 0 && <SenseStrip settings={settings} show={show} />,
+    replay: p.journal.length > 0 && !settings.privateMode && (
+      <section className="panel replayEntry">
+        <div className="grow">
+          <h2>Replay</h2>
+          <small>Музыкальные итоги за день, неделю, месяц или год</small>
+        </div>
+        <Button onClick={() => show({ kind: 'replay' })}>Открыть Replay</Button>
+      </section>
+    ),
     recent: recent.length > 0 && (
       <Shelf
         title={names.recent}

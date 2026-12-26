@@ -21,6 +21,13 @@ silence.writeUInt16LE(16, 34)
 silence.write('data', 36)
 silence.writeUInt32LE(silence.length - 44, 40)
 writeFileSync(fixture, silence)
+// Use pinned local weights in the isolated QA profile when testing a light executable.
+if (/-Portable\.exe$/i.test(process.env.TEST_EXE || '')) {
+  const models = join(dir, 'models-v1')
+  mkdirSync(models, { recursive:true })
+  for (const id of ['htdemucs.onnx','encoder_model_quantized.onnx','decoder_model_quantized.onnx'])
+    copyFileSync(resolve('models',id), join(models,id))
+}
 writeFileSync(join(dir, 'files.json'), JSON.stringify({ audio: fixture, clip: sample }))
 const opts = { profile, exe: process.env.TEST_EXE, fixed: !!process.env.TEST_FIXED }
 await launch(async (p, ctx) => {
@@ -44,7 +51,7 @@ await launch(async (p, ctx) => {
     }
     await window.music.call('storageWrite', {
       files: [t, { ...t, id: 'local-second' }],
-      settings: { originals: false, motion: true, quality: 'best', rate: 1 },
+      settings: { originals: false, motion: true, quality: 'best', rate: 1, repo: '', updates:false },
     })
   })
   await p.reload()
