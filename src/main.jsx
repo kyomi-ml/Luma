@@ -78,6 +78,7 @@ import { Fabric } from './graphics'
 import { engine, call, saved, unique, usePlayer, clock } from './player'
 import { initialize, writer, releaseInitialState, storedValue } from './storage.mjs'
 import { Mix, Sleep } from './mix.jsx'
+import { Sense } from './Sense.jsx'
 import './style.css'
 import { Stats, LibraryTools, Versions, SmartList, LiveView, useIntegrations } from './collection'
 import { useSeparation } from './separate'
@@ -1951,6 +1952,17 @@ function App({ warning }) {
           />
         </>,
       )
+    if (kind === 'sense')
+      return wrap(
+        'Sense',
+        <Sense
+          {...{ p, files, likedIds, settings, change, profile, close, go }}
+          analyses={analysis.known}
+          preset={modal.preset}
+          save={(title, rows) => go(saveList(title, rows))}
+        />,
+        true,
+      )
     if (kind === 'timed')
       return wrap(
         'Микс на время',
@@ -2002,6 +2014,9 @@ function App({ warning }) {
       return wrap(
         'Подборка',
         <div className="menu">
+          <button onClick={() => show({ kind: 'sense' })}>
+            <AudioLines />Sense · из своих файлов
+          </button>
           <input
             placeholder="Опишите музыку или настроение"
             value={mood}

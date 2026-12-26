@@ -1,0 +1,117 @@
+.senseStrip,
+.senseControls,
+.senseButtons,
+.senseSaved,
+.senseTracks li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.senseStrip {
+  padding: 18px;
+  margin-bottom: 20px;
+}
+.senseStrip > .grow {
+  min-width: min(185px, 100%);
+}
+.senseStrip h2 {
+  margin-bottom: 4px;
+}
+.senseStrip > .senseButtons {
+  flex-basis: 100%;
+}
+.senseBody {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.senseBody > *,
+.senseBody form > * {
+  min-width: 0;
+}
+.senseBody small,
+.senseBody summary,
+.senseStrip small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.senseBody summary {
+  cursor: pointer;
+}
+.senseBody .filter {
+  width: 100%;
+  min-width: 0;
+}
+.senseControls {
+  justify-content: space-between;
+}
+.senseControls .filter {
+  flex: 1 1 180px;
+}
+.senseControls input[type='number'] {
+  width: 70px;
+  padding: 8px;
+  border: 1px solid var(--hair);
+  border-radius: var(--control);
+}
+.senseButtons > button,
+.senseSaved {
+  border-radius: var(--control);
+  border: 1px solid var(--line);
+  background: var(--glass);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.senseButtons > button,
+.senseSaved button:first-child {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 8px 11px;
+  min-height: 38px;
+}
+.senseSaved {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.senseButtons button[aria-pressed='true'] {
+  color: #141414;
+  background: #e6e6e6;
+  font-weight: 650;
+}
+.senseButtons button:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.senseChart,
+.senseTracks {
+  margin: 0;
+  padding: 0;
+}
+.senseChart figcaption {
+  font-size: 13px;
+}
+.senseChart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 6px;
+}
+.senseChart small,
+.senseTracks li {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.senseTracks li {
+  border-top: 1px solid var(--hair);
+  padding: 10px 0;
+}
+.senseTracks li > div {
+  min-width: 0;
+  flex: 1;
+}
+.senseTracks li small {
+  display: block;
+  margin-top: 4px;
+}

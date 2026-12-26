@@ -22,6 +22,7 @@ import { Button, IconButton as Icon } from './panels'
 import { Wave } from './graphics'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { engine, unique } from './player'
+import { SenseStrip } from './Sense.jsx'
 import { HomeStart, LayoutTransfer } from './HomeStart'
 import { defaultLayout, names, pages } from './homeLayout.mjs'
 export { defaultLayout, layoutOf } from './homeLayout.mjs'
@@ -265,6 +266,7 @@ export function Home({
         </button>
       </section>
     ),
+    sense: files.length > 0 && <SenseStrip settings={settings} show={show} />,
     recent: recent.length > 0 && (
       <Shelf
         title={names.recent}
