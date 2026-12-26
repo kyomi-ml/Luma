@@ -52,7 +52,7 @@ if (host) {
       e.target.closest('button,input,select,.search,a,.windowBtns')
     )
       return
-    if (e.detail === 2) invoke('window', 'max')
+    if (e.detail === 2) invoke('window', e.target.closest('.mini') ? 'restore' : 'max')
     else host.window.getCurrentWindow().startDragging()
   })
 }

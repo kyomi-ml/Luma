@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod island;
 mod library;
 mod playlists;
 mod service;
@@ -34,8 +35,7 @@ use std::{
     },
 };
 use tauri::{
-    AppHandle, Emitter, LogicalSize, Manager, PhysicalSize, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -46,7 +46,7 @@ type Reply = Result<Value, String>;
 struct Ui {
     tray: AtomicBool,
     ready: AtomicBool,
-    mini: Mutex<Option<(PhysicalSize<u32>, bool)>>,
+    mini: Mutex<Option<island::Frame>>,
     dir: PathBuf,
 }
 fn send(app: &AppHandle, event: &str, data: Value) {
@@ -80,30 +80,16 @@ fn control(w: &WebviewWindow, ui: &Ui, op: &str) -> tauri::Result<()> {
             send(w.app_handle(), "fullscreen", json!(full));
         }
         "tray" => w.hide()?,
-        "mini" => {
-            if w.is_fullscreen()? {
-                w.set_fullscreen(false)?;
-                send(w.app_handle(), "fullscreen", json!(false));
-            }
-            let mut state = ui.mini.lock().unwrap();
-            if let Some((size, max)) = state.take() {
-                w.set_always_on_top(false)?;
-                w.set_min_size(Some(LogicalSize::new(870, 600)))?;
-                w.set_size(size)?;
-                if max {
-                    w.maximize()?
-                }
-            } else {
-                let max = w.is_maximized()?;
-                if max {
-                    w.unmaximize()?
-                }
-                *state = Some((w.inner_size()?, max));
-                w.set_min_size(Some(LogicalSize::new(420, 104)))?;
-                w.set_size(LogicalSize::new(520, 115))?;
-                w.set_always_on_top(true)?;
+        "mini" | "restore" => {
+            let mut state = ui.mini.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(frame) = state.as_ref() {
+                frame.restore(w)?;
+                *state = None;
+            } else if op == "mini" {
+                *state = Some(island::Frame::enter(w)?);
             }
             send(w.app_handle(), "mini", json!(state.is_some()));
+            send(w.app_handle(), "fullscreen", json!(w.is_fullscreen()?));
         }
         _ => {}
     }

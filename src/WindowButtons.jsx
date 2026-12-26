@@ -40,8 +40,8 @@ export function WindowButtons({ mini }) {
   }, [])
   const title = full ? 'Выйти из полноэкранного режима' : zoom ? 'Развернуть' : 'Во весь экран'
   const expand = async (e) => {
-    if (mini) await call('window', 'mini')
-    await call('window', e.altKey && !full ? 'max' : 'toggleFullscreen')
+    if (mini) await call('window', 'restore')
+    await call('window', e.altKey && !full ? 'max' : mini ? 'fullscreen' : 'toggleFullscreen')
   }
   return (
     <div className="windowBtns" role="group" aria-label="Управление окном" data-active={active}>

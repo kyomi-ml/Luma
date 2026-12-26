@@ -39,7 +39,6 @@ import {
   VolumeX,
   Mic2,
   SlidersVertical,
-  Maximize2,
   Ellipsis,
   ArrowUp,
   ArrowDown,
@@ -96,6 +95,7 @@ import { LibraryHealth } from './LibraryHealth'
 import { PlaylistFiles } from './PlaylistFiles'
 import { Backups, FolderTools, ReindexTags, useLibraryScan, ServiceStatus } from './LibraryCare'
 import { WindowButtons } from './WindowButtons'
+import { Island } from './Island'
 import { Preferences, SettingsRail, Tools } from './settings'
 import { useExperience } from './events'
 import { CloudPanel, usePersonalCloud } from './CloudPanel'
@@ -310,6 +310,7 @@ function App({ warning }) {
   }
   const [modal, show] = useState(() => (pending(profile, files) ? { kind: 'transfer' } : null))
   const [mini, setMini] = useState(false)
+  const beforeIsland = useRef(null)
   const [focus, storeFocus] = useState(false)
   const beforeRoom = useRef(null)
   function setFocus(show) {
@@ -503,10 +504,18 @@ function App({ warning }) {
         search.current?.focus()
         return
       }
+      if (e.code === 'Escape' && events.current.mini) {
+        e.preventDefault()
+        if (!e.repeat) call('window', 'restore').catch(failed)
+        return
+      }
       if (e.code === 'F11') {
         e.preventDefault()
         if (!e.repeat && !events.current.theater) {
-          if (events.current.mini) call('window', 'mini').then(() => call('window', 'fullscreen'))
+          if (events.current.mini)
+            call('window', 'restore')
+              .then(() => call('window', 'fullscreen'))
+              .catch(failed)
           else call('window', 'toggleFullscreen')
         }
         return
@@ -575,7 +584,10 @@ function App({ warning }) {
         notice(data)
       }
       if (event === 'notice') notice(data)
-      if (event === 'mini') setMini(data)
+      if (event === 'mini') {
+        if (data && !mini) beforeIsland.current = { route, top: main.current?.scrollTop || 0 }
+        setMini(data)
+      }
       if (event === 'format') p.reportFormat(data)
       if (event === 'versions') setDB(data)
       if (event === 'control') {
@@ -2499,18 +2511,31 @@ function App({ warning }) {
         </div>
       </aside>
     )
-  const player = (
-    <footer className="panel" data-glass-host={mini ? '' : undefined}>
-      {mini && (
-        <GlassLayer material="clear" tint={0.45} blur={3} optics={optics} swell={false} pull={false} />
-      )}
+  useLayoutEffect(() => {
+    if (mini || !beforeIsland.current) return
+    const saved = beforeIsland.current
+    beforeIsland.current = null
+    const restoreView = () => {
+      if (saved.route === route && main.current) main.current.scrollTop = saved.top
+      document.querySelector('[data-mini-button]')?.focus({ preventScroll: true })
+    }
+    restoreView()
+    // The mini event and the native resize can reach WebView2 in either order.
+    if (!document.querySelector('[data-mini-button]')?.getClientRects().length) {
+      window.addEventListener('resize', restoreView, { once: true })
+      return () => window.removeEventListener('resize', restoreView)
+    }
+  }, [mini, route])
+  const player = mini ? (
+    <Island {...{ p, Cover, optics, notice }} motion={motion && settings.eco === false} />
+  ) : (
+    <footer className="panel">
       <div className="currentTrack hrow">
-        {mini && <WindowButtons mini />}
         <button
           className="artButton"
           aria-label="Открыть трек"
           disabled={!now}
-          onClick={() => (mini ? call('window', 'mini') : setFocus(!focus))}
+          onClick={() => setFocus(!focus)}
         >
           <Cover item={now} />
         </button>
@@ -2531,10 +2556,10 @@ function App({ warning }) {
             </button>
           )}
         </div>
-        {now && !mini && (
+        {now && (
           <Icon icon={AudioLines} title="Инструменты трека" onClick={() => show({ kind: 'listen' })} />
         )}
-        {now && !mini && (
+        {now && (
           <Icon
             title="Лайк"
             icon={Heart}
@@ -2546,14 +2571,12 @@ function App({ warning }) {
       </div>
       <div className="centerPlayer">
         <div className="hrow controls">
-          {!mini && (
-            <Icon
-              title="Перемешать очередь"
-              icon={Shuffle}
-              active={p.shuffle}
-              onClick={() => p.setShuffle(!p.shuffle)}
-            />
-          )}
+          <Icon
+            title="Перемешать очередь"
+            icon={Shuffle}
+            active={p.shuffle}
+            onClick={() => p.setShuffle(!p.shuffle)}
+          />
           <Icon title="Предыдущий" icon={SkipBack} filled onClick={() => p.step(-1)} />
           <button
             data-glass-host=""
@@ -2572,119 +2595,98 @@ function App({ warning }) {
             )}
           </button>
           <Icon title="Следующий" icon={SkipForward} filled onClick={() => p.step()} />
-          {!mini && (
-            <Icon
-              title="Повтор"
-              icon={p.repeat === 2 ? Repeat1 : Repeat}
-              active={!!p.repeat}
-              onClick={() => p.setRepeat((p.repeat + 1) % 3)}
-            />
-          )}
+          <Icon
+            title="Повтор"
+            icon={p.repeat === 2 ? Repeat1 : Repeat}
+            active={!!p.repeat}
+            onClick={() => p.setRepeat((p.repeat + 1) % 3)}
+          />
         </div>
-        {!mini && (
-          <div className="progress hrow">
-            <button title="Управление треком" onClick={() => show({ kind: 'listen' })}>
-              {p.loop.b ? 'A–B' : clock(p.elapsed)}
-            </button>
-            <div className={'waveSeek ' + (settings.waveform && analysis.info ? 'peaks' : '')}>
-              {settings.waveform && analysis.info && (
-                <svg viewBox="0 0 220 100" preserveAspectRatio="none">
-                  <path
-                    stroke="currentColor"
-                    d={analysis.info.peaks
-                      .map((v, i) => 'M' + i + ' ' + (50 - v * 0.45) + 'v' + Math.max(1, v * 0.9))
-                      .join('')}
-                  />
-                </svg>
-              )}
-              <input
-                type="range"
-                disabled={!p.duration || p.loading}
-                aria-label="Позиция"
-                min="0"
-                max={p.duration || now?.seconds || 1}
-                step=".1"
-                value={p.elapsed}
-                onChange={(e) => p.seek(+e.target.value)}
-                style={{ '--fill': (p.elapsed / (p.duration || 1)) * 100 + '%' }}
-              />
-            </div>
-            <small>{clock(p.duration || now?.seconds)}</small>
+        <div className="progress hrow">
+          <button title="Управление треком" onClick={() => show({ kind: 'listen' })}>
+            {p.loop.b ? 'A–B' : clock(p.elapsed)}
+          </button>
+          <div className={'waveSeek ' + (settings.waveform && analysis.info ? 'peaks' : '')}>
+            {settings.waveform && analysis.info && (
+              <svg viewBox="0 0 220 100" preserveAspectRatio="none">
+                <path
+                  stroke="currentColor"
+                  d={analysis.info.peaks
+                    .map((v, i) => 'M' + i + ' ' + (50 - v * 0.45) + 'v' + Math.max(1, v * 0.9))
+                    .join('')}
+                />
+              </svg>
+            )}
+            <input
+              type="range"
+              disabled={!p.duration || p.loading}
+              aria-label="Позиция"
+              min="0"
+              max={p.duration || now?.seconds || 1}
+              step=".1"
+              value={p.elapsed}
+              onChange={(e) => p.seek(+e.target.value)}
+              style={{ '--fill': (p.elapsed / (p.duration || 1)) * 100 + '%' }}
+            />
           </div>
-        )}
+          <small>{clock(p.duration || now?.seconds)}</small>
+        </div>
       </div>
       <div className="hrow tools">
-        {!mini && (
-          <>
-            {window.speechSynthesis?.speaking && (
-              <Icon
-                title="Пропустить вступление"
-                icon={SkipForward}
-                onClick={() => speechSynthesis.cancel()}
-              />
-            )}
-            <Icon
-              title="Текст песни"
-              icon={Mic2}
-              active={drawer === 'lyrics'}
-              disabled={!now}
-              onClick={() => inspect('lyrics')}
-            />
-            <Icon
-              title="О треке"
-              icon={Info}
-              active={drawer === 'info'}
-              disabled={!now}
-              onClick={() => inspect('info')}
-            />
-            <Icon
-              icon={Moon}
-              title="Таймер сна"
-              active={!!p.sleep}
-              filled={!!p.sleep}
-              onClick={() => show({ kind: 'sleep' })}
-            />
-            <Icon title="Диджей" icon={Headphones} onClick={() => show({ kind: 'dj' })} />
-            <Icon
-              title="Очередь"
-              icon={ListMusic}
-              active={drawer === 'queue'}
-              onClick={() => inspect('queue')}
-            />
-            <Icon title="Эквалайзер" icon={SlidersVertical} onClick={() => configure('eq')} />
-            <Icon title="Звук" icon={p.volume ? Volume2 : VolumeX} onClick={p.toggleMute} />
-            <input
-              aria-label="Громкость"
-              type="range"
-              min="0"
-              max="1"
-              step=".01"
-              value={p.volume}
-              onChange={(e) => p.setVolume(+e.target.value)}
-              style={{ '--fill': p.volume * 100 + '%' }}
-            />
-          </>
+        {window.speechSynthesis?.speaking && (
+          <Icon
+            title="Пропустить вступление"
+            icon={SkipForward}
+            onClick={() => speechSynthesis.cancel()}
+          />
         )}
         <Icon
-          title={mini ? 'Развернуть плеер' : 'Мини-плеер'}
-          icon={mini ? Maximize2 : PictureInPicture2}
-          onClick={() => call('window', 'mini')}
+          title="Текст песни"
+          icon={Mic2}
+          active={drawer === 'lyrics'}
+          disabled={!now}
+          onClick={() => inspect('lyrics')}
         />
-      </div>
-      {mini && (
+        <Icon
+          title="О треке"
+          icon={Info}
+          active={drawer === 'info'}
+          disabled={!now}
+          onClick={() => inspect('info')}
+        />
+        <Icon
+          icon={Moon}
+          title="Таймер сна"
+          active={!!p.sleep}
+          filled={!!p.sleep}
+          onClick={() => show({ kind: 'sleep' })}
+        />
+        <Icon title="Диджей" icon={Headphones} onClick={() => show({ kind: 'dj' })} />
+        <Icon
+          title="Очередь"
+          icon={ListMusic}
+          active={drawer === 'queue'}
+          onClick={() => inspect('queue')}
+        />
+        <Icon title="Эквалайзер" icon={SlidersVertical} onClick={() => configure('eq')} />
+        <Icon title="Звук" icon={p.volume ? Volume2 : VolumeX} onClick={p.toggleMute} />
         <input
-          className="widgetSeek"
-          aria-label="Перемотка"
+          aria-label="Громкость"
           type="range"
           min="0"
-          max={p.duration || 1}
-          step=".1"
-          value={p.elapsed}
-          disabled={!p.duration || p.loading}
-          onChange={(e) => p.seek(+e.target.value)}
-          style={{ '--fill': Math.min(100, (p.elapsed / (p.duration || 1)) * 100) + '%' }}
+          max="1"
+          step=".01"
+          value={p.volume}
+          onChange={(e) => p.setVolume(+e.target.value)}
+          style={{ '--fill': p.volume * 100 + '%' }}
         />
-      )}
+        <Icon
+          title="Мини-плеер"
+          icon={PictureInPicture2}
+          data-mini-button=""
+          onClick={() => call('window', 'mini').catch(failed)}
+        />
+      </div>
     </footer>
   )
   return (
