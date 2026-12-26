@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 // Real native rfd selection, SQLite checkpoints and a remount after a disk move.
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync, renameSync, realpathSync } from 'node:fs'
@@ -73,7 +74,7 @@ async function shot(p, name) {
 }
 let prev, mid, initial
 await launch(async (p, ctx, root, pid) => {
-  assert.equal(await p.evaluate(() => window.__TAURI__.app.getVersion()), '1.0.0')
+  assert.equal(await p.evaluate(() => window.__TAURI__.app.getVersion()), manifest.version)
   await files(p)
   for (const name of [
     '__folder',

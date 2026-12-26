@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 import { launch } from './host-test.mjs'
 import { silentWave } from './fixture.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -34,7 +35,7 @@ await launch(
   async (p) => {
     p.on('pageerror', (err) => console.log('ERROR', err.message, err.stack?.slice(0, 440)))
     try {
-      assert.equal(await p.evaluate(() => window.__TAURI__.app.getVersion()), '1.0.0')
+      assert.equal(await p.evaluate(() => window.__TAURI__.app.getVersion()), manifest.version)
       await p.evaluate((s) => window.music.call('storageWrite', s), state)
       await p.reload()
       await p.locator('main').waitFor()

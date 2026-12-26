@@ -256,7 +256,13 @@ function App({ warning }) {
   const [layout, storeLayout] = saved('homeLayout', defaultLayout)
   const [draft, setDraft] = useState(null)
   const [drawer, setDrawer] = useState('')
-  const [source, setSource] = useState('Все')
+  const source = ['Яндекс', 'На устройстве'].includes(settings.searchSource) ? settings.searchSource : 'Все'
+  const localOnly = source === 'На устройстве'
+  const chooseSource = (value) => {
+    change({ searchSource: value })
+    if (value === 'На устройстве') setTab('Треки')
+    if (route.number) runSearch(route.text)
+  }
   const [searchRetry, retrySearch] = useState(0)
   const [libTab, setLibTab] = useState('Списки')
   const surface = layoutOf(draft || layout)
@@ -348,7 +354,7 @@ function App({ warning }) {
     if (t.pinned || (!settings.originals && !choices[t.id])) return t
     return selectVersion(t, choices[t.id], db.tracks[t.id], custom[t.id], merge)
   }
-  const p = usePlayer({ resolve, notice, settings, chart, change })
+  const p = usePlayer({ resolve, notice, settings, chart, files, change })
   const now = p.selected
   const personal = usePersonalCloud({ account, p, files, settings, change, lists, saveList, notice })
   const stems = useSeparation(p, notice)
@@ -388,7 +394,7 @@ function App({ warning }) {
     if (key === scanKey.current) setScan(null)
   }
   const close = () => {
-    if (modal?.kind === 'login') call('stopLogin')
+    if (modal?.kind === 'login') call('stopLogin').catch(failed)
     show(null)
     setModalText('')
   }
@@ -460,7 +466,7 @@ function App({ warning }) {
   const login = () => {
     setCode(null)
     show({ kind: 'login' })
-    call('login').catch(failed)
+    call('login').catch(() => setCode({ error: 'Не удалось запросить код. Проверьте подключение и повторите вход.' }))
   }
   function refreshChart() {
     setChartError(false)
@@ -544,6 +550,7 @@ function App({ warning }) {
       }
       if (event === 'service-down') {
         setProgress('')
+        if (modal?.kind === 'login') setCode({ error: 'Фоновая служба отключилась. После восстановления запросите новый код.' })
         p.disconnect()
       }
       if (event === 'service-ready') {
@@ -652,7 +659,7 @@ function App({ warning }) {
     let request
     if (page === 'search') {
       setQuery(route.text)
-      request = call('search', route.text, route.number)
+      if (!localOnly) request = call('search', route.text, route.number)
     } else if (['artist', 'album', 'playlist'].includes(page)) {
       request = call(page, route.id, page === 'playlist' ? route.uid : settings.originals)
     }
@@ -672,7 +679,7 @@ function App({ warning }) {
     return () => {
       live = false
     }
-  }, [route, settings.originals, retry, searchRetry])
+  }, [route, settings.originals, retry, searchRetry, localOnly])
   const favorites = useMemo(() => unique([...cloud.tracks, ...likes]), [cloud.tracks, likes])
   const library = useMemo(
     () => unique([...favorites, ...files, ...lists.flatMap((l) => l.tracks)]),
@@ -761,6 +768,7 @@ function App({ warning }) {
     rows = fresh(rows, p.journal, settings.noRepeat)
     if (!rows.length) rows = fresh(shuffleRows(chart), p.journal, settings.noRepeat)
     if (rows.length) p.play(rows, 0, true)
+    else if (!chart.length) notice('Подборка недоступна. Проверьте подключение или откройте «Мои файлы».')
     else notice('Нет новых треков. Уменьшите срок без повторов.')
   }
   const localList = lists.find((l) => l.id === route.id)
@@ -785,7 +793,7 @@ function App({ warning }) {
     Плейлисты: 'playlists',
     Эпизоды: 'episodes',
   }
-  const category = searchKeys[tab]
+  const category = localOnly ? 'tracks' : searchKeys[tab]
   const found = content?.[category] || []
   const extras =
     page === 'search' && settings.originals && !route.number
@@ -1120,6 +1128,7 @@ function App({ warning }) {
                   {account?.offline && ' · без сети'}
                 </span>
               </span>
+              {account?.offline && <Button onClick={login}>Войти по коду</Button>}
               {account ? (
                 <Button icon={LogOut} onClick={() => call('logout').catch(failed)}>
                   Выйти
@@ -1239,12 +1248,17 @@ function App({ warning }) {
               Ввести запрос
             </Button>
           </div>
-          {files.length > 0 && (
+          <div className="searchOptions">
+            <Tabs label="Источник" values={['Все', 'На устройстве', 'Яндекс']} value={source} onChange={chooseSource} />
+          </div>
+          {localOnly && <p className="muted">Поисковый запрос остаётся на этом компьютере.</p>}
+          {source !== 'Яндекс' && files.length > 0 && (
             <>
               <h2>На устройстве</h2>
               {TrackRows({ items: files.slice(0, 5), context: files })}
             </>
           )}
+          {!localOnly && <>
           <h2>Альбомы из чарта</h2>
           {homeAlbums.length ? (
             Grid({ items: homeAlbums.slice(0, 10) })
@@ -1253,6 +1267,7 @@ function App({ warning }) {
               {chartError ? <button onClick={reload}>Повторить загрузку</button> : 'Загружаю альбомы…'}
             </div>
           )}
+          </>}
         </>
       )
     if (page === 'settings') return settingsPage()
@@ -1517,10 +1532,7 @@ function App({ warning }) {
               label="Источник"
               values={['Все', 'На устройстве', 'Яндекс']}
               value={source}
-              onChange={(v) => {
-                setSource(v)
-                if (v === 'На устройстве') setTab('Треки')
-              }}
+              onChange={chooseSource}
             />
             {busy && source !== 'На устройстве' && <span role="status">Ищу в каталоге…</span>}
             {error && source !== 'На устройстве' && (
@@ -1551,11 +1563,10 @@ function App({ warning }) {
             )}
             {!visible.length &&
               !busy &&
-              (filter || tab !== 'Треки' || source !== 'Все' || route.number > 0) && (
+              (filter || (!localOnly && tab !== 'Треки') || route.number > 0) && (
                 <Button
                   onClick={() => {
                     setFilter('')
-                    setSource('Все')
                     setTab('Треки')
                     if (route.number) runSearch(route.text)
                   }}
@@ -1971,6 +1982,7 @@ function App({ warning }) {
               Открыть Яндекс
             </Button>
             <small>Ожидание подтверждения…</small>
+            <Button onClick={login}>Новый код</Button>
           </div>
         ) : (
           <p>Запрашиваю код…</p>

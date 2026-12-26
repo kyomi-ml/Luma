@@ -38,7 +38,10 @@ await build({
 cpSync('models', join(payloadRoot, 'models'), { recursive: true, filter: (f) => !f.endsWith('.part') })
 cpSync('.cache/target/release/noctlume-output.exe', join(payloadRoot, 'noctlume-output.exe'))
 const packages = JSON.parse(readFileSync('package-lock.json')).packages
-const notices = []
+const notices = [
+  'noctlume · Copyright 2026 kyomi-ml · GPL-3.0-only\nSource: https://github.com/kyomi-ml/noctlume\n' +
+    readFileSync('LICENSE', 'utf8'),
+]
 for (const [folder, pkg] of Object.entries(packages)) {
   if (!folder || pkg.dev || !existsSync(folder)) continue
   const files = readdirSync(folder).filter((file) => /^(licen[cs]e|notice)(\.(md|txt))?$/i.test(file))

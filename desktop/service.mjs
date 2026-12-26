@@ -21,6 +21,7 @@ const safeStorage = {
 const write = (msg) => process.stdout.write(JSON.stringify(msg) + '\n')
 let code
 function send(event, payload) {
+  if (event === 'authError' || event === 'account') code = null
   if (event === 'code') code = { value: payload.code, expires: Date.now() + 1000 * payload.expires }
   write({ event, data: payload })
 }

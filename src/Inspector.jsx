@@ -12,11 +12,12 @@ import {
 } from 'lucide-react'
 import { IconButton as Icon, Button, Lyrics, Switch } from './panels'
 import { clock } from './player'
-import { reasons } from './queuePlan.mjs'
+import { continuationSource, reasons } from './queuePlan.mjs'
 import { MixProgress } from './mix.jsx'
 
-function Queue({ p, resolve, Cover, settings, change }) {
+function Queue({ p, resolve, Cover, settings, change, configure }) {
   const [undo, setUndo] = useState(null)
+  const source = continuationSource(resolve(p.queue.at(-1)), settings, p.wave)
   const canUndo = useMemo(
     () =>
       undo &&
@@ -147,8 +148,17 @@ function Queue({ p, resolve, Cover, settings, change }) {
       />
       {p.finite ? (
         <p className="muted">Микс завершится без автопродолжения.</p>
-      ) : (
-        settings.autoplay && <p className="muted">Когда очередь закончится, плеер подберёт похожие треки.</p>
+      ) : settings.autoplay && p.queue.length > 0 && (
+        <p className="muted">
+          {source === 'stop'
+            ? 'После последнего файла плеер остановится.'
+            : source === 'library'
+              ? 'Дальше — только записи из «Моих файлов», которых нет в очереди.'
+              : source === 'catalog'
+                ? 'Дальше — чарт Яндекс Музыки.'
+                : 'Дальше — рекомендации Яндекс Музыки или чарт.'}{' '}
+          <button className="link" onClick={() => configure('play')}>Настроить</button>
+        </p>
       )}
     </>
   )
@@ -181,7 +191,7 @@ export function Inspector({
         {view === 'home' ? (
           custom
         ) : view === 'queue' ? (
-          <Queue {...{ p, resolve, Cover, settings, change }} />
+          <Queue {...{ p, resolve, Cover, settings, change, configure }} />
         ) : !now ? (
           <p>Выберите трек.</p>
         ) : view === 'lyrics' ? (

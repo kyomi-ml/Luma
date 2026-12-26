@@ -20,6 +20,8 @@ jobs:
       - run: npm.cmd test
       - run: node scripts/check-cloud-form.mjs
       - run: npm.cmd run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked -- --test-threads=1
+      - run: cargo test --manifest-path native/Cargo.toml --locked
   cloud:
     runs-on: ubuntu-latest
     timeout-minutes: 8

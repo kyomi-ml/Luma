@@ -3,7 +3,7 @@ import { marker } from '../src/analysis.mjs'
 import { outputLevel, deviceEq, measureLevel, transitionSeconds, mediaWindow } from '../src/soundPlan.mjs'
 import { preferences } from '../src/preferences.mjs'
 import { filterMix, timedMix, secondsLeft, replan, deadlineAt } from '../src/mix.mjs'
-import { addManual, continueQueue, moveQueue } from '../src/queuePlan.mjs'
+import { addManual, continuationSource, continueQueue, moveQueue, planContinuation } from '../src/queuePlan.mjs'
 import { startsInMonth, dayBounds, monthAt, skipsInPeriod, markSkipped } from '../src/insights.mjs'
 import { createListening } from '../src/listening.mjs'
 
@@ -62,6 +62,64 @@ assert.equal(moveQueue(manual, 201, 200, null).index, 200)
 assert.equal(moveQueue(manual, 201, 201, null), null)
 assert.equal(continueQueue([a], 0, [a], 'similar'), null)
 console.log('PASS manual duplicates, pending edits, recommendation source, dismissal and queue retention')
+
+const local = { id: 'local-1', file: '1', title: 'Finale', artist: 'X', genre: 'Jazz' }
+const own = { ...local, id: 'local-2', file: '2', title: 'Other album' }
+const jazz = { ...own, id: 'local-3', file: '3', artist: 'Y', title: 'Quartet' }
+const rock = { ...jazz, id: 'local-4', file: '4', genre: 'Rock', title: 'Encore' }
+const enabled = { autoplay: true }
+const calls = []
+const request = {
+  active: local,
+  queue: [local],
+  files: [
+    rock, jazz, own, local, a,
+    { ...own, id: 'missing', unavailable: true },
+    { ...own, id: 'personal-1', file: 'cloud-1' },
+  ],
+  journal: [],
+  chart: [c],
+  recommend: async (...args) => {
+    calls.push(args)
+    return [b]
+  },
+}
+const afterAlbum = (settings, patch = {}) =>
+  planContinuation({ ...request, source: continuationSource(local, settings), ...patch })
+assert.equal(continuationSource(local, enabled), 'library')
+for (const localContinuation of ['stop', 'library', 'catalog']) {
+  const stored = preferences({ ...enabled, localContinuation }, eq, 0).settings
+  assert.equal(continuationSource(local, stored), localContinuation)
+  assert.equal(continuationSource(local, { ...stored, autoplay: false }), 'stop')
+}
+assert.equal(continuationSource(local, { ...enabled, localContinuation: 'invalid' }), 'library')
+assert.equal(continuationSource({ id: 'local-old' }, enabled, true), 'library')
+assert.deepEqual(await afterAlbum(enabled), { reason: 'library', rows: [own, jazz, rock] })
+assert.deepEqual((await afterAlbum(enabled, { queue: [jazz, own, rock, local] })).rows, [])
+assert.deepEqual((await afterAlbum(enabled, { files: [] })).rows, [])
+assert.deepEqual(
+  (await afterAlbum(enabled, { days: 1, journal: [{ ...own, at: Date.now() }] })).rows,
+  [jazz, rock],
+)
+assert.deepEqual((await afterAlbum({ ...enabled, localContinuation: 'stop' })).rows, [])
+assert.deepEqual((await afterAlbum({ autoplay: false, localContinuation: 'catalog' })).rows, [])
+assert.deepEqual(await afterAlbum({ ...enabled, localContinuation: 'catalog' }), {
+  reason: 'catalog',
+  rows: [c],
+})
+assert.deepEqual(calls, [])
+assert.equal(continuationSource(a, { ...enabled, localContinuation: 'stop' }), 'similar')
+assert.equal(continuationSource(a, enabled, true), 'wave')
+assert.deepEqual(await planContinuation({ ...request, active: a, source: 'similar' }), {
+  reason: 'similar',
+  rows: [b],
+})
+assert.deepEqual(calls, [['similar', a.id]])
+assert.deepEqual(
+  await planContinuation({ ...request, active: a, source: 'wave', recommend: async () => [] }),
+  { reason: 'chart', rows: [c] },
+)
+console.log('PASS local queue isolation, explicit catalog, master switch, no-repeat and online continuation')
 
 const pool = Array.from({ length: 30 }, (_, i) => ({
   id: String(i + 1),

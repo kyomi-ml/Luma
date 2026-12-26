@@ -11,6 +11,10 @@ export function preferences(settings, eq, center) {
   if (['Обложка', 'Текст', 'Спектр', 'Караоке'].includes(settings.stage)) out.stage = settings.stage
   for (const k of flags) if (typeof settings[k] === 'boolean') out[k] = settings[k]
   if (['best', 128, 192, 320].includes(settings.quality)) out.quality = settings.quality
+  if (['stop', 'library', 'catalog'].includes(settings.localContinuation))
+    out.localContinuation = settings.localContinuation
+  if (['Все', 'На устройстве', 'Яндекс'].includes(settings.searchSource))
+    out.searchSource = settings.searchSource
   for (const [k, min, max] of [
     ['fade', 0, 8],
     ['rate', 0.5, 2],

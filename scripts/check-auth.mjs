@@ -1,33 +1,63 @@
-import { mkdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, existsSync, readFileSync, rmSync, rmdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
-import { resolve } from 'node:path'
-const folder = resolve('.cache', 'auth-' + randomUUID())
-mkdirSync(folder, { recursive: true })
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { Socket } from 'node:net'
+// Fail closed even if a future SDK bypasses the fetch fixture.
+Socket.prototype.connect = () => assert.fail('Unexpected socket in authorization test')
+const folder = mkdtempSync(join(tmpdir(), 'noctlume-auth-'))
+const session = join(folder, 'session.bin')
+process.on('exit', () => {
+  rmSync(session, { force: true })
+  rmSync(session + '.new', { force: true })
+  rmdirSync(folder)
+})
 const fake = {
-  isEncryptionAvailable: () => true,
+  isEncryptionAvailable: () => grant !== 'save-error',
   encryptString: (s) => Buffer.from(s),
   decryptString: (b) => b.toString(),
 }
 const uuid = '00000000-0000-4000-8000-000000000001'
 let brokenLikes = false
 let grant = 'approved',
-  refresh = 0
+  refresh = 0,
+  polls = 0,
+  codes = 0,
+  pendingRequest
+function untilCancelled(signal) {
+  pendingRequest = signal
+  return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+}
 globalThis.fetch = async (input, opts) => {
   const u = new URL(input.url || input)
   const ok = (body) => Response.json(body)
-  if (u.pathname.includes('device') || u.pathname.includes('user_code'))
+  const reject = (error, status = 400) => Response.json({ error, error_description: 'private-fixture' }, { status })
+  if (u.pathname === '/device/code') {
+    codes++
+    if (grant === 'invalid-code') return ok({})
+    if (grant === 'network') throw Error('private-fixture')
+    if (grant === 'invalid-client') return reject('invalid_client', 401)
     return ok({
       user_code: 'TEST',
       device_code: 'test-only',
       verification_url: 'https://ya.ru/device',
-      expires_in: 30,
+      expires_in: grant === 'pending' ? 1 : 30,
       interval: 1,
     })
+  }
   if (u.pathname.endsWith('/token')) {
-    if (grant === 'denied') return Response.json({ error: 'access_denied' }, { status: 400 })
     if (String(opts.body).includes('refresh_token')) refresh++
+    else {
+      polls++
+      if (grant === 'denied') return reject('access_denied')
+      if (grant === 'expired') return reject('expired_token')
+      if (grant === 'invalid-token') return ok({})
+      if (grant === 'pending' || (grant === 'retry' && polls === 1)) return reject('authorization_pending')
+      if (grant === 'retry' && polls === 2) throw Error('private-fixture')
+      if (grant === 'cancel-poll') return untilCancelled(opts.signal)
+    }
     return ok({
       access_token: randomUUID(),
       refresh_token: randomUUID(),
@@ -54,8 +84,11 @@ globalThis.fetch = async (input, opts) => {
       ],
     })
   if (u.pathname.endsWith('/tracks')) return ok({ result: [{ id: 42 }, { id: uuid }] })
-  if (u.pathname.includes('account/status'))
+  if (u.pathname.includes('account/status')) {
+    if (grant === 'profile-error') return reject('forbidden', 403)
+    if (grant === 'cancel-profile') return untilCancelled(opts.signal)
     return ok({ result: { account: { uid: 12345, displayName: 'QA' } } })
+  }
   throw Error('Unsupported request in fixture')
 }
 const { setupCatalog } = await import('../desktop/catalog.mjs')
@@ -65,9 +98,10 @@ const ym = () => setupCatalog(folder, fake, capture)
 async function waitFor(name) {
   for (let i = 0; i < 100; i++) {
     if (events.some((e) => e.name === name)) return
-    await wait(100)
+    if (events.some((e) => ['account', 'authError'].includes(e.name))) break
+    await wait(50)
   }
-  assert.fail('Missing event ' + name)
+  assert.fail('Missing event ' + name + ' during ' + grant)
 }
 let a = ym()
 a.methods.login()
@@ -96,16 +130,63 @@ await assert.rejects(a.methods.favorites())
 assert.equal((await a.methods.playlists()).items.length, 2)
 assert.equal((await a.methods.playlists()).partial, false)
 a.methods.logout()
-assert(!existsSync(folder + '/session.bin'))
-grant = 'denied'
-events.length = 0
-a.methods.login()
-await waitFor('authError')
-events.length = 0
-grant = 'approved'
-a.methods.login()
+assert(!existsSync(session))
+function begin(mode) {
+  events.length = 0
+  grant = mode
+  polls = codes = 0
+  pendingRequest = null
+  a.methods.login()
+}
+for (const [mode, message, expectedPolls] of [
+  ['invalid-code', /действительный код/, 0],
+  ['invalid-client', /запрос приложения/, 0],
+  ['network', /подключение/, 0],
+  ['denied', /отклонён/, 1],
+  ['expired', /истёк/, 1],
+  ['pending', /истёк/, 1],
+  ['invalid-token', /не подтвердил/, 1],
+  ['profile-error', /профиль/, 1],
+  ['save-error', /сохранить/, 1],
+]) {
+  begin(mode)
+  await waitFor('authError')
+  assert.equal(polls, expectedPolls, mode)
+  assert.deepEqual(events.map((e) => e.name), expectedPolls ? ['code', 'authError'] : ['authError'], mode)
+  assert.match(events.at(-1).value, message, mode)
+  assert.doesNotMatch(JSON.stringify(events), /private-fixture|test-only|token|refresh/i)
+  assert.equal(a.methods.account(), null)
+  assert(!existsSync(session))
+}
+begin('approved')
 a.methods.stopLogin()
-await wait(300)
+await wait(30)
 assert.equal(a.methods.account(), null)
-assert(!events.some((e) => e.name === 'code'))
-console.log('PASS mock authorization, restart, refresh, logout, denial and cancellation')
+assert.deepEqual(events, [])
+for (const mode of ['cancel-poll', 'cancel-profile']) {
+  begin(mode)
+  for (let i = 0; i < 50 && !pendingRequest; i++) await wait(10)
+  assert(pendingRequest, mode)
+  a.methods.stopLogin()
+  assert(pendingRequest.aborted, mode)
+  await wait(30)
+  assert.deepEqual(events.map((e) => e.name), ['code'])
+  assert(!existsSync(session))
+}
+begin('cancel-poll')
+await waitFor('code')
+const replaced = pendingRequest
+begin('retry')
+assert(replaced.aborted)
+await waitFor('account')
+assert.deepEqual(events.map((e) => e.name), ['code', 'account'])
+assert.deepEqual(events[0].value, { code: 'TEST', expires: 30 })
+assert.equal(polls, 3)
+assert.equal(codes, 1)
+const saved = readFileSync(session)
+begin('denied')
+await waitFor('authError')
+assert(saved.equals(readFileSync(session)))
+assert.equal(a.methods.account()?.name, 'QA')
+a.methods.logout()
+console.log('PASS mock authorization, restart, refresh, logout, errors, expiry, retry and cancellation')

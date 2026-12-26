@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 // Real pre-1.0 Portable data is created under an isolated local profile.
 import { launch } from './host-test.mjs'
 import { silentWave } from './fixture.mjs'
@@ -8,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const previous = process.env.FROM_VERSION || '0.7.0'
-assert(['0.6.0', '0.7.0'].includes(previous))
+assert(['0.6.0', '0.7.0', '1.0.0', '1.0.1'].includes(previous))
 const profile = 'upgrade070-' + randomUUID()
 const root = resolve('.cache/v05/qa-' + profile)
 const v5 = join(root, 'nosociety-music/profile/v5')
@@ -55,7 +56,7 @@ assert(realpathSync(old).startsWith(realpathSync(root) + sep) && next.startsWith
 renameSync(old, next)
 await launch(
   async (p, context, root, pid) => {
-    assert.equal(await p.evaluate(() => window.__TAURI__.app.getVersion()), '1.0.0')
+    assert.equal(await p.evaluate(() => window.__TAURI__.app.getVersion()), manifest.version)
     await check(p)
     assert.equal(await p.locator('.transfer').count(), 0)
     await p.locator('aside').getByRole('radio', { name: 'Мои файлы', exact: true }).click()
@@ -86,8 +87,8 @@ await launch(
     console.log(
       'PASS ' +
         previous +
-        ' Portable to 1.0.0, preserved layout, old ID and second queue occurrence at 80s, legacy name-only opt-in',
+        ' Portable to ' + manifest.version + ', preserved layout, old ID and second queue occurrence at 80s, legacy name-only opt-in',
     )
   },
-  { profile },
+  { profile, exe: process.env.TEST_EXE },
 )

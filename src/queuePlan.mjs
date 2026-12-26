@@ -1,7 +1,61 @@
+import { fresh } from './library.mjs'
+
 export const reasons = {
   similar: 'Похоже на предыдущую запись',
   wave: 'Автопродолжение волны',
   chart: 'Из чарта · нет похожих записей',
+  library: 'Из «Моих файлов»',
+  catalog: 'Из чарта Яндекс Музыки',
+}
+
+export function localContinuation(settings) {
+  const choice = settings.localContinuation
+  return choice === 'stop' || choice === 'catalog' ? choice : 'library'
+}
+
+export function continuationSource(active, settings, wave) {
+  if (!settings.autoplay || !active) return 'stop'
+  if (active.file || String(active.id).startsWith('local-')) return localContinuation(settings)
+  return wave ? 'wave' : 'similar'
+}
+
+export async function planContinuation({ source, active, files, queue, journal, days, chart, recommend }) {
+  if (source === 'library') {
+    // Keep at most twelve candidates per group even for very large collections.
+    const queued = new Set(queue.map((t) => t.id))
+    queued.add(active.id)
+    const artist = [],
+      genre = [],
+      other = []
+    for (const t of fresh(files, journal, days)) {
+      if (!t?.file || !t.id || t.unavailable || queued.has(t.id) || String(t.file).startsWith('cloud-'))
+        continue
+      const group =
+        active.artist && t.artist === active.artist
+          ? artist
+          : active.genre && t.genre === active.genre
+            ? genre
+            : other
+      if (group.length < 12) group.push(t)
+      if (artist.length === 12) break
+    }
+    return { reason: source, rows: [...artist, ...genre, ...other].slice(0, 12) }
+  }
+  if (!['catalog', 'wave', 'similar'].includes(source)) return { reason: 'stop', rows: [] }
+  const eligible = (list) =>
+    fresh(list, journal, days).filter((t) => t?.id && !t.unavailable && t.id !== active.id)
+  if (source === 'wave' || source === 'similar') {
+    try {
+      const rows = eligible(await recommend(source, active.id))
+      if (rows.length) return { reason: source, rows }
+    } catch {}
+  }
+  return {
+    reason: source === 'catalog' ? 'catalog' : 'chart',
+    rows: eligible(chart)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 12),
+  }
 }
 
 export function addManual(queue, index, item, next) {

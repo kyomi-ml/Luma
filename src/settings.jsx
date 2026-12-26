@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 import { useEffect, useState, useRef } from 'react'
 import {
   UserRound,
@@ -22,6 +23,7 @@ import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { StemControls, PresenceSettings } from './collection'
 import { call, engine, clock } from './player'
 import { bindNames, defaultKeys, preferences } from './preferences.mjs'
+import { localContinuation } from './queuePlan.mjs'
 import { sound } from './events'
 import { note } from './analysis.mjs'
 import profiles from './profiles.json'
@@ -43,7 +45,7 @@ const topic = {
   eq: 'eq частоты калибровка слух полосы',
   fx: '8d тональность усиление баса нормализация эхо',
   vocal: 'дорожки голос инструментал разделение',
-  play: 'очередь позиция переход тишина ритм пауза автосведение',
+  play: 'очередь позиция переход тишина ритм пауза автосведение автопродолжение свои файлы коллекция каталог',
   look: 'прозрачность анимация фон обложки осциллограмма трей звуки',
   eco: 'экономичный режим память',
   connect: 'горячие клавиши управление телефон discord',
@@ -526,6 +528,27 @@ export function Preferences(props) {
           <>
             {toggle('Восстанавливать позицию при запуске', 'resume', true)}
             {toggle('Продолжать музыку после конца очереди', 'autoplay')}
+            <label className="field">
+              После локального трека
+              <select
+                disabled={!s.autoplay}
+                value={localContinuation(s)}
+                onChange={(e) => change({ localContinuation: e.target.value })}
+              >
+                <option value="stop">Стоп</option>
+                <option value="library">Своя коллекция</option>
+                <option value="catalog">Каталог</option>
+              </select>
+            </label>
+            <p>
+              {!s.autoplay
+                ? 'Автопродолжение выключено для всех источников.'
+                : localContinuation(s) === 'library'
+                  ? 'Выберем из «Моих файлов» трек вне очереди. Сначала ищем того же исполнителя, затем тот же жанр. Если записей нет, остановимся.'
+                  : localContinuation(s) === 'catalog'
+                    ? 'После последнего файла включим трек из чарта Яндекс Музыки.'
+                    : 'Если последний трек в очереди локальный, воспроизведение остановится.'}
+            </p>
             {toggle('Переход без паузы · предзагрузка', 'gapless')}
             {toggle('Автосведение по ритму', 'autoDJ')}
             {toggle('Адаптивные переходы', 'adaptiveTransition')}
@@ -593,7 +616,7 @@ export function Preferences(props) {
         )}
         {tab === 'data' && (
           <>
-            <h3>Приложение · 1.0.0</h3>
+            <h3>Приложение · {manifest.version}</h3>
             {cacheView}
             <h3>Перенос настроек</h3>
             <p>

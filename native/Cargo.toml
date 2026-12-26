@@ -1,6 +1,7 @@
 [package]
 name = "noctlume-output"
-version = "1.0.0"
+version = "1.0.1"
+license = "GPL-3.0-only"
 edition = "2024"
 [dependencies]
 sha2 = "0.10.9"

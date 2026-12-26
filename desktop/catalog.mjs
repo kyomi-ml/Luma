@@ -3,6 +3,7 @@ import { exportPlaylist } from './export.mjs'
 import { Client } from '@dvxch/yandex-music'
 import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 
 const origin = 'https://api.music.yandex.net'
 export const idOf = (value) => {
@@ -127,6 +128,66 @@ export function replacements({ sources }) {
   }
   return { audio, tracks, albums, popular }
 }
+// Only these messages can cross the UI boundary. OAuth and storage errors can contain private data.
+class LoginError extends Error {}
+const expiredCode = 'Срок действия кода истёк. Запросите новый код.'
+function loginMessage(error, fallback) {
+  if (error instanceof LoginError) return error.message
+  if (error.code === 'access_denied') return 'Вход отклонён в Яндексе. Чтобы повторить, запросите новый код.'
+  if (error.code === 'expired_token' || error.code === 'code_expired') return expiredCode
+  if (error.code === 'invalid_grant') return 'Код больше не действует. Запросите новый код.'
+  if (error.code === 'invalid_client') return 'Яндекс отклонил запрос приложения. Проверьте обновления noctlume.'
+  if (error.status === 429) return 'Слишком много запросов к Яндексу. Попробуйте позже.'
+  if (error.retryable) return 'Не удалось связаться с Яндексом. Проверьте подключение и повторите вход.'
+  return fallback
+}
+
+async function deviceLogin(signal, showCode) {
+  const auth = new Client().withOptions({ signal, deadline: 15000 })
+  const code = await auth.requestDeviceCode(undefined, 'noctlume')
+  signal.throwIfAborted()
+  const expires = Number(code.expiresIn)
+  const userCode = Number.isSafeInteger(code.userCode) ? String(code.userCode) : code.userCode
+  if (
+    typeof userCode !== 'string' || !userCode.trim() ||
+    typeof code.deviceCode !== 'string' || !code.deviceCode.trim() ||
+    !Number.isSafeInteger(expires) || expires <= 0 || expires * 1000 > 2 ** 31 - 1
+  ) {
+    throw new LoginError('Яндекс не прислал действительный код. Запросите новый код.')
+  }
+  const deadline = Date.now() + expires * 1000
+  let interval = (Number.isFinite(code.interval) && code.interval >= 1 ? code.interval : 5) * 1000
+  let failures = 0
+  showCode({ code: userCode.trim(), expires })
+  // Retry only polls for the same device code, never the request that issues a new one.
+  while (Date.now() < deadline) {
+    signal.throwIfAborted()
+    let delay = interval
+    try {
+      const poll = auth.withOptions({ deadline: Math.min(15000, deadline - Date.now()) })
+      const result = await poll.pollDeviceTokenOnce(code.deviceCode)
+      signal.throwIfAborted()
+      if (Date.now() >= deadline) break
+      if (result === 'slow_down') {
+        interval += 5000
+        delay = interval
+      } else if (result !== 'pending') {
+        if (typeof result?.accessToken !== 'string' || !result.accessToken.trim())
+          throw new LoginError('Яндекс не подтвердил вход. Запросите новый код.')
+        return result
+      }
+      failures = 0
+    } catch (error) {
+      if (Date.now() >= deadline) break
+      if (!error.retryable || failures >= 3) throw error
+      delay = Math.max(interval * 2 ** failures, error.retryAfterMs ?? 0)
+      failures++
+    }
+    await wait(Math.min(delay, deadline - Date.now()), undefined, { signal })
+  }
+  throw new LoginError(expiredCode)
+}
+
 export function setupCatalog(folder, safeStorage, send, files) {
   const credentials = join(folder, 'session.bin')
   const cache = join(folder, 'versions.json')
@@ -146,27 +207,32 @@ export function setupCatalog(folder, safeStorage, send, files) {
         }
       : offlineIdentity
   function save(token) {
-    if (safeStorage.isEncryptionAvailable())
+    try {
+      if (!safeStorage.isEncryptionAvailable()) throw Error()
       atomic(credentials, safeStorage.encryptString(JSON.stringify(token)))
+    } catch {
+      throw new LoginError('Не удалось сохранить вход на компьютере. Проверьте доступ к папке профиля и свободное место.')
+    }
   }
-  async function connect(token, number) {
+  async function connect(token, number, signal) {
+    if (number !== sessionNumber) return
     const c = new Client({
       token: token.accessToken,
       onUnauthorized: async () => {
         if (!token.refreshToken || (client !== c && number !== sessionNumber)) return
-        const next = await c.refreshAccessToken(token.refreshToken)
+        const next = await c.withOptions({ signal, deadline: 15000 }).refreshAccessToken(token.refreshToken)
         if (client !== c && number !== sessionNumber) return
-        token = { ...next, refreshToken: next.refreshToken || token.refreshToken }
-        save(token)
+        token = { ...next, refreshToken: next.refreshToken || token.refreshToken, identity: token.identity }
+        if (client === c) save(token)
         return token.accessToken
       },
     })
-    await c.init()
+    await c.withOptions({ signal, deadline: 20000 }).init()
     if (number !== sessionNumber) return
     if (!c.accountUid) throw Error('Не удалось получить профиль Яндекса')
-    token.identity={uid:c.accountUid, name:c.me?.account?.displayName || c.me?.account?.login || 'Яндекс'}
+    token.identity = { uid: c.accountUid, name: c.me?.account?.displayName || c.me?.account?.login || 'Яндекс' }
     save(token)
-    offlineIdentity=null
+    offlineIdentity = null
     client = c
     send('account', account())
   }
@@ -174,38 +240,40 @@ export function setupCatalog(folder, safeStorage, send, files) {
     const number = sessionNumber
     try {
       let token = JSON.parse(safeStorage.decryptString(readFileSync(credentials)))
-      if (token.identity?.uid && number===sessionNumber) offlineIdentity={...token.identity,offline:true}
+      if (token.identity?.uid && number === sessionNumber) offlineIdentity = { ...token.identity, offline: true }
       if (token.expiresAt < Date.now() && token.refreshToken) {
         const next = await client.refreshAccessToken(token.refreshToken)
         token = { ...next, refreshToken: next.refreshToken || token.refreshToken }
       }
       await connect(token, number)
     } catch (e) {
-      if (e.code !== 'ENOENT') send('notice', 'Не удалось восстановить вход в Яндекс')
+      if (number === sessionNumber && e.code !== 'ENOENT') send('notice', 'Не удалось восстановить вход в Яндекс')
     }
   }
   function stopLogin() {
     sessionNumber++
     controller?.abort()
+    controller = undefined
   }
   function login() {
     stopLogin()
     const number = sessionNumber
     controller = new AbortController()
     const { signal } = controller
-    new Client()
-      .deviceAuth(
-        (code) => {
-          if (!signal.aborted) send('code', { code: code.userCode, expires: code.expiresIn })
-        },
-        {
-          deviceName: 'noctlume',
-          signal,
-        },
-      )
-      .then((token) => connect(token, number))
-      .catch(() => {
-        if (!signal.aborted) send('authError', 'Яндекс не подтвердил вход. Запросите новый код.')
+    let failure = 'Не удалось получить код у Яндекса. Повторите вход.'
+    deviceLogin(signal, (code) => {
+      failure = 'Яндекс не подтвердил вход. Запросите новый код.'
+      send('code', code)
+    })
+      .then((token) => {
+        failure = 'Вход подтверждён, но профиль Яндекс Музыки недоступен. Повторите вход позже.'
+        return connect(token, number, signal)
+      })
+      .catch((error) => {
+        if (!signal.aborted) send('authError', loginMessage(error, failure))
+      })
+      .finally(() => {
+        if (controller?.signal === signal) controller = undefined
       })
   }
   let updating, exporting

@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 import { networkInterfaces } from 'node:os'
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -96,7 +97,7 @@ export function newest(versions) {
     })[0]
 }
 export async function checkVersion(repo = '') {
-  const current = '1.0.0',
+  const current = manifest.version,
     versions = [current]
   if (process.env.NOSOCIETY_PORTABLE) {
     try {

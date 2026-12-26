@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' }
 import { createListening } from '../src/listening.mjs'
 import { createWriter, legacyState } from '../src/storage.mjs'
 import { checkVersion } from '../desktop/phone.mjs'
@@ -58,11 +59,12 @@ await writer.resume()
 assert.deepEqual(writes.at(-1), { position: 1 })
 const dir = mkdtempSync('.cache/updates-')
 process.env.NOSOCIETY_PORTABLE = join(dir, 'nosociety-0.5.1-Portable.exe')
-writeFileSync(join(dir, 'nosociety-1.0.1-Portable.exe'), '')
-writeFileSync(join(dir, 'unrelated-2.0.0-Portable.exe'), '')
-assert.equal((await checkVersion()).latest, '1.0.1')
-writeFileSync(join(dir, 'noctlume-1.0.2-Portable.exe'), '')
-assert.deepEqual(await checkVersion(), { latest: '1.0.2', update: true })
+const major = Number(manifest.version.split('.')[0]) + 1
+writeFileSync(join(dir, 'nosociety-' + major + '.0.1-Portable.exe'), '')
+writeFileSync(join(dir, 'unrelated-99.0.0-Portable.exe'), '')
+assert.equal((await checkVersion()).latest, major + '.0.1')
+writeFileSync(join(dir, 'noctlume-' + major + '.0.2-Portable.exe'), '')
+assert.deepEqual(await checkVersion(), { latest: major + '.0.2', update: true })
 console.log('PASS legacy import, resume, serial writes, retry, both Portable names')
 
 assert.throws(() => legacyState(legacy({ volume: 2 })), /громкость/)

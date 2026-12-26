@@ -1,13 +1,13 @@
 import './host'
 import { createListening } from './listening.mjs'
 import { writer, storedValue } from './storage.mjs'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fresh, fingerprint } from './library.mjs'
 import { audioEngine, defaultEQ } from './audio'
 import { deviceEq, outputLevel, playRate, transitionSeconds } from './soundPlan.mjs'
 import { replan } from './mix.mjs'
 import { markSkipped } from './insights.mjs'
-import { addManual, continueQueue, moveQueue } from './queuePlan.mjs'
+import { addManual, continuationSource, continueQueue, moveQueue, planContinuation } from './queuePlan.mjs'
 export const { call } = window.music
 export const engine = audioEngine()
 export const clock = (s) =>
@@ -23,7 +23,7 @@ export function saved(name, initial) {
   }, [value, name])
   return [value, set]
 }
-export function usePlayer({ resolve, notice, settings, chart, change }) {
+export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const [privateTrack, markPrivate] = useState(false)
   const [listening] = useState(() => createListening(writer.put))
   const latestStart = useRef(null)
@@ -460,32 +460,32 @@ export function usePlayer({ resolve, notice, settings, chart, change }) {
   const proposal = useRef(null)
   const [suggested, suggest] = useState(null)
   const atEnd = queue.length > 0 && index === queue.length - 1
+  const source = continuationSource(active, settings, wave)
+  const local = source === 'library'
+  const offerKey = useMemo(
+    () => ({ source }),
+    [playId, source, settings.noRepeat, settings.privateMode, local && files, local && queue, source === 'catalog' && chart],
+  )
   const canSuggest =
-    atEnd && settings.autoplay && !repeat && !shuffle && queue !== finiteQueue.current && sleep !== 'track'
+    atEnd && source !== 'stop' && !repeat && !shuffle && queue !== finiteQueue.current && sleep !== 'track'
   function nextOffer() {
-    const method = wave ? 'wave' : 'similar'
-    const token = [playId, method, settings.noRepeat, !!settings.privateMode].join('/')
-    if (proposal.current?.token === token) return proposal.current
-    const offer = { token, reason: method, rows: [] }
+    if (proposal.current?.key === offerKey) return proposal.current
+    const offer = { key: offerKey, rows: [] }
     proposal.current = offer
-    offer.task = (async () => {
-      let rows = []
-      if (!active.file && !String(active.id).startsWith('local-')) {
-        try {
-          rows = await call(method, active.id)
-        } catch {}
-      }
-      const eligible = (list) =>
-        fresh(list, journal, settings.noRepeat).filter((t) => t?.id && !t.unavailable && t.id !== active.id)
-      offer.rows = eligible(rows)
-      if (!offer.rows.length) {
-        offer.reason = 'chart'
-        offer.rows = eligible(chart)
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 12)
-      }
-      if (proposal.current === offer) suggest(offer.rows[0] || null)
-    })()
+    offer.task = planContinuation({
+      source,
+      active,
+      files,
+      queue,
+      journal,
+      days: settings.noRepeat,
+      chart,
+      recommend: call,
+    }).then(({ reason, rows }) => {
+      offer.reason = reason
+      offer.rows = rows
+      if (proposal.current === offer) suggest(rows[0] || null)
+    })
     return offer
   }
   useEffect(() => {
@@ -497,7 +497,7 @@ export function usePlayer({ resolve, notice, settings, chart, change }) {
     if (!playing || loading) return
     const timer = setTimeout(nextOffer, 1200)
     return () => clearTimeout(timer)
-  }, [playing, loading, playId, canSuggest, settings.noRepeat, settings.privateMode])
+  }, [playing, loading, offerKey, canSuggest])
   async function step(delta = 1, automatic = false) {
     if (automatic && sleep === 'track') {
       setSleep(null)
@@ -552,7 +552,7 @@ export function usePlayer({ resolve, notice, settings, chart, change }) {
     if ((target >= 0 && target < queue.length) || repeat === 1) markSkip()
     if (target >= 0 && target < queue.length) return play(queue, target, wave, automatic)
     if (delta < 0 || repeat === 1) return play(queue, delta < 0 ? queue.length - 1 : 0, wave, automatic)
-    if (settings.autoplay) {
+    if (source !== 'stop') {
       const key = ++serial.current
       setLoading(true)
       const offer = nextOffer()
@@ -560,7 +560,7 @@ export function usePlayer({ resolve, notice, settings, chart, change }) {
       if (serial.current !== key) return
       setLoading(false)
       const live = event.current
-      if (!live.settings.autoplay || live.queue[live.index]?.id !== queue[index]?.id) return
+      if (live.offerKey !== offerKey || live.queue[live.index]?.id !== queue[index]?.id) return
       const next = continueQueue(live.queue, live.index, offer.rows, offer.reason, live.queue !== queue)
       if (next) {
         markSkip()
@@ -593,6 +593,7 @@ export function usePlayer({ resolve, notice, settings, chart, change }) {
     manualQueue(next.queue)
   }
   event.current = {
+    offerKey,
     duration,
     loop,
     step,
@@ -728,7 +729,7 @@ export function usePlayer({ resolve, notice, settings, chart, change }) {
     goal,
     finite: queue === finiteQueue.current,
     suggestion:
-      canSuggest && suggested && proposal.current
+      canSuggest && suggested && proposal.current?.key === offerKey && proposal.current.rows[0] === suggested
         ? { ...suggested, suggestion: proposal.current.reason }
         : null,
     dismissSuggestion() {
