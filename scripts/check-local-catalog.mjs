@@ -6,7 +6,7 @@ assert.equal(otherLayout('руддщ'), 'hello')
 assert.equal(otherLayout('mix трек'), '')
 assert(!canIndex(new Array(1500), 'аб я'))
 assert(canIndex(new Array(1500), 'три'))
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inspectAudio, readCatalogTags } from '../desktop/folders.mjs'
@@ -75,7 +75,8 @@ const same = createLocalCatalog([file('m1', { mbReleaseId: 'A' }), file('m2', { 
 assert.equal(same.cards('albums').length, 2)
 console.log('PASS album credits, compilations, artist participation, release IDs, natural sort and local search')
 
-const tmp = await mkdtemp(join(tmpdir(), 'noctlume-local-catalog-'))
+// The Windows CI account may have a short (8.3) TEMP alias. A folder picker returns the canonical path.
+const tmp = await mkdtemp(join(await realpath(tmpdir()), 'noctlume-local-catalog-'))
 try {
   const path = join(tmp, 'sample.mp3')
   await writeFile(path, taggedSample)
