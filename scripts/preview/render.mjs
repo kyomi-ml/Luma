@@ -2,31 +2,67 @@ import { makeStage } from './stage.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { join } from 'node:path'
-import { readFileSync, writeFileSync, statSync } from 'node:fs'
+import { readFileSync, writeFileSync, statSync, copyFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
 export async function render(page, work, out, { frames, clips, version }) {
   assert.equal(clips.length, 6)
   const data = (file, type = 'png') =>
     'data:image/' + type + ';base64,' + readFileSync(file).toString('base64')
-  const bytes = (url) => Buffer.from(url.split(',')[1], 'base64')
   await page.evaluate(makeStage, { logo: data('public/noctlume.svg', 'svg+xml'), version })
-  const draw = (opts) => page.evaluate((opts) => window.draw(opts), opts).then(bytes)
-  writeFileSync(
-    join(out, 'hero.png'),
-    await draw({ image: data(join(out, 'home.png')), hero: true, scene: 0, t: 1, d: 4 }),
-  )
-  console.log('Hero ready')
-  if (process.argv.includes('--hero')) return
   const ffmpeg =
     process.env.FFMPEG ||
     execFileSync('python', ['-c', 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())'], {
       encoding: 'utf8',
     }).trim()
   const common = ['-hide_banner', '-loglevel', 'error', '-y']
-  const film = join(out, 'preview.mp4')
-  const gif = join(out, 'preview.gif')
-  const rate = 30
+  const run = (args) => execFileSync(ffmpeg, [...common, ...args], { windowsHide: true })
+  const film = join(work, 'motion.mp4')
+  const gif = join(work, 'motion.gif')
+  const fps = 30
+  // The cut points and end frame are locked to the score. Adapt each capture to its own shot.
+  const cuts = [0, 134, 279, 413, 547, 681, 815, 889]
+  // Keep the original open panel on the moving display through its caption.
+  // The return action plays during the next dolly, after the type has cleared.
+  const holds = { 1: [0.84, 0.92], 2: [0.399, 0.893], 3: [0.706, 0.964], 4: [0.596, 0.959] }
+  function sourcePosition(shot, phase) {
+    if (!holds[shot]) return phase
+    const [pause, resume] = holds[shot]
+    if (phase <= pause) return phase
+    if (phase <= resume) return pause
+    return pause + ((1 - pause) * (phase - resume)) / (1 - resume)
+  }
+  const draw = async (f) => {
+    const t = f / fps
+    const n = Math.min(5, cuts.findIndex((next) => next > f) - 1)
+    const clip = clips[n]
+    const fraction = Math.min(1, (f - cuts[n]) / (cuts[n + 1] - cuts[n]))
+    const timestamp = clip.start + sourcePosition(n, fraction) * (clip.end - clip.start)
+    let j = 0
+    while (j + 1 < frames.length && frames[j + 1] < timestamp) j++
+    if (j + 1 < frames.length && timestamp - frames[j] > frames[j + 1] - timestamp) j++
+    const image = t < 27.13 ? data(join(work, 'frames', j + '.jpg'), 'jpeg') : null
+    const url = await page.evaluate((opts) => window.draw(opts), { image, t })
+    return Buffer.from(url.split(',')[1], 'base64')
+  }
+  if (process.argv.includes('--storyboard')) {
+    const marks = [
+      0, 0.85, 1.58, 2.52, 3.8, 4.7, 5.8, 6.21, 6.86, 7.58, 8.48, 9.52, 10.22, 11.67, 12.76, 13.83, 14.64,
+      15.55, 16.56, 17.4, 18.48, 19.5, 20.49, 21.8, 22.94, 23.61, 24.88, 26.24, 26.89, 27.23, 27.7, 29.52,
+    ]
+    for (const [i, t] of marks.entries())
+      writeFileSync(join(work, 'shot' + i + '.jpg'), await draw(Math.round(t * fps)))
+    run([
+      '-i',
+      join(work, 'shot%d.jpg'),
+      '-vf',
+      'scale=440:-2,tile=4x8',
+      '-frames:v',
+      '1',
+      join(work, 'storyboard.png'),
+    ])
+    return
+  }
   if (!process.argv.includes('--gif')) {
     const child = spawn(
       ffmpeg,
@@ -37,7 +73,7 @@ export async function render(page, work, out, { frames, clips, version }) {
         '-c:v',
         'mjpeg',
         '-framerate',
-        String(rate),
+        String(fps),
         '-i',
         'pipe:0',
         '-an',
@@ -55,6 +91,10 @@ export async function render(page, work, out, { frames, clips, version }) {
         '5',
         '-crf',
         '17',
+        '-maxrate',
+        '4500k',
+        '-bufsize',
+        '6000k',
         '-pix_fmt',
         'yuv420p',
         '-movflags',
@@ -64,21 +104,10 @@ export async function render(page, work, out, { frames, clips, version }) {
       { windowsHide: true, stdio: ['pipe', 'ignore', 'inherit'] },
     )
     const done = once(child, 'close')
-    let j = 0
     try {
-      for (let i = 0; i < clips.length; i++) {
-        const clip = clips[i]
-        const d = (clip.end - clip.start) / 1000
-        const length = d + (i === clips.length - 1 ? 2.45 : 0)
-        for (let f = 0; f < Math.round(rate * length); f++) {
-          const t = f / rate
-          const timestamp = clip.start + Math.min(t, d) * 1000
-          while (j + 1 < frames.length && frames[j + 1] <= timestamp) j++
-          const image = data(join(work, 'frames', j + '.jpg'), 'jpeg')
-          const jpg = await draw({ image, scene: i, t, d, tail: t - d })
-          if (!child.stdin.write(jpg)) await once(child.stdin, 'drain')
-        }
-        console.log('Encoded', clip.name)
+      for (let f = 0; f < cuts.at(-1); f++) {
+        if (!child.stdin.write(await draw(f))) await once(child.stdin, 'drain')
+        if (cuts.includes(f + 1)) console.log('Frame', f + 1)
       }
     } finally {
       child.stdin.end()
@@ -86,41 +115,28 @@ export async function render(page, work, out, { frames, clips, version }) {
     assert.equal((await done)[0], 0)
   }
   assert(statSync(film).size < 20_000_000)
-  const run = (args) => execFileSync(ffmpeg, [...common, ...args], { windowsHide: true })
-  for (const [width, fps] of [
-    [944, 14],
-    [864, 12],
-    [800, 10],
+  // Match the endpoints exactly by retracing the opening move without a repeated turnaround frame.
+  for (const [width, rate] of [
+    [672, 14],
+    [624, 13],
+    [576, 12],
+    [528, 10],
   ]) {
-    const stop = Math.min(9.6, (clips[1].end - clips[0].start) / 1000 - 0.06)
+    const count = Math.floor(rate * 3.76)
     const graph =
-      '[0:v]fps=' +
-      fps +
+      'fps=' +
+      rate +
       ',scale=' +
       width +
-      ':-2:flags=lanczos,format=yuv444p,split[c][d];' +
-      '[c]trim=start=0.6,setpts=PTS-STARTPTS[u];[d]trim=end=0.6,setpts=PTS-STARTPTS[v];' +
-      '[u][v]xfade=transition=fade:duration=0.45:offset=' +
-      (stop - 1.05) +
-      '[loop];' +
-      '[1:v]scale=' +
-      width +
-      ':-2:flags=lanczos,crop=iw*0.267:ih:0:0[title];' +
-      '[loop][title]overlay,split[a][b];' +
-      '[a]palettegen=max_colors=140:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle'
-    run([
-      '-t',
-      String(stop),
-      '-i',
-      film,
-      '-i',
-      join(out, 'hero.png'),
-      '-filter_complex',
-      graph,
-      '-loop',
-      '0',
-      gif,
-    ])
+      ':-2:flags=lanczos,trim=end_frame=' +
+      count +
+      ',split[c][d];' +
+      '[d]reverse,trim=start_frame=1:end_frame=' +
+      (count - 1) +
+      ',setpts=PTS-STARTPTS[back];' +
+      '[c][back]concat=n=2:v=1:a=0,split[a][b];' +
+      '[a]palettegen=max_colors=80:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle'
+    run(['-t', '3.85', '-i', film, '-filter_complex', graph, '-loop', '0', gif])
     if (statSync(gif).size < 7_000_000) break
   }
   assert(statSync(gif).size < 7_000_000)
@@ -128,4 +144,6 @@ export async function render(page, work, out, { frames, clips, version }) {
     run(['-xerror', '-i', f, '-f', 'null', '-'])
     console.log(f, statSync(f).size, 'bytes, decode OK')
   }
+  copyFileSync(gif, join(out, 'preview.gif'))
+  return film
 }

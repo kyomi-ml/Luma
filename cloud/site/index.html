@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
+    <script defer src="/player.js"></script>
     <meta name="page-type" content="software" />
     <meta name="site-kind" content="software" />
     <meta name="theme-color" content="#070707" />
@@ -638,7 +639,7 @@
                   </svg>
                   Смотреть обзор
                 </button>
-                <a class="btn watch" href="/preview.mp4">Смотреть обзор</a>
+                <a class="btn watch" href="/preview.mp4?v=100">Смотреть обзор</a>
               </div>
               <p class="requirements">Windows x64 · Portable · Без установки</p>
             </div>
@@ -663,7 +664,7 @@
     </main>
     <div id="film" popover role="dialog" aria-labelledby="film-title">
       <div class="bar">
-        <strong id="film-title">Обзор noctlume · без звука</strong>
+        <strong id="film-title">noctlume · 30 секунд со звуком</strong>
         <button
           type="button"
           class="close"
@@ -675,18 +676,17 @@
         </button>
       </div>
       <video
-        src="/preview.mp4"
+        src="/preview.mp4?v=100"
         loading="lazy"
         poster="/hero.png"
         width="1920"
         height="1080"
         controls
-        muted
         playsinline
         preload="none"
         aria-label="Настройка главной, локальная музыка, очередь и эквалайзер"
       >
-        <a href="/preview.mp4">Открыть MP4</a>
+        <a href="/preview.mp4?v=100">Открыть MP4</a>
       </video>
     </div>
   </body>

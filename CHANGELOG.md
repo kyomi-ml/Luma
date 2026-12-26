@@ -2,7 +2,7 @@
 
 ## 1.0.0 · Windows x64
 
-[Скачать Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/noctlume-1.0.0-Portable.exe) · [Посмотреть 30 секунд работы плеера](https://music.yukihoshi.online/preview.mp4)
+[Скачать Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/noctlume-1.0.0-Portable.exe) · [Посмотреть 30 секунд работы плеера](https://music.yukihoshi.online/preview.mp4?v=100)
 
 - **Интерфейс.** Выбирайте чёрный, графит или серебро. Регулируйте яркость стекла и реакцию на обложку в настройках интерфейса.
 - **Экран трека.** Нажмите название воспроизводимой записи. Переключайтесь между обложкой, текстом, спектром и караоке. Нажатие Esc возвращает к прежнему месту в списке.

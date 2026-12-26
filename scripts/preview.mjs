@@ -20,7 +20,11 @@ try {
     const { render } = await import('./preview/render.mjs')
     const shots = JSON.parse(readFileSync(join(work, 'shots.json')))
     assert.equal(shots.version, JSON.parse(readFileSync('package.json')).version, 'Record the current build')
-    await render(page, work, out, shots)
+    const film = await render(page, work, out, shots)
+    if (film && !process.argv.includes('--gif')) {
+      const { finish } = await import('./preview/audio.mjs')
+      finish(work, out)
+    }
   }
 } finally {
   await browser.close()

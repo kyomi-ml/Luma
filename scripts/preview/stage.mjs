@@ -1,162 +1,449 @@
-// Render live WebView frames at their original timestamps. The artwork and captions sit outside the window.
+// The film is a single camera move around a rounded, machined display.
+// A real WebView recording is the emissive texture on its front face.
 export async function makeStage({ logo, version }) {
   const icon = new Image()
   icon.src = logo
   await icon.decode()
-  const layer = () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 1920
-    canvas.height = 1080
-    return canvas.getContext('2d')
+  function layer(width = 1920, height = 1080) {
+    const c = document.createElement('canvas')
+    c.width = width
+    c.height = height
+    return c
   }
-  const c = layer(),
-    plate = layer()
-  const x = 520,
-    y = 102,
-    w = 1330,
-    h = 875
-  const sceneText = [
-    null,
-    ['Своя', 'главная', 'Выбирайте разделы', 'и меняйте их порядок.'],
-    ['Локальная', 'музыка', 'Слушайте файлы с ПК', 'без входа и интернета.'],
-    ['Очередь', 'под рукой', 'Выберите, что', 'сыграет дальше.'],
-    ['Настройка', 'звука', '12 полос эквалайзера', 'и готовые пресеты.'],
-    ['Крупным', 'планом', 'Откройте трек, чтобы', 'рассмотреть обложку.'],
-  ]
-  const gradient = (source, colors) => {
-    colors.forEach((v, n) => source.addColorStop(n / (colors.length - 1), v))
-    return source
+  const screen = layer()
+  const gl = screen.getContext('webgl2', {
+    alpha: true,
+    antialias: true,
+    premultipliedAlpha: true,
+    depth: true,
+  })
+  if (!gl) throw Error('WebGL 2 is required for the camera pass')
+  const program = gl.createProgram()
+  function shader(type, source) {
+    const obj = gl.createShader(type)
+    gl.shaderSource(obj, '#version 300 es\n' + source)
+    gl.compileShader(obj)
+    if (!gl.getShaderParameter(obj, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(obj))
+    gl.attachShader(program, obj)
   }
-  const glow = (target, x, y, r, color) => {
-    target.fillStyle = gradient(target.createRadialGradient(x, y, 0, x, y, r), [color, 'rgba(0,0,0,0)'])
-    target.fillRect(x - r, y - r, 2 * r, 2 * r)
-  }
-  const rim = (ctx, radius = 26) => {
-    ctx.beginPath()
-    ctx.roundRect(x - 0.5, y - 0.5, w + 1, h + 1, radius)
-  }
-  plate.fillStyle = '#050505'
-  plate.fillRect(0, 0, 1920, 1080)
-  glow(plate, 1000, 30, 1180, '#383838')
-  glow(plate, 1650, 982, 795, '#555')
-  glow(plate, 275, 225, 475, '#2b2b2b')
-  let seed = 5
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  for (let n = 0; n < 1700; n++) {
-    const a = rand() ** 3 * 0.62,
-      r = rand() ** 4 * 1.6 + 0.55
-    plate.fillStyle = 'rgba(255,255,255,' + a + ')'
-    plate.fillRect(rand() * 1920, rand() * 1080, r, r)
-  }
-  // Orbital rim around the silver graphite horizon.
-  plate.save()
-  plate.translate(370, 1630)
-  plate.rotate(-0.27)
-  plate.scale(1.48, 1)
-  const orbit = plate.createRadialGradient(0, 0, 710, 0, 0, 976)
-  ;[
-    [0, '#040404'],
-    [0.32, '#181818'],
-    [0.36, '#333'],
-    [0.373, '#aaa'],
-    [0.377, '#fafafa'],
-    [0.381, '#777'],
-    [0.4, '#474747'],
-    [0.49, '#292929'],
-    [1, '#10101000'],
-  ].forEach(([v, f]) => orbit.addColorStop(v, f))
-  plate.fillStyle = orbit
-  plate.fillRect(-1200, -1300, 2600, 1300)
-  plate.restore()
-  glow(plate, 393, 761, 320, '#fff2')
-  plate.save()
-  rim(plate)
-  plate.fillStyle = '#000'
-  plate.shadowColor = '#000d'
-  plate.shadowOffsetY = 35
-  plate.shadowBlur = 80
-  plate.fill()
-  plate.restore()
-  plate.lineWidth = 2
-  plate.strokeStyle = gradient(plate.createLinearGradient(x, y, x + w, y + h), [
-    '#aaa',
-    '#444',
-    '#222',
-    '#999',
-  ])
-  plate.stroke()
-  const text = (s, X, Y, size, weight = 500, color = '#eee', tracking = 0, limit = 400) => {
-    c.font = weight + ' ' + size + 'px "Segoe UI Variable", "Segoe UI", Arial'
-    c.fillStyle = color
-    c.letterSpacing = tracking + 'px'
-    c.fillText(s, X, Y, limit)
-  }
-  const clamp = (v) => Math.min(1, Math.max(0, v))
-  const ease = (v) => 1 - (1 - clamp(v)) ** 4
-  const brand = () => {
-    const silver = gradient(c.createLinearGradient(0, 405, 0, 518), ['#fff', '#e7e7e7', '#a1a1a1'])
-    text('noctlume', 66, 485, 93, 700, silver, -4, 406)
-    text('Музыкальный плеер', 72, 558, 34, 500, '#eee', -0.5)
-    text('для Windows', 72, 603, 34, 500, '#ccc', -0.5)
-    if (version === '1.0.0') text(version, 74, 683, 23, 600, '#bbb', 3)
-  }
-  window.draw = async ({ image, scene, t, d, hero, tail }) => {
-    const frame = new Image()
-    frame.src = image
-    await frame.decode()
-    if (frame.width !== w || frame.height !== h)
-      throw Error('Unexpected WebView dimensions ' + frame.width + ' × ' + frame.height)
-    c.drawImage(plate.canvas, 0, 0)
-    c.save()
-    rim(c)
-    c.clip()
-    c.drawImage(frame, x, y)
-    c.restore()
-    c.save()
-    const progress = ease((t + 0.03) / 0.58)
-    const opacity = hero || tail > 0 || scene === 5 ? 1 : clamp((d - t) / 0.25)
-    c.globalAlpha = opacity
-    c.translate(0, (hero ? 0 : 1 - progress) * 19)
-    if (!scene) {
-      c.drawImage(icon, 65, 257, 125, 125)
-      brand()
-    } else {
-      c.globalAlpha *= progress
-      c.drawImage(icon, 68, 124, 75, 75)
-      text('noctlume', 157, 176, 40, 700, '#eee', -2)
-      const [a, b, l, m] = sceneText[scene]
-      text(a, 67, 449, 72, 700, '#f8f8f8', -2.7)
-      text(b, 67, 523, 72, 700, '#ddd', -2.7)
-      text(l, 72, 603, 31, 400, '#ccc', -0.4)
-      text(m, 72, 648, 31, 400, '#ccc', -0.4)
-    }
-    c.restore()
-    if (!hero) {
-      for (let j = 0; j < 6; j++) {
-        const xpos = 74 + j * 61
-        c.fillStyle = '#ffffff38'
-        c.fillRect(xpos, 951, 50, 3)
-        c.fillStyle = '#eee'
-        c.fillRect(xpos, 951, 50 * clamp(scene - j + t / d), 3)
+  shader(
+    gl.VERTEX_SHADER,
+    [
+      'precision highp float;',
+      'layout(location=0) in vec3 point;',
+      'layout(location=1) in vec3 normal;',
+      'layout(location=2) in float metal;',
+      'uniform mat3 turn;',
+      'uniform vec2 anchor, target;',
+      'uniform float zoom;',
+      'out vec3 mapped, norm;',
+      'flat out float shell;',
+      'void main(){',
+      ' vec3 local=vec3(point.xy-anchor,point.z);',
+      ' vec3 world=turn*local;',
+      ' float w=1.0/zoom-world.z/2450.0;',
+      ' vec2 ndc=((target-vec2(960.,540.))*w+world.xy)/vec2(960.,-540.);',
+      ' gl_Position=vec4(ndc,0.6*w-0.18,w);',
+      ' norm=turn*normal; mapped=point; shell=metal;',
+      '}',
+    ].join('\n'),
+  )
+  shader(
+    gl.FRAGMENT_SHADER,
+    [
+      'precision highp float;',
+      'uniform sampler2D capture;',
+      'uniform vec2 extent,anchor;',
+      'uniform float seconds,zoom,flare;',
+      'uniform vec3 tap;',
+      'in vec3 norm,mapped;',
+      'flat in float shell;',
+      'out vec4 color;',
+      'float bell(float x){return exp(-x*x);}',
+      'void main(){',
+      ' vec2 uv=mapped.xy/extent;',
+      ' vec3 n=normalize(norm);',
+      ' float bar=uv.x+.33*uv.y+0.25*n.x+.60-2.72*fract((seconds+1.61)/4.53);',
+      ' if(shell>.5){',
+      '   float f=dot(n,normalize(vec3(.32,-.86,.47)));',
+      '   float spec=.22+.17*cos(f*8.+mapped.z*.22)+.31*bell((f-.72)*9.);',
+      '   spec+=.49*bell((mapped.z+1.)*1.1)+.33*bell((mapped.z+10.)*1.15);',
+      '   spec+=.09*cos(uv.x*9.+uv.y*8.-seconds*2.)+.81*bell(bar*9.);',
+      '   color=vec4(vec3(clamp(spec+flare*.6,.08,1.)),1.);return;',
+      ' }',
+      ' vec2 delta=(mapped.xy-anchor)*zoom;',
+      ' float focus=smoothstep(1.14,2.4,zoom)*smoothstep(305.,1080.,length(delta));',
+      ' vec4 texel=texture(capture,uv);',
+      ' if(focus>.01)texel=mix(texel,textureLod(capture,uv,1.92),focus*.88);',
+      ' vec3 rgb=texel.rgb*(1.-.24*focus);',
+      ' float light=.015*bell(bar*4.)+.042*bell(bar*14.);',
+      ' light+=.075*pow(abs(n.x),1.6)*max(0.,1.24-uv.y);',
+      ' light+=.046*bell((bar+.055)*45.)*abs(n.y)+.5*flare;',
+      ' float radius=distance(tap.xy,mapped.xy);',
+      ' float hint=(1.-tap.z)*(.53*bell((radius-10.-tap.z*24.)/1.1)+.21*bell(radius/20.));',
+      ' color=vec4((rgb+light+hint)*texel.a,texel.a);',
+      '}',
+    ].join('\n'),
+  )
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program))
+  gl.useProgram(program)
+  gl.enable(gl.DEPTH_TEST)
+  const uniforms = Object.fromEntries(
+    ['turn', 'anchor', 'target', 'zoom', 'extent', 'seconds', 'tap', 'flare'].map((k) => [
+      k,
+      gl.getUniformLocation(program, k),
+    ]),
+  )
+  const rad = Math.PI / 180
+  // The bevel and the side wall each have their own normals, so grazes catch the travelling key light.
+  function display(w, h, r) {
+    const data = []
+    const perimeter = []
+    for (const [x, y, a] of [
+      [r, r, 180],
+      [w - r, r, 270],
+      [w - r, h - r, 0],
+      [r, h - r, 90],
+    ]) {
+      for (let j = 0; j <= 18; j++) {
+        const angle = (a + (90 * j) / 18) * rad
+        perimeter.push([x, y, Math.cos(angle), Math.sin(angle)])
       }
     }
-    if (tail > 0) {
-      const f = clamp(tail / 0.55)
+    function vertex([x, y, u, v], edge, depth, tilt) {
+      const theta = tilt * rad
+      return [
+        x + u * (r + edge),
+        y + v * (r + edge),
+        depth,
+        u * Math.sin(theta),
+        v * Math.sin(theta),
+        Math.cos(theta),
+        1,
+      ]
+    }
+    const rings = [
+      [0, 0, 15],
+      [1.7, -0.85, 42],
+      [2.5, -2, 84],
+      [2.5, -9, 91],
+      [1.9, -10, 106],
+      [0, -11, 140],
+    ]
+    for (let i = 0; i < perimeter.length; i++) {
+      const a = perimeter[i],
+        b = perimeter[(i + 1) % perimeter.length]
+      const face = ([x, y, u, v]) => [x + u * r, y + v * r, 0, 0, 0, 1, 0]
+      data.push(w / 2, h / 2, 0, 0, 0, 1, 0, ...face(a), ...face(b))
+      for (let k = 1; k < rings.length; k++) {
+        const p = vertex(a, ...rings[k - 1]),
+          q = vertex(b, ...rings[k - 1])
+        const s = vertex(a, ...rings[k]),
+          t = vertex(b, ...rings[k])
+        data.push(...p, ...q, ...s, ...s, ...q, ...t)
+      }
+    }
+    const vao = gl.createVertexArray()
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW)
+    for (const i of [0, 1, 2]) {
+      gl.vertexAttribPointer(i, i === 2 ? 1 : 3, gl.FLOAT, false, 28, i * 12)
+      gl.enableVertexAttribArray(i)
+    }
+    const texture = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    const anisotropic = gl.getExtension('EXT_texture_filter_anisotropic')
+    if (anisotropic) gl.texParameterf(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, 4)
+    return { vao, texture, count: data.length / 7, w, h }
+  }
+  const panel = display(1330, 875, 25)
+  const mark = display(720, 720, 168)
+  const artwork = layer(720, 720)
+  artwork.getContext('2d').drawImage(icon, 27, 27, 970, 970, 0, 0, 720, 720)
+  function upload(mesh, image) {
+    gl.bindTexture(gl.TEXTURE_2D, mesh.texture)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+    gl.generateMipmap(gl.TEXTURE_2D)
+  }
+  upload(mark, artwork)
+  const clamp = (x) => Math.max(0, Math.min(1, x))
+  const smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x))
+  const ramp = (t, a, b) => smooth((t - a) / (b - a))
+  const bell = (t, center, r) => Math.exp(-(((t - center) / r) ** 2))
+  // Time, point of interest in WebView pixels, projected screen position, zoom, yaw, pitch and roll.
+  // Continuous piecewise cubic interpolation avoids hard changes of velocity at the marks.
+  const path = [
+    [0, 490, 771, 765, 496, 2.85, -31, 20, -7.2],
+    [0.82, 664, 808, 961, 606, 3.56, -8, 8, 2.4],
+    [1.01, 664, 808, 970, 608, 3.27, -1, 6, 2.7],
+    [1.77, 665, 448, 1133, 554, 0.84, 31, -10, -3],
+    [2.28, 665, 437, 1195, 536, 0.91, 18, -6, -2],
+    [3.69, 665, 437, 1196, 537, 0.945, -12, 4, 1.1],
+    [4.47, 1218, 112, 1238, 356, 2.6, -28, -14, 6],
+    [4.84, 1215, 145, 1240, 373, 2.51, -24, -10, 4],
+    [5.66, 1108, 289, 1075, 516, 2.25, -14, 4, 1],
+    [6.18, 1168, 331, 1068, 492, 2.63, -7, 7, -2.5],
+    [6.38, 1168, 331, 1095, 505, 2.41, -5, 6, -2],
+    [7.28, 665, 437, 722, 523, 0.91, -26, 5, 2.5],
+    [8.52, 665, 437, 707, 540, 0.904, 7, -3, -1.2],
+    [9.3, 154, 320, 599, 470, 2.74, 30, 7, -5.7],
+    [9.81, 159, 340, 631, 484, 2.69, 19, 3, -2],
+    [10.47, 370, 350, 883, 514, 2.15, 10, -8, -1],
+    [11.53, 665, 437, 1180, 538, 0.88, 24, -3, -2.4],
+    [12.87, 665, 437, 1199, 542, 0.93, -10, 4, 1.4],
+    [13.76, 1085, 797, 1076, 685, 3.32, -24, 18, 6],
+    [14.1, 1127, 750, 1112, 703, 2.75, -22, 13, 5],
+    [14.86, 1119, 351, 1131, 521, 2.26, -18, -4, 1.2],
+    [15.79, 1138, 307, 1110, 462, 2.56, 3, 7, -2.3],
+    [16.05, 1135, 315, 1105, 493, 2.29, 1, 6, -2.3],
+    [17.02, 665, 437, 1175, 521, 0.892, 22, -5, -2.1],
+    [17.78, 665, 437, 1184, 547, 0.925, 3, 3, 1],
+    [18.47, 1130, 799, 1096, 646, 2.75, -29, 15, 4.7],
+    [18.76, 849, 532, 913, 582, 1.45, -16, 11, 1],
+    [19.54, 512, 222, 839, 358, 2.1, 17, -12, -4],
+    [20.31, 806, 390, 970, 471, 1.85, 1, 9, 1.2],
+    [20.65, 804, 510, 965, 525, 2.09, -9, 13, 3.5],
+    [21.54, 665, 437, 729, 533, 0.875, -26, -4, 2],
+    [22.26, 665, 437, 716, 543, 0.916, 7, 5, -2],
+    [22.94, 125, 772, 640, 618, 3.04, 30, 14, -5.4],
+    [23.49, 710, 417, 866, 535, 1.48, 5, 2, 0.8],
+    [24.42, 789, 387, 945, 501, 2.01, -20, -6, 3],
+    [24.84, 786, 358, 967, 495, 2.17, -14, -4, 2],
+    [25.92, 665, 437, 1190, 526, 0.903, 20, 6, -2],
+    [26.62, 665, 437, 1148, 540, 0.91, -4, -1, 1],
+    [27.13, 665, 437, 960, 540, 0.53, -90, 0, 0],
+  ]
+  function pose(t) {
+    if (t >= 27.13) {
+      const progress = ramp(t, 27.13, 27.66)
+      const settle = 1 - Math.exp(-Math.max(0, t - 27.63) * 2)
+      return [
+        360,
+        360,
+        960,
+        540 - 161 * progress - 22 * settle,
+        0.59 - 0.247 * progress - 0.046 * settle,
+        90 - 100 * progress + 11 * settle,
+        7 * (1 - progress),
+        0,
+      ]
+    }
+    const i = Math.max(0, path.findIndex((a) => a[0] > t) - 1)
+    const a = path[i],
+      b = path[i + 1],
+      range = b[0] - a[0],
+      x = clamp((t - a[0]) / range)
+    return a.slice(1).map((_, k) => {
+      const value = (j) => (k === 4 ? Math.log(path[j][k + 1]) : path[j][k + 1])
+      const velocity = (j) => (value(j + 1) - value(j)) / (path[j + 1][0] - path[j][0])
+      function tangent(j) {
+        if (!j) return velocity(j)
+        if (j === path.length - 1) return velocity(j - 1)
+        const left = velocity(j - 1),
+          right = velocity(j)
+        return left * right > 0 ? (2 * left * right) / (left + right) : 0
+      }
+      const result =
+        value(i) +
+        (value(i + 1) - value(i)) * smooth(x) +
+        range * x * (1 - x) * ((1 - x) * tangent(i) - x * tangent(i + 1))
+      return k === 4 ? Math.exp(result) : result
+    })
+  }
+  const taps = [
+    [0.87, 663, 808],
+    [4.74, 1232, 92],
+    [6.2, 1220, 342],
+    [9.6, 118, 348],
+    [14.04, 1100, 820],
+    [15.0, 1192, 381],
+    [15.83, 1084, 307],
+    [18.53, 1138, 820],
+    [19.68, 443, 206],
+    [20.26, 860, 204],
+    [23.03, 61, 820],
+  ]
+  function drawPanel(t, view) {
+    const [u, v, x, y, zoom, yaw, pitch, roll] = view
+    const a = yaw * rad,
+      b = pitch * rad,
+      d = roll * rad
+    const ca = Math.cos(a),
+      sa = Math.sin(a),
+      cb = Math.cos(b),
+      sb = Math.sin(b),
+      cd = Math.cos(d),
+      sd = Math.sin(d)
+    const m = [
+      ca * cd,
+      ca * sd,
+      -sa,
+      sa * sb * cd - cb * sd,
+      sa * sb * sd + cb * cd,
+      ca * sb,
+      sa * cb * cd + sb * sd,
+      sa * cb * sd - sb * cd,
+      ca * cb,
+    ]
+    const mesh = t < 27.13 ? panel : mark
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+    gl.bindVertexArray(mesh.vao)
+    gl.bindTexture(gl.TEXTURE_2D, mesh.texture)
+    gl.uniformMatrix3fv(uniforms.turn, false, m)
+    gl.uniform2f(uniforms.anchor, u, v)
+    gl.uniform2f(uniforms.target, x, y)
+    gl.uniform2f(uniforms.extent, mesh.w, mesh.h)
+    gl.uniform1f(uniforms.zoom, zoom)
+    gl.uniform1f(uniforms.seconds, t)
+    gl.uniform1f(uniforms.flare, bell(t, 27.13, 0.14))
+    const tap = taps.find(([time]) => t >= time && t < time + 0.38)
+    gl.uniform3f(uniforms.tap, ...(tap ? [tap[1], tap[2], (t - tap[0]) / 0.38] : [0, 0, 1]))
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count)
+    if (gl.isContextLost()) throw Error('WebGL context lost')
+  }
+
+  const c = layer().getContext('2d')
+  const stars = layer(2550, 1500).getContext('2d')
+  const horizon = layer(2500, 1000).getContext('2d')
+  function glow(ctx, x, y, r, luma) {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r)
+    g.addColorStop(0, 'rgba(255,255,255,' + luma + ')')
+    g.addColorStop(1, '#ffffff00')
+    ctx.fillStyle = g
+    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+  }
+  let seed = 5
+  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  stars.fillStyle = '#050505'
+  stars.fillRect(0, 0, 2550, 1500)
+  glow(stars, 930, 200, 880, 0.091)
+  glow(stars, 1920, 932, 1020, 0.14)
+  for (let n = 0; n < 1680; n++) {
+    const a = rand() ** 3 * 0.68,
+      r = rand() ** 5 * 1.6 + 0.7
+    stars.fillStyle = 'rgba(255,255,255,' + a + ')'
+    stars.fillRect(rand() * 2550, rand() * 1500, r, r)
+  }
+  horizon.scale(1.9, 1)
+  const orbit = horizon.createRadialGradient(650, 1200, 300, 650, 1200, 1200)
+  for (const [at, v] of [
+    [0, '#030303'],
+    [0.47, '#090909'],
+    [0.54, '#181818'],
+    [0.56, '#424242'],
+    [0.565, '#fff'],
+    [0.567, '#bcbcbc'],
+    [0.575, '#5e5e5e'],
+    [0.6, '#3b3b3b'],
+    [0.71, '#24242488'],
+    [1, '#18181800'],
+  ])
+    orbit.addColorStop(at, v)
+  horizon.fillStyle = orbit
+  horizon.fillRect(0, 0, 1400, 1000)
+  function backdrop(t, view) {
+    const [, , x, y, zoom, spin, pitch] = view
+    const yaw = spin * (1 - ramp(t, 26.5, 27.05))
+    const px = 64 * Math.sin(t * 0.43) - yaw * 0.62 - (x - 960) * 0.12,
+      py = 50 * Math.cos(t * 0.56) + pitch * 1.3
+    c.drawImage(stars.canvas, -290 + px, -190 + py)
+    glow(c, x - 4 * yaw, y - 80, 940, 0.18)
+    c.save()
+    c.translate(960 + px * 1.72, 852 + py * 1.62)
+    c.rotate(-0.128 + 0.13 * Math.cos(t * 0.55) + yaw * 0.0011)
+    c.scale(1.18 + zoom * 0.065, 1.08 + zoom * 0.056)
+    c.drawImage(horizon.canvas, -1220, -392)
+    c.restore()
+    c.save()
+    c.translate(x, y + 345)
+    c.scale(1, 0.17)
+    const shade = c.createRadialGradient(0, 0, 12, 0, 0, 740)
+    shade.addColorStop(0, '#000b')
+    shade.addColorStop(1, '#0000')
+    c.fillStyle = shade
+    c.fillRect(-770, -770, 1540, 1540)
+    c.restore()
+  }
+  function text(s, x, y, size, weight, color, limit = 460) {
+    c.fillStyle = color
+    c.font = weight + ' ' + size + 'px "Segoe UI Variable","Segoe UI",Arial'
+    c.letterSpacing = -size * (weight >= 600 ? 0.047 : 0.018) + 'px'
+    c.fillText(s, x, y, limit)
+  }
+  const captions = [
+    [1.71, 3.86, false, 'noctlume', 'Музыкальный плеер', 'для Windows'],
+    [7, 8.68, true, 'Главная', 'Расположите блоки', 'в своём порядке.'],
+    [11.16, 13.02, false, 'Мои файлы', 'Слушайте без сети', 'и без входа.'],
+    [16.6, 17.92, false, 'Очередь', 'Выберите, что', 'сыграет дальше.'],
+    [21.16, 22.39, true, 'Эквалайзер', '12 полос и готовые', 'настройки звука.'],
+    [25.55, 26.84, false, 'Обложка', 'Откройте трек', 'крупным планом.'],
+  ]
+  function titles(t) {
+    const i = captions.findIndex(([a, b]) => t >= a && t < b)
+    if (i >= 0) {
+      const [a, b, right, title, first, second] = captions[i]
+      const fade = ramp(t, a, a + 0.27) * (1 - ramp(t, b - 0.18, b))
+      const offset = (1 - ramp(t, a, a + 0.38)) * 42 + ramp(t, b - 0.22, b) * 34
       c.save()
-      c.globalAlpha = f
-      c.fillStyle = '#080808'
-      c.fillRect(0, 0, 1920, 1080)
-      glow(c, 960, 375, 825, '#3f3f3f')
-      c.restore()
-      c.save()
-      c.globalAlpha = ease((tail - 0.15) / 0.73)
-      c.translate(960, 545 + 32 * (1 - c.globalAlpha))
-      c.drawImage(icon, -102, -283, 204, 204)
-      c.textAlign = 'center'
-      text('noctlume', 0, 55, 125, 700, '#f1f1f1', -6, 780)
-      text('Windows' + (version === '1.0.0' ? '   ·   ' + version : ''), 0, 146, 38, 500, '#bdbdbd', 1, 780)
+      c.translate((right ? 1432 : 74) + offset * (right ? 1 : -1), offset * 0.5)
+      c.globalAlpha = fade
+      const silver = c.createLinearGradient(0, 441, 0, 541)
+      silver.addColorStop(0, '#fff')
+      silver.addColorStop(1, '#bababa')
+      if (i === 0) c.drawImage(icon, -2, 274, 130, 130)
+      text(title, 0, 518, i ? 76 : 94, 700, silver, 410)
+      c.globalAlpha = fade * ramp(t, a + 0.04, a + 0.29)
+      text(first, 4, 595, 34, 450, '#eee', 402)
+      text(second, 4, 640, 34, 450, '#c7c7c7', 402)
       c.restore()
     }
-    return hero ? c.canvas.toDataURL() : c.canvas.toDataURL('image/jpeg', 0.965)
+    const burst = bell(t, 27.14, 0.136)
+    if (burst > 0.001) {
+      glow(c, 960, 540, 532, burst * 0.45)
+      c.save()
+      c.translate(960, 540)
+      c.scale(0.032, 1.23)
+      glow(c, 0, 0, 606, burst)
+      c.restore()
+    }
+    if (t >= 27.27) {
+      const fade = ramp(t, 27.27, 27.86)
+      const float = 1 - Math.exp(-(t - 27.27) * 1.3)
+      c.save()
+      c.textAlign = 'center'
+      c.translate(960, 609 + (1 - fade) * 62 + (1 - float) * 23)
+      c.scale(1.04 - float * 0.04, 1.04 - float * 0.04)
+      c.globalAlpha = fade
+      const final = c.createLinearGradient(-360, 0, 360, 0)
+      const shinethrough = ramp(t, 27.49, 29.52)
+      final.addColorStop(0, '#ccc')
+      final.addColorStop(0.04 + 0.89 * shinethrough, '#fff')
+      final.addColorStop(1, '#bbb')
+      text('noctlume', 0, 0, 135, 700, final, 800)
+      c.globalAlpha = ramp(t, 27.65, 28.27)
+      text('Windows   ·   ' + version, 0, 94, 37, 500, '#ccc', 760)
+      c.restore()
+    }
+  }
+  window.draw = async ({ image, t }) => {
+    if (t < 27.13) {
+      const frame = new Image()
+      frame.src = image
+      await frame.decode()
+      if (frame.width !== panel.w || frame.height !== panel.h) throw Error('Unexpected WebView dimensions')
+      upload(panel, frame)
+    }
+    const view = pose(t)
+    backdrop(t, view)
+    if (t < 26.85) titles(t)
+    drawPanel(t, view)
+    c.drawImage(screen, 0, 0)
+    if (t >= 26.85) titles(t)
+    return c.canvas.toDataURL('image/jpeg', 0.955)
   }
 }

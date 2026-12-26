@@ -7,11 +7,11 @@
 **Музыкальный плеер для Windows, который начинается с вашей папки с музыкой.**
 
 [![Скачать Portable для Windows x64](https://img.shields.io/badge/Скачать_для_Windows_x64-1.0.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/noctlume-1.0.0-Portable.exe)
-[![Смотреть видео](https://img.shields.io/badge/Смотреть_обзор-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview.mp4)
+[![Смотреть видео](https://img.shields.io/badge/Смотреть_обзор-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview.mp4?v=100)
 
 [Сайт](https://music.yukihoshi.online) · [Что нового](CHANGELOG.md) · [Руководство](docs/GUIDE.md) · [Все выпуски](https://github.com/kyomi-ml/noctlume/releases)
 
-[![Демонстрация noctlume в Windows. Нажмите для просмотра полного ролика](docs/media/preview.gif)](https://music.yukihoshi.online/preview.mp4)
+[![Демонстрация noctlume в Windows. Нажмите для просмотра полного ролика](docs/media/preview.gif)](https://music.yukihoshi.online/preview.mp4?v=100)
 
 </div>
 
@@ -72,4 +72,4 @@ Get-FileHash .\noctlume-1.0.0-Portable.exe -Algorithm SHA256
 | [Данные, разрешения и удаление](docs/PRIVACY.md) | [Тесты](docs/TESTING.md) · [Участие в разработке](docs/DEVELOPMENT.md) |
 | [Сообщить о проблеме](https://github.com/kyomi-ml/noctlume/issues/new/choose) | [Сторонние компоненты](THIRD_PARTY.md) · [Безопасность](SECURITY.md) |
 
-Превью записано в приложении на демонстрационной медиатеке. В ролике нет звука. [Скачать видео в Full HD](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/preview.mp4).
+В ролике показана реальная сборка с демонстрационной медиатекой. Включите звук, чтобы услышать оригинальную инструментальную дорожку и отклик кнопок плеера. [Скачать видео в Full HD](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/preview.mp4).
