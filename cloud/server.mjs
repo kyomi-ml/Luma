@@ -144,7 +144,13 @@ export function createCloud(options = {}) {
         res.writeHead(303, { 'Set-Cookie': cookie, Location: prefix + '/auth/confirm' })
         return res.end()
       }
-      if (route === '/auth/confirm' && method === 'GET') return html(res, auth.form(req.headers.cookie))
+      if (route === '/auth/confirm' && method === 'GET') {
+        const form = auth.form(req.headers.cookie)
+        // With no-referrer, browsers submit this HTML form with Origin: null.
+        // Only the clean confirmation URL may be sent back to this same origin.
+        res.setHeader('Referrer-Policy', 'same-origin')
+        return html(res, form)
+      }
       if (route === '/auth/confirm' && method === 'POST') {
         check(req.headers.origin === origin, 403, 'origin', 'Проверьте адрес сервера и повторите вход.')
         check(req.headers['content-type']?.split(';')[0] === 'application/x-www-form-urlencoded', 415)

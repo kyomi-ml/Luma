@@ -7,7 +7,6 @@ import { join, dirname, basename } from 'node:path'
 import { createCloud } from './server.mjs'
 import { digest } from './store.mjs'
 
-const origin = 'https://cloud.example.test'
 export function silence(length = 88244) {
   const audio = Buffer.alloc(length)
   audio.write('RIFF')
@@ -25,6 +24,7 @@ export function silence(length = 88244) {
   return audio
 }
 export async function testCloud(options = {}) {
+  const origin = options.origin ?? 'https://cloud.example.test'
   const parent = await realpath(tmpdir())
   const owns = !options.dir
   const dir = options.dir ?? (await mkdtemp(join(parent, 'noctlume-test-')))
