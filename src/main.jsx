@@ -1,0 +1,2709 @@
+import { coverUrl } from './host'
+import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
+import { useListView } from './views'
+import { createRoot } from 'react-dom/client'
+import {
+  ScanLine,
+  Library,
+  Users,
+  Share2,
+  Info,
+  Pin,
+  FolderPlus,
+  ArrowDownToLine,
+  AudioLines,
+  House,
+  Heart,
+  History,
+  FolderOpen,
+  Settings2,
+  ListMusic,
+  Plus,
+  UserRound,
+  ListEnd,
+  ListPlus,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  X,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Shuffle,
+  Repeat,
+  Repeat1,
+  Volume2,
+  VolumeX,
+  Mic2,
+  SlidersVertical,
+  Maximize2,
+  Ellipsis,
+  ArrowUp,
+  ArrowDown,
+  Trash2,
+  Sparkles,
+  Disc3,
+  Check,
+  Star,
+  Radio,
+  LoaderCircle,
+  Timer,
+  Moon,
+  CloudUpload,
+  Pencil,
+  RefreshCw,
+  PictureInPicture2,
+  ChevronDown,
+  Headphones,
+  LogOut,
+  CheckCircle2,
+  Copy,
+} from 'lucide-react'
+import {
+  PagePills,
+  Button,
+  IconButton as Icon,
+  Tabs,
+  Switch,
+  Equalizer,
+  Lyrics,
+  Editor,
+  Modal,
+} from './panels'
+import { GlassTabs } from './components/liquid-glass/glass-tabs'
+import { GlassLayer } from './components/liquid-glass/glass-layer'
+import { Fabric } from './graphics'
+import { engine, call, saved, unique, usePlayer, clock } from './player'
+import { initialize, writer, releaseInitialState, storedValue } from './storage.mjs'
+import { Mix, Sleep } from './mix.jsx'
+import './style.css'
+import { Stats, LibraryTools, Versions, SmartList, LiveView, useIntegrations } from './collection'
+import { useSeparation } from './separate'
+import { fresh, selectVersion, discover } from './library.mjs'
+import './collection.css'
+import './finish.css'
+import './desktop.css'
+import './noctlume.css'
+import { SilverSettings, ListeningRoom, Compare } from './ListeningRoom'
+import { Home, Customize, defaultLayout, layoutOf } from './Home'
+import { Inspector } from './Inspector'
+import { Profiles, Sharing, Transfer, pending, transition } from './Profiles'
+import { LibraryHealth } from './LibraryHealth'
+import { Backups, FolderTools, useLibraryScan, ServiceStatus } from './LibraryCare'
+import { WindowButtons } from './WindowButtons'
+import { Preferences, SettingsRail, Tools } from './settings'
+import { useExperience } from './events'
+import { CloudPanel, usePersonalCloud } from './CloudPanel'
+import { Ambience } from './ambience'
+import { useAnalysis } from './analyser'
+import { note } from './analysis.mjs'
+import { Surface } from './surface'
+
+const emptyDB = { tracks: {}, albums: {}, count: 0 }
+const titles = {
+  home: 'Главная',
+  browse: 'Поиск',
+  library: 'Медиатека',
+  shared: 'Общий плейлист',
+
+  stats: 'Статистика',
+  tools: 'Медиатека',
+  smart: 'Умные плейлисты',
+  live: 'Визуализатор',
+  likes: 'Мне нравится',
+  history: 'История',
+  files: 'Мои файлы',
+  lists: 'Плейлисты',
+  versions: 'Оригиналы',
+  queue: 'Очередь',
+  chart: 'Чарт Яндекс Музыки',
+  search: 'Поиск',
+  settings: 'Настройки',
+}
+const nav = [
+  ['home', House],
+  ['browse', Search],
+  ['library', Library],
+  ['likes', Heart],
+  ['lists', ListMusic],
+  ['history', History],
+  ['files', FolderOpen],
+  ['versions', Sparkles],
+]
+const navigation = nav.map(([key, I]) => ({
+  value: key,
+  icon: <I />,
+  label: titles[key],
+  'aria-label': titles[key],
+}))
+const defaults = {
+  originals: true,
+  autoplay: true,
+  motion: true,
+  quality: 'best',
+  fade: 0,
+  rate: 1,
+  tray: false,
+  updates: true,
+  repo: 'kyomi-ml/noctlume',
+}
+const merge = (base, values) => ({
+  ...base,
+  ...Object.fromEntries(
+    Object.entries(values || {}).filter(([, v]) => v !== undefined && v !== '' && v !== 0),
+  ),
+})
+const shuffleRows = (rows) =>
+  rows
+    .map((x) => [Math.random(), x])
+    .sort(([a], [b]) => a - b)
+    .map(([, row]) => row)
+const albumSize = () => (window.devicePixelRatio > 1 || window.innerWidth > 1450 ? 400 : 200)
+function Cover({ item, size = 100 }) {
+  const cover = coverUrl(item?.cover)
+  const [failed, set] = useState('')
+  const preview =
+    cover && /^https:\/\/avatars\.yandex\.(net|ru)\//i.test(cover)
+      ? cover.replace(/\/400x400$/, '/' + size + 'x' + size)
+      : cover
+  const src = failed === preview ? cover : preview
+  return (
+    <span className={'cover ' + (item?.kind === 'artist' ? 'artist' : '')}>
+      {src && failed !== cover ? (
+        <img src={src} alt="" decoding="async" draggable="false" loading="lazy" onError={() => set(src)} />
+      ) : (
+        <Disc3 />
+      )}
+    </span>
+  )
+}
+const optics = {
+  bendMode: 'bezel',
+  refraction: -3.55,
+  bendDepth: 0.98,
+  zoom: 1.045,
+  rimShine: 0.76,
+  bevel: 2.1,
+  reflection: 1.6,
+  mirror: 1.36,
+  fresnel: 1.42,
+  rim: 1.2,
+  frostEdge: 0.32,
+  borderAlpha: 0.11,
+  borderColor: '#fff',
+  borderWidth: 1,
+  dispersion: 0,
+  caustic: 0,
+  rimWidth: 1.12,
+}
+function Lens() {
+  return <GlassLayer material="clear" tint={0.39} blur={2} optics={optics} />
+}
+function CopyCode({ value }) {
+  const [status, setStatus] = useState('')
+  return (
+    <>
+      <button
+        className="code"
+        aria-label="Скопировать код"
+        onClick={async () => {
+          try {
+            await call('copyCode', value)
+            setStatus('Скопировано')
+          } catch (e) {
+            setStatus(e.message.split('Error: ').at(-1))
+          }
+        }}
+      >
+        {value}
+        {status === 'Скопировано' ? <Check /> : <Copy />}
+      </button>
+      <small role="status">{status || 'Нажмите на код, чтобы скопировать'}</small>
+    </>
+  )
+}
+function Avatar({ account }) {
+  const [failed, setFailed] = useState(null)
+  const src = account ? account.avatar : './icon.png'
+  return (
+    <span className="avatar">
+      {src && src !== failed ? (
+        <img src={src} alt="" onError={() => setFailed(src)} />
+      ) : (
+        account?.name?.slice(0, 1).toUpperCase() || '♪'
+      )}
+    </span>
+  )
+}
+function App({ warning }) {
+  const [stored, setSettings] = saved('settings', defaults)
+  const settings = { ...defaults, ...stored }
+  const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduced(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+  const movement = settings.motion && !reduced
+  const change = (opts) => setSettings((s) => ({ ...s, ...opts }))
+  const service = 'Яндекс Музыка'
+  const [chart, setChart] = useState([])
+  const [versionsOffline, setVersionsOffline] = useState(false)
+  const [profile, setProfile] = useState(() => storedValue('profile', {}))
+  const [account, setUser] = useState(profile.account)
+  const [layout, storeLayout] = saved('homeLayout', defaultLayout)
+  const [draft, setDraft] = useState(null)
+  const [drawer, setDrawer] = useState('')
+  const [source, setSource] = useState('Все')
+  const [searchRetry, retrySearch] = useState(0)
+  const [libTab, setLibTab] = useState('Списки')
+  const surface = layoutOf(draft || layout)
+  const saveLayout = () => {
+    storeLayout(surface)
+    setDraft(null)
+    setDrawer('')
+  }
+  const inspect = (view) => {
+    if (drawer === 'home') setDraft(null)
+    setDrawer(drawer === view ? '' : view)
+  }
+  const customize = () => {
+    if (drawer === 'home') saveLayout()
+    else {
+      setDraft(surface)
+      setDrawer('home')
+    }
+  }
+  const [code, setCode] = useState(null)
+
+  const [db, setDB] = useState(emptyDB)
+  const [choices, setChoices] = saved('choices', {})
+  const [custom, setCustom] = saved('edits', {})
+  const [albums, setAlbums] = saved('albumEdits', {})
+  const [likes, setLikes] = saved('likes', [])
+  const [cloud, setCloud] = useState({ tracks: [], playlists: [] })
+  const [lists, setLists] = saved('lists', [])
+  const [files, replaceFiles] = useState(() => storedValue('files', []))
+  const [fileRules, replaceRules] = useState(() => storedValue('fileRules', []))
+  const libraryScan = useLibraryScan({ setFiles: replaceFiles, notice })
+  const localIndex = useMemo(() => new Map(files.map((t) => [t.id, t])), [files])
+  function setFiles(update) {
+    const filesNext = update(files)
+    replaceFiles(filesNext)
+    writer.put({ files: filesNext })
+  }
+  const [modal, show] = useState(() => (pending(profile, files) ? { kind: 'transfer' } : null))
+  const [mini, setMini] = useState(false)
+  const [focus, storeFocus] = useState(false)
+  const beforeRoom = useRef(null)
+  function setFocus(show) {
+    if (show && !beforeRoom.current)
+      beforeRoom.current = { top: main.current?.scrollTop || 0, route, active: document.activeElement }
+    storeFocus(show)
+  }
+  const [stack, setStack] = useState(() =>
+    surface.start === 'home' ? [{ kind: 'home' }] : [{ kind: 'home' }, { kind: surface.start }],
+  )
+  const [future, setFuture] = useState([])
+  const route = stack.at(-1),
+    page = route.kind
+  const [content, setContent] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [toast, setToast] = useState('')
+  const [query, setQuery] = useState('')
+  const [tab, setTab] = useState('Треки')
+  const [filter, setFilter] = useState('')
+  const [modalText, setModalText] = useState('')
+  const [pageSize, setPageSize] = useState(100)
+  const [progress, setProgress] = useState('')
+  const [cache, setCache] = useState(0)
+  const [retry, setRetry] = useState(0)
+
+  const [chartError, setChartError] = useState(false)
+  const [listBusy, setListBusy] = useState(false)
+  const [listError, setListError] = useState('')
+  const [likesError, setLikesError] = useState('')
+  const [libraryBusy, setLibraryBusy] = useState(false)
+  const search = useRef(),
+    main = useRef(),
+    timer = useRef(),
+    events = useRef()
+  function notice(message) {
+    clearTimeout(timer.current)
+    setToast(message?.replace(/^.*?Error: /g, '').slice(0, 200))
+    timer.current = setTimeout(() => setToast(''), 4200)
+  }
+  function failed(e) {
+    notice(e.message)
+  }
+  function resolve(t) {
+    if (!t) return null
+    if (t.file && !t.pinned && localIndex.has(t.id)) {
+      const current = localIndex.get(t.id)
+      if (current !== t && current.file === t.file) t = { ...t, ...current }
+    }
+    if (t.pinned || (!settings.originals && !choices[t.id])) return t
+    return selectVersion(t, choices[t.id], db.tracks[t.id], custom[t.id], merge)
+  }
+  const p = usePlayer({ resolve, notice, settings, chart, change })
+  const now = p.selected
+  const personal = usePersonalCloud({ account, p, files, settings, change, lists, saveList, notice })
+  const stems = useSeparation(p, notice)
+  const integration = useIntegrations(p, settings, notice)
+  const experience = useExperience(settings, p, notice)
+  const analysis = useAnalysis(p, settings, notice, resolve)
+  p.analysis.current = analysis.info
+  const motion = movement && !experience.hidden
+  const [folder, chooseFolder] = useState('')
+  const [folders, storeFolders] = saved('folders', [])
+  const section = route.tab || 'account'
+  const configure = (tab) => go({ kind: 'settings', tab })
+  const [formats, setFormats] = useState({})
+  const [rules, setRules] = saved('rules', [])
+  const [mood, setMood] = useState('')
+  const [finding, setFinding] = useState(false)
+  const [scan, setScan] = useState(null)
+  const scanKey = useRef(0)
+  useEffect(() => {
+    scanKey.current++
+    setScan(null)
+    setFormats({})
+  }, [account?.uid])
+  async function scanRows(rows) {
+    const key = ++scanKey.current
+    const tracks = unique(rows).filter((t) => !t.file && /^\d{1,18}$|^[a-f\d-]{36}$/i.test(t.id))
+    setScan([0, tracks.length])
+    for (const [i, t] of tracks.entries()) {
+      if (key !== scanKey.current) return
+
+      const tag = await call('scanQuality', t.id).catch(() => null)
+      if (key !== scanKey.current) return
+      setScan([i + 1, tracks.length])
+      setFormats((prev) => ({ ...prev, [t.id]: tag || prev[t.id] || 'Недоступно' }))
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+    if (key === scanKey.current) setScan(null)
+  }
+  const close = () => {
+    if (modal?.kind === 'login') call('stopLogin')
+    show(null)
+    setModalText('')
+  }
+  const { remember, focusIn } = useListView(
+    main,
+    route,
+    filter,
+    setFilter,
+    pageSize,
+    setPageSize,
+    tab,
+    setTab,
+    busy,
+    content,
+    error,
+  )
+  useLayoutEffect(() => {
+    if (focus || !beforeRoom.current) return
+    const saved = beforeRoom.current
+    beforeRoom.current = null
+    if (saved.route === route && main.current) {
+      main.current.scrollTop = saved.top
+      if (saved.active?.isConnected) saved.active.focus({ preventScroll: true })
+    }
+  }, [focus, route])
+  function go(next) {
+    remember()
+    if (
+      drawer === 'home' ||
+      window.innerWidth < 1160 ||
+      next === 'settings' ||
+      next?.kind === 'settings' ||
+      next === 'live' ||
+      next?.kind === 'live'
+    ) {
+      setDrawer('')
+      setDraft(null)
+    }
+    const value = typeof next === 'string' ? { kind: next } : { ...next }
+    setFocus(false)
+    close()
+    setFuture([])
+    setStack((s) => [
+      ...s.slice(-18),
+      value.kind === 'list' ? { kind: 'list', id: value.id, title: value.title } : value,
+    ])
+  }
+  function back() {
+    if (focus) {
+      setFocus(false)
+      return
+    }
+    if (stack.length < 2) return
+    remember()
+    setFuture((f) => [route, ...f])
+    setStack(stack.slice(0, -1))
+  }
+  function forward() {
+    if (!future.length) return
+    remember()
+    setStack([...stack, future[0]])
+    setFuture(future.slice(1))
+  }
+  function runSearch(text = query) {
+    if (!text.trim()) return
+    setQuery(text)
+    go({ kind: 'search', searchTab: 'Треки', text: text.trim(), number: 0 })
+  }
+  const login = () => {
+    setCode(null)
+    show({ kind: 'login' })
+    call('login').catch(failed)
+  }
+  function refreshChart() {
+    setChartError(false)
+    call('chart')
+      .then(setChart)
+      .catch(() => setChartError(true))
+  }
+  useEffect(() => {
+    refreshChart()
+    call('account')
+      .then((user) => {
+        if (String(user?.uid || '') !== String(profile.account?.uid || '')) transition().catch(failed)
+      })
+      .catch(failed)
+    call('versions').then(setDB).catch(failed)
+    releaseInitialState()
+    if (warning) notice(warning)
+    const storage = (e) => notice(e.detail || 'Не удалось сохранить медиатеку')
+    window.addEventListener('storage-full', storage)
+    const off = window.music.events((event, data) => events.current.handle(event, data))
+    const keyboard = (e) => {
+      if (e.ctrlKey && e.code === 'KeyK') {
+        e.preventDefault()
+        search.current?.focus()
+        return
+      }
+      if (e.code === 'F11') {
+        e.preventDefault()
+        if (!e.repeat && !events.current.theater) {
+          if (events.current.mini) call('window', 'mini').then(() => call('window', 'fullscreen'))
+          else call('window', 'toggleFullscreen')
+        }
+        return
+      }
+      if (e.target.closest('dialog') || document.querySelector('dialog[open]')) return
+      if (e.target.closest('input,textarea,select') && e.code !== 'Escape') return
+      if (e.code === 'Space' && !e.target.closest('button')) {
+        e.preventDefault()
+        events.current.p.toggle()
+      }
+      if (e.code === 'Escape') {
+        if (events.current.drawer) {
+          setDrawer('')
+          setDraft(null)
+          return
+        }
+        if (!events.current.theater) call('window', 'exitFullscreen')
+        setFocus(false)
+        events.current.leave()
+      }
+      if (e.ctrlKey && ['ArrowRight', 'ArrowLeft'].includes(e.key))
+        events.current.p.step(e.key === 'ArrowRight' ? 1 : -1)
+    }
+    window.addEventListener('keydown', keyboard)
+    return () => {
+      off()
+      window.removeEventListener('keydown', keyboard)
+      window.removeEventListener('storage-full', storage)
+    }
+  }, [])
+  events.current = {
+    theater: page === 'live',
+    drawer,
+    mini,
+    p,
+    leave() {
+      if (!focus && (page === 'live' || page === 'settings')) back()
+    },
+    handle(event, data) {
+      if (event === 'account') {
+        if (String(data?.uid || '') !== String(profile.account?.uid || '')) {
+          engine.pause()
+          transition().catch(failed)
+          return
+        }
+        setUser(data)
+        if (modal?.kind === 'login') {
+          setCode(null)
+          show(null)
+        }
+      }
+      if (event === 'service-down') {
+        setProgress('')
+        p.disconnect()
+      }
+      if (event === 'service-ready') {
+        p.reconnect()
+        call('versions').then(setDB).catch(failed)
+        if (!chart.length) refreshChart()
+      }
+      if (event === 'progress') setProgress(data)
+      if (event === 'code') setCode(data)
+      if (event === 'authError') {
+        setCode({ error: data })
+        notice(data)
+      }
+      if (event === 'notice') notice(data)
+      if (event === 'mini') setMini(data)
+      if (event === 'format') p.reportFormat(data)
+      if (event === 'versions') setDB(data)
+      if (event === 'control') {
+        if (data === 'mute') p.toggleMute()
+        if (data === 'mini') call('window', 'mini')
+        if (data === 'toggle') p.toggle()
+        if (data === 'prev') p.step(-1)
+        if (data === 'next') p.step()
+        if (data === 'originals') change({ originals: !settings.originals })
+      }
+    },
+  }
+  useEffect(() => {
+    call('tray', settings.tray)
+  }, [settings.tray])
+  useEffect(() => {
+    if (!settings.originals) return
+    const sync = () =>
+      call('refresh')
+        .then(() => setVersionsOffline(false))
+        .catch(() => setVersionsOffline(true))
+    sync()
+    const timer = setInterval(sync, 600000)
+    return () => clearInterval(timer)
+  }, [settings.originals])
+  useEffect(() => {
+    if (!account?.uid) return
+    let live = true
+    call('avatar')
+      .then((avatar) => {
+        if (live) setUser((old) => old && { ...old, avatar })
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [account?.uid, retry])
+  useEffect(() => {
+    setCloud({ tracks: [], playlists: [] })
+  }, [account?.uid])
+  useEffect(() => {
+    let live = true
+    setLibraryBusy(!!account)
+    setListBusy(!!account)
+    setListError('')
+    setLikesError('')
+
+    if (account) {
+      call('playlists')
+        .then(({ items, partial }) => {
+          if (!live) return
+          setCloud((old) => ({
+            ...old,
+            playlists: partial
+              ? [...new Map([...old.playlists, ...items].map((x) => [x.uid + ':' + x.id, x])).values()]
+              : items,
+          }))
+          if (partial) setListError('Загружена только часть плейлистов. Попробуйте обновить.')
+        })
+        .catch((e) => {
+          if (live) setListError(e.message.split('Error: ').at(-1))
+        })
+        .finally(() => {
+          if (live) setListBusy(false)
+        })
+      call('favorites')
+        .then((tracks) => {
+          if (live) setCloud((old) => ({ ...old, tracks }))
+        })
+        .catch((e) => {
+          if (live) setLikesError(e.message.split('Error: ').at(-1))
+        })
+        .finally(() => {
+          if (live) setLibraryBusy(false)
+        })
+    }
+    return () => {
+      live = false
+    }
+  }, [account?.uid, retry])
+  useEffect(() => {
+    let live = true
+    setContent(null)
+    setError('')
+    setBusy(false)
+    if (page === 'settings') call('cacheSize').then(setCache)
+    if (page === 'browse') {
+      setQuery('')
+      search.current?.focus()
+    }
+    let request
+    if (page === 'search') {
+      setQuery(route.text)
+      request = call('search', route.text, route.number)
+    } else if (['artist', 'album', 'playlist'].includes(page)) {
+      request = call(page, route.id, page === 'playlist' ? route.uid : settings.originals)
+    }
+    if (request) {
+      setBusy(true)
+      request
+        .then((result) => {
+          if (live) setContent(result)
+        })
+        .catch((e) => {
+          if (live) setError(e.message.split('Error: ').at(-1))
+        })
+        .finally(() => {
+          if (live) setBusy(false)
+        })
+    }
+    return () => {
+      live = false
+    }
+  }, [route, settings.originals, retry, searchRetry])
+  const favorites = useMemo(() => unique([...cloud.tracks, ...likes]), [cloud.tracks, likes])
+  const library = useMemo(
+    () => unique([...favorites, ...files, ...lists.flatMap((l) => l.tracks)]),
+    [favorites, files, lists],
+  )
+  const likedIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites])
+  const changingLikes = useRef(new Set())
+  const currentUser = useRef()
+  currentUser.current = account?.uid
+  const liked = (t) => likedIds.has(t.id)
+  async function like(t) {
+    if (changingLikes.current.has(t.id)) return
+    changingLikes.current.add(t.id)
+    const on = !liked(t)
+    const toggle = (items) => (on ? unique([t, ...items]) : items.filter((x) => x.id !== t.id))
+    try {
+      if (account && !t.file && /^\d{1,18}$|^[a-f\d-]{36}$/i.test(t.id)) {
+        await call('like', t.id, on)
+        if (currentUser.current !== account.uid) return
+        setCloud((s) => ({ ...s, tracks: toggle(s.tracks) }))
+        if (!on) setLikes(toggle)
+      } else setLikes(toggle)
+      notice(on ? 'Добавлено в «Мне нравится»' : 'Убрано из «Мне нравится»')
+    } catch (e) {
+      failed(e)
+    } finally {
+      changingLikes.current.delete(t.id)
+    }
+  }
+  async function importFiles() {
+    try {
+      if (libraryScan.busy) return
+      const selected = await call('pick', 'files')
+      if (selected.length) {
+        setFiles((f) => unique([...selected, ...f]))
+        go('files')
+      }
+    } catch (e) {
+      failed(e)
+    }
+  }
+  function saveList(name, rows, existing) {
+    const list = {
+      kind: 'list',
+      folder: existing?.folder || folder,
+      title: name,
+      id: existing?.id || crypto.randomUUID(),
+      shared: !!existing?.shared,
+      pinned: !!existing?.pinned,
+      tracks: rows,
+      cover: rows.find((t) => t.cover)?.cover,
+    }
+    setLists((all) => [list, ...all.filter((x) => x.id !== list.id)])
+    return list
+  }
+  function addTo(list, t) {
+    saveList(list.title, unique([...list.tracks, t]), list)
+    close()
+    notice('Добавлено в «' + list.title + '»')
+  }
+  function create(t) {
+    setModalText('')
+    show({ kind: 'create', item: t })
+  }
+  function versionsList(name, rows) {
+    const title = name + ' (*)'
+    const list = saveList(
+      title,
+      rows.map((t) => ({ ...resolve(t), pinned: true })),
+      lists.find((l) => l.title === title),
+    )
+    go(list)
+  }
+  async function startWave(seed) {
+    if (p.wave && !seed) return p.toggle()
+    const stillCurrent = p.watchSelection()
+    let rows = shuffleRows(chart)
+    const key = seed?.id || rows[0]?.id
+    try {
+      const result = seed ? await call('similar', key) : await call('wave', account ? undefined : key)
+      if (result.length) rows = result
+    } catch {
+      if (account && stillCurrent()) notice('Волна недоступна. Включаю треки из чарта.')
+    }
+    if (!stillCurrent()) return
+    rows = fresh(rows, p.journal, settings.noRepeat)
+    if (!rows.length) rows = fresh(shuffleRows(chart), p.journal, settings.noRepeat)
+    if (rows.length) p.play(rows, 0, true)
+    else notice('Нет новых треков. Уменьшите срок без повторов.')
+  }
+  const localList = lists.find((l) => l.id === route.id)
+  const sharedList = profile.shared.find((l) => l.owner === route.owner && l.id === route.id)
+  const details =
+    page === 'shared'
+      ? sharedList
+      : page === 'list'
+        ? localList
+        : page === 'album' && settings.originals && albums[route.id]
+          ? albums[route.id]
+          : content
+  const restored = Object.values(db.albums).filter((x) => x.title)
+  const match = (t, q) =>
+    [t.title, t.artist, t.album].some(
+      (v) => typeof v === 'string' && v.toLowerCase().includes(q.toLowerCase()),
+    )
+  const searchKeys = {
+    Треки: 'tracks',
+    Альбомы: 'albums',
+    Артисты: 'artists',
+    Плейлисты: 'playlists',
+    Эпизоды: 'episodes',
+  }
+  const category = searchKeys[tab]
+  const found = content?.[category] || []
+  const extras =
+    page === 'search' && settings.originals && !route.number
+      ? (category === 'albums'
+          ? restored
+          : category === 'tracks'
+            ? Object.values(db.tracks).filter((x) => x.title && x.artist)
+            : []
+        ).filter((t) => match(t, route.text))
+      : []
+  const localMatches = useMemo(
+    () =>
+      page === 'search' && category === 'tracks' && (!route.number || source === 'На устройстве')
+        ? files.filter((t) => match(t, route.text))
+        : [],
+    [files, route, category, source],
+  )
+  const results =
+    source === 'На устройстве'
+      ? localMatches
+      : source === 'Яндекс'
+        ? found
+        : unique([...localMatches, ...extras, ...found])
+  const localSearch = page === 'search' && results.length > 0
+  const rows =
+    {
+      likes: favorites,
+      files,
+      history: p.history,
+      queue: p.queue,
+      chart,
+      search: results,
+      versions: Object.values(custom),
+    }[page] ||
+    details?.tracks ||
+    []
+  const visible = useMemo(
+    () => (filter ? rows.filter((t) => match(resolve(t), filter)) : rows),
+    [rows, filter, settings.originals, choices, db.tracks, custom, localIndex],
+  )
+  const heading = page === 'shared' ? sharedList?.title : titles[page] || details?.title || route.title
+  const isQueue = page === 'queue'
+  function openArtist(t) {
+    if (t?.artistId) go({ kind: 'artist', id: t.artistId, title: t.artist })
+  }
+  function openAlbum(t) {
+    if (t?.albumId) go({ kind: 'album', id: t.albumId, title: t.album })
+  }
+  function TrackRows({ items, numbered = false, context = items, offset = 0 }) {
+    return (
+      <div className="trackRows">
+        {items.map((raw, i) => {
+          const t = resolve(raw)
+          const current = t.id === p.active?.id && (!isQueue || i === p.index)
+          function start() {
+            if (current) p.toggle()
+            else p.play(context, i + offset)
+          }
+          return (
+            <div
+              key={i + '-' + t.id}
+              data-track={raw.id}
+              className={'track ' + (current ? 'selected' : '')}
+              onDoubleClick={(e) => {
+                if (!e.target.closest('button')) start()
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                show({ kind: 'track', item: raw, index: i })
+              }}
+            >
+              {numbered && <span className="rank">{i + 1 + offset}</span>}
+              <button className="artButton" aria-label={'Слушать ' + t.title} onClick={start}>
+                <Cover item={t} size={page === 'home' ? albumSize() : 100} />
+                <span className={current ? 'show' : ''}>
+                  {current && p.playing ? <AudioLines /> : <Play fill="currentColor" />}
+                </span>
+              </button>
+              <div className="names grow">
+                <button className="title" onClick={start}>
+                  {t.title}
+                  {t.explicit && <sup> E</sup>}
+                  {t.changed && <Sparkles size={13} />}
+                </button>
+                <button disabled={!t.artistId} onClick={() => openArtist(t)}>
+                  {t.artist}
+                </button>
+              </div>
+              {page === 'history' && (
+                <small>
+                  {t.source} · {new Date(t.at).toLocaleDateString('ru')}
+                </small>
+              )}
+              {isQueue && (
+                <>
+                  <Icon title="Выше" icon={ArrowUp} disabled={!i} onClick={() => p.editQueue(i, i - 1)} />
+                  <Icon
+                    title="Ниже"
+                    icon={ArrowDown}
+                    disabled={i === context.length - 1}
+                    onClick={() => p.editQueue(i, i + 1)}
+                  />
+                  <Icon title="Убрать" icon={X} disabled={current} onClick={() => p.editQueue(i, null)} />
+                </>
+              )}
+              <Icon
+                title={liked(t) ? 'Убрать лайк' : 'Нравится'}
+                icon={Heart}
+                filled={liked(t)}
+                active={liked(t)}
+                onClick={() => like(raw)}
+              />
+              <small className="time">{clock(t.seconds)}</small>
+              <Icon
+                title="Ещё"
+                icon={Ellipsis}
+                onClick={() => show({ kind: 'track', item: raw, index: i })}
+              />
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+  function Grid({ items }) {
+    return (
+      <div className="gridArt">
+        {items.map((t, i) => (
+          <button key={i} onClick={() => go(t)}>
+            <Cover item={t} size={albumSize()} />
+            <strong>{t.title}</strong>
+            <small>
+              {t.kind === 'list'
+                ? (t.shared ? 'Общий' : 'Личный') + ' · ' + t.tracks.length
+                : t.count != null
+                  ? 'Треков · ' + t.count
+                  : t.artist || t.year}
+            </small>
+          </button>
+        ))}
+      </div>
+    )
+  }
+  const homeAlbums = unique(
+    chart
+      .filter((t) => t.albumId)
+      .map((t) => ({
+        id: t.albumId,
+        kind: 'album',
+        title: t.album,
+        artist: t.artist,
+        cover: t.cover,
+      })),
+  )
+
+  const accountName = account?.name || profile.name
+  const reload = () => {
+    setRetry((n) => n + 1)
+    refreshChart()
+  }
+  const playRows = () => p.play(visible)
+  function openMix() {
+    show({
+      kind: 'timed',
+      sources: [
+        ...(page !== 'home' ? [{ title: 'Открытая подборка', rows: visible }] : []),
+        { title: 'Чарт и любимые', rows: [...favorites, ...chart] },
+        { title: 'Мне нравится', rows: favorites },
+        { title: 'Мои файлы', rows: files },
+        ...lists.map((l) => ({ title: l.title, rows: l.tracks })),
+      ],
+    })
+  }
+  function home() {
+    return (
+      <Home
+        layout={surface}
+        editing={drawer === 'home'}
+        albums={homeAlbums}
+        focus={() => setFocus(true)}
+        {...{
+          customize,
+          p,
+          account,
+          files,
+          lists,
+          chart,
+          chartError,
+          reload,
+          go,
+          importFiles,
+          login,
+          experience,
+          show,
+          openMix,
+          startWave,
+          movement,
+          settings,
+          Cover,
+          TrackRows,
+        }}
+      />
+    )
+  }
+  const sharedGrid = profile.shared.length > 0 && (
+    <section className="publicLists">
+      <h2>Открыли для вас</h2>
+      {profile.shared.map((list) => (
+        <button
+          key={list.owner + '-' + list.id}
+          className="field"
+          onClick={() => go({ kind: 'shared', title: list.title, owner: list.owner, id: list.id })}
+        >
+          <Cover item={list} />
+          <div className="names grow">
+            <strong>{list.title}</strong>
+            <small>
+              {list.by} · Треков {list.tracks.length}
+            </small>
+          </div>
+          <ChevronRight />
+        </button>
+      ))}
+    </section>
+  )
+  function libraryView() {
+    const artists = unique(
+      library
+        .filter((t) => t.artistId)
+        .map((t) => ({ id: t.artistId, title: t.artist, kind: 'artist', cover: t.cover })),
+    )
+    const albums = unique(
+      library
+        .filter((t) => t.albumId)
+        .map((t) => ({ id: t.albumId, kind: 'album', title: t.album, artist: t.artist, cover: t.cover })),
+    )
+    return (
+      <>
+        <div className="section">
+          <h1>Медиатека</h1>
+          <Button icon={FolderPlus} onClick={importFiles}>
+            Добавить файлы
+          </Button>
+        </div>
+        <Tabs
+          label="В медиатеке"
+          value={libTab}
+          values={['Списки', 'Треки', 'Артисты', 'Альбомы']}
+          onChange={setLibTab}
+        />
+        {libTab === 'Списки' ? (
+          <>
+            <div className="libraryShortcuts">
+              {[
+                ['likes', Heart, favorites.length],
+                ['lists', ListMusic, lists.length + cloud.playlists.length],
+                ['files', FolderOpen, files.length],
+                ['history', History, p.history.length],
+              ].map(([key, I, count]) => (
+                <button key={key} onClick={() => go(key)}>
+                  <I />
+                  <span className="grow">{titles[key]}</span>
+                  <small>{count}</small>
+                  <ChevronRight />
+                </button>
+              ))}
+            </div>
+            {sharedGrid}
+            <div className="section">
+              <h2>Мои плейлисты</h2>
+              <Icon title="Новый плейлист" icon={Plus} onClick={() => create()} />
+            </div>
+            {lists.length ? (
+              Grid({ items: lists })
+            ) : (
+              <Button onClick={() => create()} icon={Plus}>
+                Создать плейлист
+              </Button>
+            )}
+          </>
+        ) : libTab === 'Треки' ? (
+          <>
+            <h2>Все треки · {library.length}</h2>
+            {TrackRows({ items: library.slice(0, pageSize), context: library })}
+            {library.length > pageSize && (
+              <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
+            )}
+          </>
+        ) : (
+          <>
+            <h2>{libTab}</h2>
+            {Grid({ items: (libTab === 'Артисты' ? artists : albums).slice(0, pageSize) })}
+            {(libTab === 'Артисты' ? artists : albums).length > pageSize && (
+              <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
+            )}
+          </>
+        )}
+        {libTab !== 'Списки' &&
+          !(libTab === 'Артисты' ? artists : libTab === 'Альбомы' ? albums : library).length && (
+            <div className="empty">В этом разделе пока нет записей</div>
+          )}
+      </>
+    )
+  }
+
+  function settingsPage() {
+    return (
+      <Preferences
+        {...{ tab: section, settings, p, change, notice, go, integration, stems, analysis }}
+        lookView={<SilverSettings {...{ settings, change }} />}
+        accountView={
+          <>
+            <h3>Профиль · {profile.name}</h3>
+            <div className="hrow actions">
+              <Button icon={Users} onClick={() => show({ kind: 'people' })}>
+                Профили
+              </Button>
+              <Button icon={ArrowDownToLine} onClick={() => show({ kind: 'transfer' })}>
+                Перенос из nosociety
+              </Button>
+            </div>
+            <p>
+              Файлы на этом компьютере видны всем его профилям. Отправлять запись в облако может только её
+              владелец.
+            </p>
+            <div className="field">
+              <span className="hrow">
+                <Avatar account={account} />
+                <span>
+                  {service}
+                  {account && ' · ' + account.name}
+                  {account?.offline && ' · без сети'}
+                </span>
+              </span>
+              {account ? (
+                <Button icon={LogOut} onClick={() => call('logout').catch(failed)}>
+                  Выйти
+                </Button>
+              ) : (
+                <Button icon={UserRound} onClick={login}>
+                  Войти по коду
+                </Button>
+              )}
+            </div>
+            <CloudPanel cloud={personal} />
+          </>
+        }
+        quality={
+          <>
+            <label className="field">
+              Качество Яндекс Музыки
+              <select
+                aria-label="Качество Яндекс Музыки"
+                value={settings.quality}
+                onChange={(e) => change({ quality: e.target.value === 'best' ? 'best' : +e.target.value })}
+              >
+                <option value="best">Лучшее доступное · FLAC</option>
+                <option value="128">128 кбит/с</option>
+                <option value="192">192 кбит/с</option>
+                <option value="320">320 кбит/с</option>
+              </select>
+            </label>
+            <small className="muted">
+              Качество меняется со следующей записи. Нажмите на формат под исполнителем, чтобы узнать
+              подробности. {settings.originals && 'Свои файлы и подмены имеют приоритет.'}
+            </small>
+          </>
+        }
+        speed={
+          <>
+            <label className="field">
+              Скорость
+              <select
+                aria-label="Скорость"
+                value={settings.rate}
+                onChange={(e) => change({ rate: +e.target.value })}
+              >
+                {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((n) => (
+                  <option key={n} value={n}>
+                    {n}×
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        }
+        cacheView={
+          <>
+            <div className="field">
+              Медиатека · {profile.name}
+              <Button onClick={() => show({ kind: 'backups' })}>Резервные копии</Button>
+            </div>
+            <div className="field">
+              Кэш версий · {Math.round(cache / 1048576)} МБ
+              <Button
+                onClick={async () => {
+                  await call('clearCache')
+                  setCache(await call('cacheSize'))
+                }}
+              >
+                Очистить
+              </Button>
+            </div>
+          </>
+        }
+      />
+    )
+  }
+  function body() {
+    const shared = {
+      open: (kind) => show({ kind }),
+      karaoke: route.karaoke,
+      p,
+      go,
+      account,
+      settings,
+      change,
+      notice,
+      stems,
+      integration,
+      now,
+      motion,
+      library,
+      formats,
+      scan,
+      scanRows,
+      stop: () => {
+        scanKey.current++
+        setScan(null)
+      },
+      rules,
+      setRules,
+      save: (title, tracks) => go(saveList(title, tracks)),
+      renderRows: (items) => TrackRows({ items: items.slice(0, pageSize), context: items }),
+      more: () => setPageSize((n) => n + 100),
+      pageSize,
+    }
+
+    if (page === 'smart') return <SmartList {...shared} />
+    if (page === 'stats') return <Stats {...shared} />
+    if (page === 'tools') return <LibraryTools {...shared} />
+    if (page === 'live') return <LiveView {...shared} />
+    if (page === 'home') return home()
+    if (page === 'library') return libraryView()
+    if (page === 'browse')
+      return (
+        <>
+          <div className="section">
+            <h1>Поиск</h1>
+            <Button onClick={() => search.current.focus()} icon={Search}>
+              Ввести запрос
+            </Button>
+          </div>
+          {files.length > 0 && (
+            <>
+              <h2>На устройстве</h2>
+              {TrackRows({ items: files.slice(0, 5), context: files })}
+            </>
+          )}
+          <h2>Альбомы из чарта</h2>
+          {homeAlbums.length ? (
+            Grid({ items: homeAlbums.slice(0, 10) })
+          ) : (
+            <div className="empty">
+              {chartError ? <button onClick={reload}>Повторить загрузку</button> : 'Загружаю альбомы…'}
+            </div>
+          )}
+        </>
+      )
+    if (page === 'settings') return settingsPage()
+    if (busy && !localSearch && page !== 'search')
+      return (
+        <div className="empty">
+          <LoaderCircle className="spin" />
+          Загрузка…
+        </div>
+      )
+    if (error && !localSearch && page !== 'search')
+      return (
+        <div className="empty">
+          {error}
+          <Button onClick={reload}>Повторить</Button>
+        </div>
+      )
+    if (page === 'lists')
+      return (
+        <>
+          <div className="section">
+            <h1>Плейлисты</h1>
+            <Button primary icon={Plus} onClick={() => create()}>
+              Создать
+            </Button>
+          </div>
+          <div className="hrow">
+            <Button onClick={() => go('smart')}>Умные плейлисты</Button>
+            <Button onClick={() => go('tools')}>Качество и дубли</Button>
+          </div>
+          <div className="section">
+            <h2>
+              {service} {account && !listBusy && <small>{cloud.playlists.length}</small>}
+            </h2>
+            {account ? (
+              <Icon
+                title="Обновить плейлисты"
+                icon={RefreshCw}
+                disabled={listBusy}
+                onClick={() => setRetry((n) => n + 1)}
+              />
+            ) : (
+              <Button onClick={login}>Войти</Button>
+            )}
+          </div>
+          {listError && <p role="alert">{listError}</p>}
+          {listBusy && <p role="status">Загрузка плейлистов…</p>}
+          {account && !listBusy && !listError && !cloud.playlists.length && (
+            <p className="muted">У этого аккаунта пока нет плейлистов.</p>
+          )}
+          {sharedGrid}
+          <div className="cloudGrid">{Grid({ items: cloud.playlists })}</div>
+          <div className="section">
+            <h2>
+              На компьютере <small>{lists.length}</small>
+            </h2>
+          </div>
+          <div className="hrow actions folders">
+            <select aria-label="Папка" value={folder} onChange={(e) => chooseFolder(e.target.value)}>
+              <option value="">Все папки</option>
+              {folders.map((f) => (
+                <option key={f}>{f}</option>
+              ))}
+            </select>
+            <Button
+              icon={Plus}
+              onClick={() => {
+                setModalText('')
+                show({ kind: 'folder' })
+              }}
+            >
+              Папка
+            </Button>
+            {folder && (
+              <Button
+                onClick={() => {
+                  storeFolders(folders.filter((f) => f !== folder))
+                  setLists(lists.map((l) => (l.folder === folder ? { ...l, folder: '' } : l)))
+                  chooseFolder('')
+                }}
+              >
+                Расформировать
+              </Button>
+            )}
+          </div>
+          {lists.length ? (
+            Grid({ items: lists.filter((l) => !folder || l.folder === folder) })
+          ) : (
+            <p className="muted">Создайте плейлист из своих файлов и треков из каталога.</p>
+          )}
+        </>
+      )
+    if (page === 'versions')
+      return (
+        <>
+          <div className="section">
+            <h1>Оригиналы</h1>
+            <Button
+              icon={RefreshCw}
+              onClick={() =>
+                call('refresh')
+                  .then(() => {
+                    setVersionsOffline(false)
+                    notice('База обновлена')
+                  })
+                  .catch(failed)
+              }
+            >
+              Обновить
+            </Button>
+          </div>
+          {versionsOffline && (
+            <p role="status" className="muted">
+              Обновить список не удалось. Доступны последние сохранённые версии.
+            </p>
+          )}
+          <div className="panel settings">
+            <Switch
+              label={'Подмены · ' + db.count.toLocaleString('ru') + ' записей'}
+              value={settings.originals}
+              onChange={(originals) => change({ originals })}
+            />
+          </div>
+          {!!rows.length && (
+            <>
+              <h2>Мои подмены</h2>
+              {TrackRows({ items: rows })}
+            </>
+          )}
+          {!!Object.keys(albums).length && (
+            <>
+              <h2>Мои альбомы</h2>
+              {Grid({ items: Object.values(albums) })}
+            </>
+          )}
+          {settings.originals && (
+            <>
+              <div className="section">
+                <h2>Восстановленные альбомы</h2>
+              </div>
+              {Grid({ items: restored })}
+            </>
+          )}
+        </>
+      )
+    return (
+      <>
+        <div className="section heading">
+          {details?.cover && <Cover item={details} size={400} />}
+          <div className="grow">
+            <h1>
+              {heading}
+              {details?.verified && <CheckCircle2 size={22} />}
+            </h1>
+            {details?.artist && (
+              <button className="link" onClick={() => openArtist(details)}>
+                {details.artist} {details.year}
+              </button>
+            )}
+          </div>
+          {page === 'files' && (
+            <Button icon={FolderOpen} onClick={importFiles}>
+              Добавить файлы
+            </Button>
+          )}
+          {page === 'likes' &&
+            (!account ? (
+              <Button onClick={login}>Войти в Яндекс</Button>
+            ) : (
+              <Icon
+                title="Обновить любимые треки"
+                icon={RefreshCw}
+                disabled={libraryBusy}
+                onClick={() => setRetry((n) => n + 1)}
+              />
+            ))}
+          {page === 'history' && !!rows.length && (
+            <Icon icon={Trash2} title="Очистить историю" onClick={() => show({ kind: 'clear' })} />
+          )}
+          {page === 'shared' && sharedList && (
+            <Button icon={Copy} onClick={() => go(saveList(sharedList.title, sharedList.tracks))}>
+              Сохранить копию
+            </Button>
+          )}
+          {page === 'list' && localList && (
+            <>
+              <Icon
+                icon={Pin}
+                filled={localList.pinned}
+                title={localList.pinned ? 'Открепить' : 'Закрепить'}
+                onClick={() =>
+                  setLists((all) => all.map((l) => (l.id === route.id ? { ...l, pinned: !l.pinned } : l)))
+                }
+              />
+              <Icon
+                icon={localList.shared ? Users : Share2}
+                title="Доступ к плейлисту"
+                onClick={() => show({ kind: 'share', item: localList })}
+              />
+            </>
+          )}
+          {page === 'list' && (
+            <Icon
+              icon={Pencil}
+              title="Изменить плейлист"
+              onClick={() => show({ kind: 'listEdit', item: localList })}
+            />
+          )}
+          {page === 'list' && (
+            <Icon icon={Trash2} title="Удалить плейлист" onClick={() => show({ kind: 'delete' })} />
+          )}
+        </div>
+        {page === 'files' && (
+          <FolderTools scan={libraryScan} owner={profile.name} health={() => show({ kind: 'health' })} />
+        )}
+        {page === 'shared' && (
+          <p className="muted">
+            {sharedList
+              ? 'Автор · ' + sharedList.by + ' · Только прослушивание и копирование'
+              : 'Доступ закрыт'}
+          </p>
+        )}
+        {page === 'list' && localList && (
+          <label className="field">
+            Папка
+            <select
+              value={localList.folder || ''}
+              onChange={(e) =>
+                setLists(lists.map((l) => (l === localList ? { ...l, folder: e.target.value } : l)))
+              }
+            >
+              <option value="">Без папки</option>
+              {folders.map((f) => (
+                <option key={f}>{f}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {page === 'artist' && details && (
+          <button
+            className="quickLink"
+            onClick={() =>
+              experience.setFollow((old) => {
+                const out = { ...old }
+                if (out[route.id]) delete out[route.id]
+                else out[route.id] = { title: details.title, known: (details.albums || []).map((x) => x.id) }
+                return out
+              })
+            }
+          >
+            {experience.follow[route.id] ? 'Не следить за релизами' : 'Следить за релизами'}
+          </button>
+        )}
+        {page === 'history' && (
+          <p className="muted">
+            Прослушано {p.counts.played} · Подменено {p.counts.replaced} · Ошибок {p.counts.failed}
+          </p>
+        )}
+        {page === 'search' && (
+          <div className="searchOptions">
+            <Tabs
+              label="Источник"
+              values={['Все', 'На устройстве', 'Яндекс']}
+              value={source}
+              onChange={(v) => {
+                setSource(v)
+                if (v === 'На устройстве') setTab('Треки')
+              }}
+            />
+            {busy && source !== 'На устройстве' && <span role="status">Ищу в каталоге…</span>}
+            {error && source !== 'На устройстве' && (
+              <div role="alert" className="hrow">
+                Каталог недоступен. Локальные файлы доступны без сети.
+                <Button onClick={() => retrySearch((v) => v + 1)}>Повторить</Button>
+              </div>
+            )}
+            {source !== 'На устройстве' && (
+              <Tabs label="Что искать" values={Object.keys(searchKeys)} value={tab} onChange={setTab} />
+            )}
+            {source !== 'На устройстве' && (
+              <div className="hrow">
+                <Icon
+                  title="Предыдущая страница"
+                  icon={ChevronLeft}
+                  disabled={!route.number}
+                  onClick={() => go({ ...route, searchTab: tab, number: route.number - 1 })}
+                />
+                <span>{route.number + 1}</span>
+                <Icon
+                  title="Следующая страница"
+                  icon={ChevronRight}
+                  disabled={!found.length || busy}
+                  onClick={() => go({ ...route, searchTab: tab, number: route.number + 1 })}
+                />
+              </div>
+            )}
+            {!visible.length &&
+              !busy &&
+              (filter || tab !== 'Треки' || source !== 'Все' || route.number > 0) && (
+                <Button
+                  onClick={() => {
+                    setFilter('')
+                    setSource('Все')
+                    setTab('Треки')
+                    if (route.number) runSearch(route.text)
+                  }}
+                >
+                  Сбросить фильтры
+                </Button>
+              )}
+          </div>
+        )}
+        {page === 'search' && !['tracks', 'episodes'].includes(category) ? (
+          results.length ? (
+            Grid({ items: results })
+          ) : (
+            <div className="empty">Ничего не найдено</div>
+          )
+        ) : (
+          <>
+            {!!rows.length && (
+              <div className="actions hrow">
+                <Button primary icon={Play} disabled={!visible.length} onClick={playRows}>
+                  Слушать
+                </Button>
+                <Icon icon={Shuffle} title="Перемешать" onClick={() => p.play(shuffleRows(visible))} />
+                {!isQueue && <Icon icon={Timer} title="Микс на время" onClick={openMix} />}
+                {['list', 'likes', 'album', 'playlist'].includes(page) && (
+                  <Icon title="Собрать без цензуры" icon={Star} onClick={() => versionsList(heading, rows)} />
+                )}
+                {page === 'album' && (
+                  <Icon
+                    title="Подменить альбом"
+                    icon={Pencil}
+                    onClick={() => show({ kind: 'albumEdit', item: details })}
+                  />
+                )}
+                {page === 'list' && (
+                  <Icon
+                    title="Сохранить в Яндекс Музыке"
+                    icon={CloudUpload}
+                    onClick={() => {
+                      if (!account) login()
+                      else show({ kind: 'upload' })
+                    }}
+                  />
+                )}
+                {isQueue && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      p.keepCurrent()
+                    }}
+                  >
+                    Оставить текущий
+                  </button>
+                )}
+                {!isQueue && rows.length > 8 && (
+                  <input
+                    className="filter"
+                    placeholder="Фильтр"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  />
+                )}
+              </div>
+            )}
+            {page === 'likes' && likesError && (
+              <div role="alert" className="hrow">
+                {likesError}
+                <Button onClick={reload}>Повторить</Button>
+              </div>
+            )}
+            {visible.length ? (
+              TrackRows({ items: visible.slice(0, pageSize), context: visible, numbered: page === 'chart' })
+            ) : (
+              <div className="empty">
+                {libraryBusy && page === 'likes'
+                  ? 'Загрузка…'
+                  : page === 'search' || filter
+                    ? busy && source !== 'На устройстве'
+                      ? 'Ищу музыку…'
+                      : 'Ничего не найдено'
+                    : page === 'files'
+                      ? libraryScan.job
+                        ? ''
+                        : 'Добавьте аудиофайлы или папку с музыкой.'
+                      : page === 'likes'
+                        ? 'Отметьте трек сердцем, чтобы сохранить его здесь.'
+                        : page === 'queue'
+                          ? 'Выберите трек, чтобы начать слушать.'
+                          : page === 'history'
+                            ? 'Здесь появятся прослушанные треки.'
+                            : 'Пока нет треков'}
+              </div>
+            )}
+          </>
+        )}
+        {visible.length > pageSize && (
+          <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
+        )}
+        {page === 'artist' && (
+          <>
+            {!!details?.albums?.length && (
+              <>
+                <h2>Альбомы</h2>
+                {Grid({ items: details.albums })}
+              </>
+            )}
+            {!!details?.artists?.length && (
+              <>
+                <h2>Похожие исполнители</h2>
+                {Grid({ items: details.artists })}
+              </>
+            )}
+            {details?.bio && (
+              <>
+                <h2>Об исполнителе</h2>
+                <p>{details.bio}</p>
+              </>
+            )}
+          </>
+        )}
+      </>
+    )
+  }
+  function modalBody() {
+    const kind = modal.kind,
+      item = modal.item,
+      t = resolve(item)
+    const wrap = (title, children, wide = false) => (
+      <Modal title={title} close={close} wide={wide}>
+        {children}
+        {toast && <p className="muted">{toast}</p>}
+      </Modal>
+    )
+    if (kind === 'backups') return <Backups name={profile.name} close={close} />
+    if (kind === 'health')
+      return wrap(
+        'Проверка медиатеки',
+        <LibraryHealth
+          {...{ files, close }}
+          rules={fileRules}
+          saveRules={async (next) => {
+            replaceRules(next)
+            writer.put({ fileRules: next })
+            await writer.flush()
+          }}
+          editTrack={async (id, patch) => {
+            setFiles((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+            await writer.flush()
+          }}
+          play={(track, rows) => p.play(rows, rows.indexOf(track))}
+        />,
+        true,
+      )
+    if (kind === 'people')
+      return (
+        <Profiles {...{ profile, close, login }} transfer={() => show({ kind: 'transfer' })} fail={failed} />
+      )
+    if (kind === 'transfer')
+      return (
+        <Transfer
+          {...{ profile, files }}
+          queue={p.queue}
+          profiles={() => show({ kind: 'people' })}
+          close={() => {
+            setProfile((prev) => ({ ...prev, deferred: true }))
+            close()
+          }}
+        />
+      )
+    if (kind === 'share')
+      return (
+        <Sharing
+          list={item}
+          close={close}
+          toggle={() => {
+            setLists((all) => all.map((l) => (l.id === item.id ? { ...l, shared: !l.shared } : l)))
+            close()
+            notice(item.shared ? 'Доступ закрыт' : 'Плейлист доступен на этом компьютере')
+          }}
+        />
+      )
+    if (kind === 'folder')
+      return wrap(
+        'Новая папка',
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const title = modalText.trim()
+            if (title) {
+              storeFolders([...new Set([...folders, title])])
+              chooseFolder(title)
+              close()
+            }
+          }}
+        >
+          <input
+            autoFocus
+            required
+            maxLength={70}
+            placeholder="Название папки"
+            value={modalText}
+            onChange={(e) => setModalText(e.target.value)}
+          />
+          <Button primary type="submit">
+            Создать
+          </Button>
+        </form>,
+      )
+    if (kind === 'listen')
+      return wrap(
+        'Управление треком',
+        <>
+          <Tools {...{ p, analysis }} />
+          <div className="actions hrow">
+            <Button onClick={() => configure('vocal')}>Вокал</Button>
+            <Button onClick={() => configure('fx')}>Эффекты</Button>
+            <Button onClick={experience.toggleOverlay}>
+              {experience.overlay ? 'Убрать текст' : 'Текст поверх окон'}
+            </Button>
+          </div>
+        </>,
+        true,
+      )
+    if (kind === 'versions')
+      return wrap(
+        'Версия трека',
+        <>
+          <Versions
+            track={item}
+            patch={custom[item.id]}
+            entry={db.tracks[item.id]}
+            selected={choices[item.id]}
+            choose={(value) => {
+              setChoices((s) => ({ ...s, [item.id]: value }))
+              close()
+              notice('Версия выбрана')
+            }}
+          />
+          <Compare
+            track={item}
+            patch={custom[item.id]}
+            entry={db.tracks[item.id]}
+            {...{ p, settings }}
+            save={(variant, other, offset) => {
+              const patch =
+                variant === 'custom'
+                  ? {
+                      file: other.file,
+                      filename: other.filename || other.title,
+                      seconds: other.seconds,
+                      format: other.format,
+                      lyrics: other.lyrics,
+                    }
+                  : {}
+              setCustom((s) => ({ ...s, [item.id]: { ...s[item.id], ...patch, compareOffset: offset } }))
+              setChoices((s) => ({ ...s, [item.id]: variant }))
+              close()
+              notice('Версия выбрана')
+            }}
+          />
+        </>,
+      )
+    if (kind === 'timed')
+      return wrap(
+        'Микс на время',
+        <Mix
+          sources={modal.sources}
+          history={p.history}
+          settings={settings}
+          analyses={analysis.known}
+          play={(rows, goal) => {
+            close()
+            p.playMix(rows, goal)
+          }}
+          save={(title, rows) => go(saveList(title, rows))}
+        />,
+      )
+    if (kind === 'sleep') return wrap('Таймер сна', <Sleep player={p} close={close} />)
+    if (kind === 'sound')
+      return wrap(
+        'Информация о звуке',
+        <>
+          <div className="field">
+            <span>Источник</span>
+            <strong>{p.tag || 'Загрузка…'}</strong>
+          </div>
+          <div className="field">
+            <span>Аудиодвижок</span>
+            <strong>{(engine.ctx.sampleRate / 1000).toLocaleString('ru')} кГц</strong>
+          </div>
+          <div className="field">
+            <span>Скорость</span>
+            <strong>{p.rate}×</strong>
+          </div>
+          <p className="muted">
+            Формат относится к записи. Эффекты и системный микшер могут менять звук на выходе.
+          </p>
+          <div className="hrow">
+            <Button icon={SlidersVertical} onClick={() => show({ kind: 'eq' })}>
+              Эквалайзер
+            </Button>
+            <Button icon={Settings2} onClick={() => configure('audio')}>
+              Качество
+            </Button>
+          </div>
+        </>,
+      )
+    if (kind === 'eq') return wrap('Эквалайзер', <Equalizer player={p} />, true)
+    if (kind === 'lyrics')
+      return wrap(
+        'Текст песни',
+        now ? (
+          <>
+            <div className="actions hrow">
+              <Button onClick={experience.toggleOverlay}>
+                {experience.overlay ? 'Убрать текст' : 'Текст поверх окон'}
+              </Button>
+              <Button onClick={() => configure('vocal')}>Вокал</Button>
+            </div>
+            <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} />
+          </>
+        ) : null,
+      )
+    if (kind === 'mix')
+      return wrap(
+        'Подборка',
+        <div className="menu">
+          <input
+            placeholder="Опишите музыку или настроение"
+            value={mood}
+            onChange={(e) => setMood(e.target.value)}
+          />
+          <button
+            disabled={finding || !mood.trim()}
+            onClick={async () => {
+              const current = p.watchSelection()
+              setFinding(true)
+              try {
+                const tracks = await discover(call, mood, p.journal, settings.noRepeat)
+                if (!tracks.length) return notice('Попробуйте другой запрос или сократите срок без повторов')
+                if (current()) {
+                  close()
+                  p.play(tracks, 0, true)
+                }
+              } catch (e) {
+                failed(e)
+              } finally {
+                setFinding(false)
+              }
+            }}
+          >
+            <Search />
+            {finding ? 'Подбираю…' : 'Собрать по описанию'}
+          </button>
+          <label className="field">
+            Без повторов
+            <select value={settings.noRepeat || 0} onChange={(e) => change({ noRepeat: +e.target.value })}>
+              <option value="0">Выкл.</option>
+              <option value="1">Сутки</option>
+              <option value="7">Неделя</option>
+              <option value="30">Месяц</option>
+            </select>
+          </label>
+          <button
+            onClick={() => {
+              close()
+              startWave()
+            }}
+          >
+            <Radio /> {account ? 'Моя волна' : 'На основе чарта'}
+          </button>
+          {favorites.length > 0 && (
+            <button
+              onClick={() => {
+                close()
+                p.play(shuffleRows(favorites), 0, true)
+              }}
+            >
+              <Heart /> Из любимых
+            </button>
+          )}
+          {now && !now.file && (
+            <button
+              onClick={() => {
+                close()
+                startWave(now)
+              }}
+            >
+              <AudioLines /> Похожие на «{now.title}»
+            </button>
+          )}
+          {!account && (
+            <button onClick={login}>
+              <UserRound />
+              Войти для персональной подборки
+            </button>
+          )}
+        </div>,
+      )
+    if (kind === 'login')
+      return wrap(
+        'noctlume · Вход через Яндекс',
+        code?.error ? (
+          <>
+            <p>{code.error}</p>
+            <Button onClick={login}>Новый код</Button>
+          </>
+        ) : code ? (
+          <div className="auth">
+            <p>Подтвердите вход на ya.ru/device. После подтверждения плеер подключится автоматически.</p>
+            <CopyCode key={code.code} value={code.code} />
+            <Button primary onClick={() => call('open', 'login').catch(failed)}>
+              Открыть Яндекс
+            </Button>
+            <small>Ожидание подтверждения…</small>
+          </div>
+        ) : (
+          <p>Запрашиваю код…</p>
+        ),
+      )
+    if (kind === 'dj')
+      return wrap(
+        'Диджей',
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!modalText.trim()) return
+            try {
+              const result = { tracks: await discover(call, modalText, p.journal, settings.noRepeat) }
+              if (!result.tracks.length) return notice('Попробуйте другой запрос')
+              const mix = shuffleRows(result.tracks)
+              close()
+              if (settings.voice && window.speechSynthesis) {
+                const speech = new SpeechSynthesisUtterance(
+                  'Начнём с ' + mix[0].artist + ' — ' + mix[0].title,
+                )
+                speech.lang = 'ru-RU'
+                speechSynthesis.cancel()
+                speechSynthesis.speak(speech)
+              }
+              p.play(mix, 0, true)
+            } catch (e) {
+              failed(e)
+            }
+          }}
+        >
+          <input
+            placeholder="Жанр, артист или настроение"
+            required
+            autoFocus
+            value={modalText}
+            onChange={(e) => setModalText(e.target.value)}
+          />
+          <div className="hrow">
+            {['Джаз', 'Инди', 'Хип-хоп', 'Электроника'].map((v) => (
+              <button type="button" key={v} onClick={() => setModalText(v)}>
+                {v}
+              </button>
+            ))}
+          </div>
+          <Switch
+            label="Автосведение по ритму"
+            value={settings.autoDJ}
+            onChange={(autoDJ) => change({ autoDJ })}
+          />
+          <Switch
+            label="Голосовое вступление"
+            value={settings.voice}
+            onChange={(voice) => change({ voice })}
+          />
+          <Button primary type="submit" icon={Play}>
+            Включить подборку
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              close()
+              startWave()
+            }}
+          >
+            Выбрать за меня
+          </button>
+        </form>,
+      )
+    if (kind === 'create')
+      return wrap(
+        'Новый плейлист',
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (modalText.trim()) go(saveList(modalText.trim(), item ? [item] : []))
+          }}
+        >
+          <input
+            autoFocus
+            required
+            placeholder="Название"
+            value={modalText}
+            onChange={(e) => setModalText(e.target.value)}
+          />
+          <Button primary type="submit">
+            Создать
+          </Button>
+        </form>,
+      )
+    if (kind === 'delete' || kind === 'clear')
+      return wrap(
+        kind === 'delete' ? 'Удалить «' + heading + '»?' : 'Очистить историю?',
+        <Button
+          onClick={() => {
+            if (kind === 'delete') {
+              setLists((l) => l.filter((x) => x.id !== route.id))
+              go('lists')
+            } else {
+              p.clearHistory()
+              close()
+            }
+          }}
+        >
+          Подтвердить
+        </Button>,
+      )
+    if (kind === 'upload') {
+      const eligible = rows.map(resolve).filter((t) => t.file || t.audio || t.albumId)
+      const uploads = eligible.filter((t) => t.file || t.audio).length
+      return wrap(
+        'Сохранить в Яндекс Музыке',
+        <>
+          <p>
+            В приватный плейлист «{heading}» попадут {eligible.length} из {rows.length} треков. Аудиофайлов
+            для загрузки в ваш аккаунт — {uploads}.
+          </p>
+          <Button
+            disabled={!eligible.length || !!progress}
+            onClick={() =>
+              call('upload', heading, eligible)
+                .then(({ added, skipped }) => {
+                  close()
+                  notice('Добавлено ' + added + ' · Пропущено ' + skipped)
+                  setRetry((n) => n + 1)
+                })
+                .catch(failed)
+            }
+          >
+            {progress || 'Создать плейлист'}
+          </Button>
+        </>,
+      )
+    }
+    if (kind === 'listEdit')
+      return wrap(
+        'Изменить плейлист',
+        <Editor
+          item={item}
+          isAlbum
+          notice={notice}
+          save={(v) => {
+            setLists((l) => l.map((list) => (list.id === v.id ? v : list)))
+            close()
+          }}
+          reset={close}
+        />,
+      )
+    if (kind === 'edit' || kind === 'albumEdit') {
+      const isAlbum = kind === 'albumEdit'
+      const update = isAlbum ? setAlbums : setCustom
+      return wrap(
+        isAlbum ? 'Подменить альбом' : 'Подменить трек',
+        <Editor
+          item={isAlbum ? item : t}
+          isAlbum={isAlbum}
+          notice={notice}
+          save={(v) => {
+            update((prev) => ({ ...prev, [item.id]: v }))
+            change({ originals: true })
+            close()
+            notice('Подмена сохранена')
+          }}
+          reset={() => {
+            update((prev) => {
+              const obj = { ...prev }
+              delete obj[item.id]
+              return obj
+            })
+            close()
+          }}
+        />,
+      )
+    }
+    if (kind === 'add')
+      return wrap(
+        'Добавить в плейлист',
+        <div className="menu">
+          <button onClick={() => create(item)}>
+            <Plus />
+            Новый плейлист
+          </button>
+          {lists.map((l) => (
+            <button key={l.id} onClick={() => addTo(l, item)}>
+              <ListMusic />
+              {l.title}
+            </button>
+          ))}
+        </div>,
+      )
+    return wrap(
+      t.title,
+      <div className="menu">
+        <button
+          onClick={() => {
+            p.enqueue(item)
+            close()
+            notice('Добавлено в очередь')
+          }}
+        >
+          <ListEnd />В очередь
+        </button>
+        <button
+          onClick={() => {
+            p.enqueue(item, true)
+            close()
+            notice('Трек будет следующим')
+          }}
+        >
+          <ListPlus />
+          Играть следующим
+        </button>
+        <button onClick={() => show({ kind: 'add', item })}>
+          <ListMusic />В плейлист
+        </button>
+        {!!t.albumId && (
+          <button onClick={() => openAlbum(t)}>
+            <Disc3 />К альбому
+          </button>
+        )}
+        {!!t.artistId && (
+          <button onClick={() => openArtist(t)}>
+            <UserRound />К исполнителю
+          </button>
+        )}
+        {!t.file && (
+          <button
+            onClick={() => {
+              close()
+              startWave(t)
+            }}
+          >
+            <Radio />
+            Похожие треки
+          </button>
+        )}
+        <button onClick={() => show({ kind: 'versions', item })}>
+          <Disc3 />
+          Версия трека
+        </button>
+        <button onClick={() => show({ kind: 'edit', item })}>
+          <Pencil />
+          Подменить
+        </button>
+        {page === 'list' && (
+          <button
+            onClick={() => {
+              saveList(
+                heading,
+                rows.filter((x) => x.id !== t.id),
+                details,
+              )
+              close()
+            }}
+          >
+            <Trash2 />
+            Убрать из плейлиста
+          </button>
+        )}
+        {page === 'files' && (
+          <button
+            disabled={libraryScan.busy}
+            onClick={() => {
+              setFiles((f) => f.filter((x) => x.id !== t.id))
+              close()
+            }}
+          >
+            <Trash2 />
+            Убрать из медиатеки
+          </button>
+        )}
+      </div>,
+    )
+  }
+  const titlebar = (
+    <div className="bar">
+      <div className="brand">
+        <WindowButtons />
+        <strong>noctlume</strong>
+      </div>
+      <div className="hrow arrows">
+        <Icon title="Назад" icon={ChevronLeft} onClick={back} disabled={stack.length < 2 && !focus} />
+        <Icon title="Вперёд" icon={ChevronRight} onClick={forward} disabled={!future.length} />
+      </div>
+      <form
+        data-glass-host=""
+        className="search"
+        onSubmit={(e) => {
+          e.preventDefault()
+          runSearch()
+        }}
+      >
+        <Lens />
+        <Search />
+        <input
+          ref={search}
+          aria-label="Поиск музыки"
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' && page === 'search') {
+              e.preventDefault()
+              main.current?.querySelector('.track .artButton,.gridArt button')?.focus()
+            }
+          }}
+          placeholder="Поиск музыки"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {query ? (
+          <Icon
+            title="Очистить"
+            icon={X}
+            onClick={() => {
+              setQuery('')
+              if (page === 'search') go('browse')
+              search.current.focus()
+            }}
+            type="button"
+          />
+        ) : (
+          <kbd>Ctrl K</kbd>
+        )}
+      </form>
+      <div className="spacer" />
+      <button className="quickLink" onClick={() => go({ kind: 'live', karaoke: true })}>
+        <Mic2 />
+        Караоке
+      </button>
+      <Icon title="Качество и дубли" icon={ScanLine} onClick={() => go('tools')} />
+      <Icon title="Статистика" icon={History} onClick={() => go('stats')} />
+      <Icon title="Визуализатор" icon={Disc3} onClick={() => go('live')} />
+    </div>
+  )
+  const sidebar =
+    page === 'settings' ? (
+      <SettingsRail
+        tab={section}
+        select={(tab) => {
+          setStack((old) => [...old.slice(0, -1), { kind: 'settings', tab }])
+          setFocus(false)
+        }}
+        back={back}
+      />
+    ) : (
+      <aside className="panel">
+        <nav aria-label="Медиатека">
+          <GlassTabs
+            className="libraryTabs"
+            rail
+            staticLens={reduced || settings.solid}
+            aria-label="Раздел"
+            orientation="vertical"
+            size="lg"
+            options={navigation}
+            value={
+              focus ? null : page === 'search' ? 'browse' : nav.some(([key]) => key === page) ? page : null
+            }
+            onValueChange={go}
+          />
+        </nav>
+        <div className="section playlists">
+          <small>Плейлисты</small>
+          <Icon title="Создать плейлист" icon={Plus} onClick={() => create()} />
+        </div>
+        <nav className="saved">
+          {[...lists.filter((l) => l.pinned), ...lists.filter((l) => !l.pinned), ...cloud.playlists].map(
+            (l, i) => (
+              <button
+                key={l.kind + ':' + l.id + ':' + i}
+                aria-label={l.title}
+                title={l.title}
+                onClick={() => go(l)}
+              >
+                <Cover item={l} />
+                <span className="truncate">{l.title}</span>
+                {l.pinned && <Pin size={13} />}
+                {l.shared && <Users size={13} />}
+              </button>
+            ),
+          )}
+          {!lists.length && !cloud.playlists.length && (
+            <button title="Новый плейлист" onClick={() => create()}>
+              <Plus />
+              Создать плейлист
+            </button>
+          )}
+        </nav>
+        <div className="bottom">
+          <button
+            aria-label="Настройки"
+            title="Настройки"
+            className={page === 'settings' ? 'on' : ''}
+            onClick={() => go('settings')}
+          >
+            <Settings2 />
+            Настройки
+          </button>
+          <button className="profile" aria-label="Сменить профиль" onClick={() => show({ kind: 'people' })}>
+            <Avatar account={account} />
+            <div className="names grow">
+              <strong>{accountName}</strong>
+              <small>{account ? service : 'Локальный профиль'}</small>
+            </div>
+            <ChevronRight />
+          </button>
+        </div>
+      </aside>
+    )
+  const player = (
+    <footer className="panel" data-glass-host={mini ? '' : undefined}>
+      {mini && (
+        <GlassLayer material="clear" tint={0.45} blur={3} optics={optics} swell={false} pull={false} />
+      )}
+      <div className="currentTrack hrow">
+        {mini && <WindowButtons mini />}
+        <button
+          className="artButton"
+          aria-label="Открыть трек"
+          disabled={!now}
+          onClick={() => (mini ? call('window', 'mini') : setFocus(!focus))}
+        >
+          <Cover item={now} />
+        </button>
+        <div className="names grow">
+          <button className="title" onClick={() => now && setFocus(!focus)}>
+            {now?.title || 'noctlume'}
+          </button>
+          <button onClick={() => openArtist(now)}>{now?.artist || service}</button>
+          {!!p.tag && (
+            <button
+              className="sourceInfo"
+              title={p.tag}
+              aria-label="Информация о звуке"
+              onClick={() => show({ kind: 'sound' })}
+            >
+              {p.tag}
+              {analysis.info ? ' · ' + (analysis.info.bpm || '—') + ' BPM · ' + note(analysis.info.key) : ''}
+            </button>
+          )}
+        </div>
+        {now && !mini && (
+          <Icon icon={AudioLines} title="Инструменты трека" onClick={() => show({ kind: 'listen' })} />
+        )}
+        {now && !mini && (
+          <Icon
+            title="Лайк"
+            icon={Heart}
+            active={liked(now)}
+            filled={liked(now)}
+            onClick={() => like(p.active ? p.queue[p.index] : chart[0])}
+          />
+        )}
+      </div>
+      <div className="centerPlayer">
+        <div className="hrow controls">
+          {!mini && (
+            <Icon
+              title="Перемешать очередь"
+              icon={Shuffle}
+              active={p.shuffle}
+              onClick={() => p.setShuffle(!p.shuffle)}
+            />
+          )}
+          <Icon title="Предыдущий" icon={SkipBack} filled onClick={() => p.step(-1)} />
+          <button
+            data-glass-host=""
+            className="mainPlay"
+            aria-label={p.playing ? 'Пауза' : 'Играть'}
+            disabled={!now}
+            onClick={p.toggle}
+          >
+            <GlassLayer material="tinted" pulse={motion && settings.eco === false && p.playing ? 1 : 0} />
+            {p.loading ? (
+              <LoaderCircle className="spin" />
+            ) : p.playing ? (
+              <Pause fill="currentColor" />
+            ) : (
+              <Play fill="currentColor" />
+            )}
+          </button>
+          <Icon title="Следующий" icon={SkipForward} filled onClick={() => p.step()} />
+          {!mini && (
+            <Icon
+              title="Повтор"
+              icon={p.repeat === 2 ? Repeat1 : Repeat}
+              active={!!p.repeat}
+              onClick={() => p.setRepeat((p.repeat + 1) % 3)}
+            />
+          )}
+        </div>
+        {!mini && (
+          <div className="progress hrow">
+            <button title="Управление треком" onClick={() => show({ kind: 'listen' })}>
+              {p.loop.b ? 'A–B' : clock(p.elapsed)}
+            </button>
+            <div className={'waveSeek ' + (settings.waveform && analysis.info ? 'peaks' : '')}>
+              {settings.waveform && analysis.info && (
+                <svg viewBox="0 0 220 100" preserveAspectRatio="none">
+                  <path
+                    stroke="currentColor"
+                    d={analysis.info.peaks
+                      .map((v, i) => 'M' + i + ' ' + (50 - v * 0.45) + 'v' + Math.max(1, v * 0.9))
+                      .join('')}
+                  />
+                </svg>
+              )}
+              <input
+                type="range"
+                disabled={!p.duration || p.loading}
+                aria-label="Позиция"
+                min="0"
+                max={p.duration || now?.seconds || 1}
+                step=".1"
+                value={p.elapsed}
+                onChange={(e) => p.seek(+e.target.value)}
+                style={{ '--fill': (p.elapsed / (p.duration || 1)) * 100 + '%' }}
+              />
+            </div>
+            <small>{clock(p.duration || now?.seconds)}</small>
+          </div>
+        )}
+      </div>
+      <div className="hrow tools">
+        {!mini && (
+          <>
+            {window.speechSynthesis?.speaking && (
+              <Icon
+                title="Пропустить вступление"
+                icon={SkipForward}
+                onClick={() => speechSynthesis.cancel()}
+              />
+            )}
+            <Icon
+              title="Текст песни"
+              icon={Mic2}
+              active={drawer === 'lyrics'}
+              disabled={!now}
+              onClick={() => inspect('lyrics')}
+            />
+            <Icon
+              title="О треке"
+              icon={Info}
+              active={drawer === 'info'}
+              disabled={!now}
+              onClick={() => inspect('info')}
+            />
+            <Icon
+              icon={Moon}
+              title="Таймер сна"
+              active={!!p.sleep}
+              filled={!!p.sleep}
+              onClick={() => show({ kind: 'sleep' })}
+            />
+            <Icon title="Диджей" icon={Headphones} onClick={() => show({ kind: 'dj' })} />
+            <Icon
+              title="Очередь"
+              icon={ListMusic}
+              active={drawer === 'queue'}
+              onClick={() => inspect('queue')}
+            />
+            <Icon title="Эквалайзер" icon={SlidersVertical} onClick={() => configure('eq')} />
+            <Icon title="Звук" icon={p.volume ? Volume2 : VolumeX} onClick={p.toggleMute} />
+            <input
+              aria-label="Громкость"
+              type="range"
+              min="0"
+              max="1"
+              step=".01"
+              value={p.volume}
+              onChange={(e) => p.setVolume(+e.target.value)}
+              style={{ '--fill': p.volume * 100 + '%' }}
+            />
+          </>
+        )}
+        <Icon
+          title={mini ? 'Развернуть плеер' : 'Мини-плеер'}
+          icon={mini ? Maximize2 : PictureInPicture2}
+          onClick={() => call('window', 'mini')}
+        />
+      </div>
+      {mini && (
+        <input
+          className="widgetSeek"
+          aria-label="Перемотка"
+          type="range"
+          min="0"
+          max={p.duration || 1}
+          step=".1"
+          value={p.elapsed}
+          disabled={!p.duration || p.loading}
+          onChange={(e) => p.seek(+e.target.value)}
+          style={{ '--fill': Math.min(100, (p.elapsed / (p.duration || 1)) * 100) + '%' }}
+        />
+      )}
+    </footer>
+  )
+  return (
+    <div
+      data-palette={settings.silver || 'graphite'}
+      style={{
+        '--silver-light':
+          ((settings.silver === 'black' ? 0.15 : settings.silver === 'silver' ? 0.46 : 0.33) *
+            (settings.glass ?? 50)) /
+          50,
+        '--silver-shine': 0.018 + 0.00105 * (settings.glass ?? 50),
+      }}
+      data-panel={(!mini && page !== 'live' && drawer) || undefined}
+      data-solid={settings.solid || undefined}
+      data-still={!movement || undefined}
+      className={mini ? 'shell mini' : page === 'live' ? 'shell theater' : 'shell'}
+    >
+      <Fabric motion={movement && !settings.solid && !mini && page !== 'live'} eco={settings.eco !== false} />
+      <Ambience enabled={settings.tint !== false} cover={now?.cover} />
+      <Surface motion={motion && !settings.solid} />
+      {!mini && (
+        <>
+          {page !== 'live' && titlebar}
+          {page !== 'live' && sidebar}
+          <main ref={main} onFocusCapture={focusIn} key={page + focus + (page === 'settings' ? section : '')}>
+            {focus && now ? (
+              <ListeningRoom
+                {...{ p, now, settings, change, motion, Cover, stems, configure }}
+                close={() => setFocus(false)}
+              />
+            ) : (
+              <PagePills value={nav.some(([key]) => key === page && key !== 'home')}>{body()}</PagePills>
+            )}
+          </main>
+          {page !== 'live' && drawer && (
+            <Inspector
+              view={drawer}
+              close={() => inspect(drawer)}
+              focus={() => {
+                setFocus(true)
+                setDrawer('')
+              }}
+              {...{ p, resolve, Cover, settings, change, experience, configure, show }}
+              custom={
+                <Customize
+                  value={surface}
+                  change={setDraft}
+                  save={saveLayout}
+                  cancel={() => inspect('home')}
+                />
+              }
+            />
+          )}
+        </>
+      )}
+      {player}
+      {!mini && page !== 'live' && (
+        <nav aria-label="Быстрый доступ" className="touchNav panel">
+          {nav.slice(0, 3).map(([key, I]) => (
+            <button
+              key={key}
+              aria-current={
+                (page === key || (page === 'search' && key === 'browse')) && !focus ? 'page' : undefined
+              }
+              onClick={() => go(key)}
+            >
+              <I />
+              {titles[key]}
+            </button>
+          ))}
+          <button aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
+            <Settings2 />
+            Настройки
+          </button>
+        </nav>
+      )}
+      {!mini && modal && modalBody()}
+      <ServiceStatus offline={libraryScan.offline} />
+      {(toast || progress) && !modal && !libraryScan.offline && (
+        <div role="status" className="toast">
+          {progress || toast}
+        </div>
+      )}
+    </div>
+  )
+}
+const root = createRoot(document.getElementById('root'))
+let closing = false
+window.music.events(async (event) => {
+  if (event !== 'request-close' || closing) return
+  closing = true
+  window.dispatchEvent(new Event('checkpoint'))
+  try {
+    await writer.flush()
+  } catch {
+    closing = false
+    await call('showSaveError')
+    root.render(
+      <div className="empty" role="alert">
+        Данные не сохранены. Освободите место и повторите сохранение.
+        <Button onClick={() => call('window', 'close')}>Повторить и выйти</Button>
+        <Button onClick={() => call('exitAfterSave')}>Выйти без сохранения</Button>
+      </div>,
+    )
+    return
+  }
+  await call('exitAfterSave')
+})
+let starting = false
+async function start() {
+  if (starting) return
+  starting = true
+  const loading = setTimeout(
+    () =>
+      root.render(
+        <div className="libraryStatus" role="status">
+          <img src="/icon.png" alt="" width="68" height="68" />
+          <strong>noctlume</strong>
+          <p>Открываем медиатеку…</p>
+        </div>,
+      ),
+    450,
+  )
+  try {
+    const warning = await initialize()
+    root.render(<App warning={warning} />)
+  } catch (e) {
+    root.render(
+      <div className="libraryStatus" role="alert">
+        <strong>Не удалось открыть медиатеку</strong>
+        <p>{e.message}</p>
+        <div className="hrow">
+          <Button onClick={start}>Повторить</Button>
+          <Button onClick={() => call('exitAfterSave')}>Закрыть</Button>
+        </div>
+      </div>,
+    )
+  } finally {
+    clearTimeout(loading)
+    starting = false
+  }
+}
+start()

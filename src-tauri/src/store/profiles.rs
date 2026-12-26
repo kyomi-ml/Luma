@@ -1,0 +1,526 @@
+//! Personal SQLite databases share a device index. All cross-database writes use an
+//! attached rollback-journal database on the same volume, under the host's single writer.
+use super::*;
+
+#[path = "backups.rs"]
+mod backups;
+#[path = "library.rs"]
+mod library;
+
+const DEVICE: &str = "
+CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, identity TEXT UNIQUE, name TEXT NOT NULL);
+INSERT OR IGNORE INTO people VALUES(1,NULL,'Гость');
+CREATE TABLE IF NOT EXISTS device_values(key TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS locations(key TEXT PRIMARY KEY,path TEXT NOT NULL,owner INTEGER REFERENCES people);
+CREATE TABLE IF NOT EXISTS published(owner INTEGER REFERENCES people, list TEXT, data TEXT NOT NULL, PRIMARY KEY(owner,list));
+CREATE TABLE IF NOT EXISTS transferred(category TEXT PRIMARY KEY, owner INTEGER REFERENCES people);
+PRAGMA user_version=1;";
+const GROUPS: &[(&str, &[&str])] = &[
+    (
+        "queue",
+        &["queue", "position", "resume", "repeat", "shuffle"],
+    ),
+    ("history", &["history"]),
+    ("statistics", &["journal", "counts"]),
+    (
+        "collections",
+        &["likes", "lists", "folders", "rules", "following", "news"],
+    ),
+    ("versions", &["choices", "edits", "albumEdits"]),
+    (
+        "preferences",
+        &[
+            "settings",
+            "eq",
+            "trackEq",
+            "volume",
+            "beforeMute",
+            "center",
+        ],
+    ),
+];
+const COMMON: &[&str] = &[
+    "outputs",
+    "outputSound",
+    "pauseDisconnect",
+    "keys",
+    "keysOn",
+    "tray",
+    "eco",
+    "updates",
+    "repo",
+    "exclusive",
+];
+
+#[derive(Default)]
+pub struct Hub {
+    db: Option<Connection>,
+    owner: i64,
+    epoch: u64,
+    online: bool,
+}
+fn device_value(c: &Connection, key: &str) -> Result<Value> {
+    let s: Option<String> = c
+        .query_row(
+            "SELECT data FROM device.device_values WHERE key=?",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(serde_json::from_str(s.as_deref().unwrap_or("null"))?)
+}
+fn put(c: &Connection, key: &str, value: &Value) -> Result<()> {
+    c.execute("INSERT INTO device.device_values(key,data) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data",params![key,value.to_string()])?;
+    Ok(())
+}
+fn bind(c: &Connection, paths: &Value, owner: Option<i64>) -> Result<()> {
+    let mut stmt=c.prepare("INSERT INTO device.locations(key,path,owner) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET path=excluded.path WHERE path=excluded.path")?;
+    for (key, value) in paths.as_object().ok_or("invalid file map")? {
+        if stmt.execute(params![key, value.as_str().ok_or("invalid path")?, owner])? == 0 {
+            return Err("conflicting media key".into());
+        }
+    }
+    Ok(())
+}
+fn state(c: &Connection) -> Result<Value> {
+    let mut result = read_state(c)?;
+    let files = device_value(c, "files")?;
+    if files.is_array() {
+        result["files"] = files;
+    }
+    if let Value::Object(common) = device_value(c, "common")? {
+        for (k, v) in common {
+            result["settings"][k] = v;
+        }
+    }
+    Ok(result)
+}
+fn update(c: &Connection, owner: i64, mut patch: Value) -> Result<()> {
+    let map = patch.as_object_mut().ok_or("invalid patch")?;
+    if let Some(files) = map.remove("files") {
+        if !files.is_array() {
+            return Err("invalid files".into());
+        }
+        put(c, "files", &files)?;
+    }
+    if let Some(settings) = map.get_mut("settings") {
+        let options = settings.as_object_mut().ok_or("invalid preferences")?;
+        let mut common = device_value(c, "common")?;
+        for key in COMMON {
+            if let Some(v) = options.remove(*key) {
+                common[*key] = v;
+            }
+        }
+        if !common.is_null() {
+            put(c, "common", &common)?;
+        }
+    }
+    if let Some(lists) = map.get("lists") {
+        c.execute("DELETE FROM device.published WHERE owner=?", [owner])?;
+        for l in lists.as_array().ok_or("invalid lists")? {
+            if l["shared"] == true {
+                let key = l["id"].as_str().ok_or("invalid list id")?;
+                let item =
+                    json!({"id":key,"title":l["title"],"cover":l["cover"],"tracks":l["tracks"]});
+                c.execute(
+                    "INSERT INTO device.published(owner,list,data) VALUES(?,?,?)",
+                    params![owner, key, item.to_string()],
+                )?;
+            }
+        }
+    }
+    apply(c, &patch)
+}
+fn available(c: &Connection, old: &Value) -> Result<Value> {
+    let mut result = json!({});
+    for (group, keys) in GROUPS {
+        if c.prepare("SELECT 1 FROM device.transferred WHERE category=?")?
+            .exists([group])?
+        {
+            continue;
+        }
+        let count = keys
+            .iter()
+            .map(|k| match &old[*k] {
+                Value::Array(a) => a.len(),
+                Value::Object(o) => o.len(),
+                Value::Null => 0,
+                _ => 1,
+            })
+            .sum::<usize>();
+        let total = match *group {
+            "queue" => old["queue"].as_array().map_or(0, Vec::len),
+            "statistics" => old["journal"]
+                .as_array()
+                .map_or(0, Vec::len)
+                .max(old["counts"]["played"].as_u64().unwrap_or(0) as usize),
+            _ => count,
+        };
+        if total > 0 {
+            result[*group] = json!(total);
+        }
+    }
+    Ok(result)
+}
+fn transfer(c: &Connection, owner: i64, request: &Value) -> Result<()> {
+    let old = device_value(c, "source")?;
+    let mut patch = json!({});
+    let current = read_state(c)?;
+    let groups = request["groups"].as_array().ok_or("select categories")?;
+    for (group, keys) in GROUPS {
+        if !groups.iter().any(|g| g == group) {
+            continue;
+        }
+        if c.execute(
+            "INSERT OR IGNORE INTO device.transferred(category,owner) VALUES(?,?)",
+            params![group, owner],
+        )? == 0
+        {
+            continue;
+        }
+        if *group == "queue"
+            && current["queue"].as_array().is_some_and(|q| !q.is_empty())
+            && request["replace"] != true
+        {
+            return Err("queue conflict".into());
+        }
+        for k in *keys {
+            let Some(value) = old.get(*k) else { continue };
+            let mut merged = value.clone();
+            if let Some(extra) = merged.as_array_mut() {
+                if *k == "lists" {
+                    for item in extra.iter_mut() {
+                        item["shared"] = json!(false);
+                    }
+                }
+                if *k != "queue" {
+                    let mut items = current[*k].as_array().cloned().unwrap_or_default();
+                    if matches!(*k, "likes" | "lists" | "rules" | "folders") {
+                        let key = |v: &Value| {
+                            if *k == "folders" {
+                                v.clone()
+                            } else {
+                                v["id"].clone()
+                            }
+                        };
+                        let mut seen: std::collections::HashSet<_> =
+                            items.iter().map(key).collect();
+                        items.extend(extra.drain(..).filter(|v| {
+                            let id = key(v);
+                            id.is_null() || seen.insert(id)
+                        }));
+                    } else {
+                        items.append(extra);
+                    }
+                    *extra = items;
+                }
+            } else if *k == "counts" {
+                for key in ["played", "failed", "replaced"] {
+                    merged[key] = json!(
+                        merged[key]
+                            .as_u64()
+                            .unwrap_or(0)
+                            .saturating_add(current[*k][key].as_u64().unwrap_or(0))
+                    );
+                }
+            } else if matches!(
+                *k,
+                "following" | "choices" | "edits" | "albumEdits" | "trackEq"
+            ) && let (Some(a), Some(b)) =
+                (merged.as_object_mut(), current[*k].as_object())
+            {
+                a.extend(b.clone());
+            }
+            patch[*k] = merged;
+        }
+        if *group == "statistics" {
+            c.execute("INSERT OR IGNORE INTO play_events SELECT id,?,track_key,source,started_ms FROM device.old_events",[owner])?;
+            c.execute(
+                "INSERT OR IGNORE INTO listen_intervals SELECT * FROM device.old_intervals",
+                [],
+            )?;
+        }
+        if *group == "history" && current.get("journal").is_none() && patch.get("journal").is_none()
+        {
+            patch["journal"] = json!([]);
+        }
+    }
+    if request["files"] == true {
+        c.execute(
+            "UPDATE device.locations SET owner=? WHERE owner IS NULL",
+            [owner],
+        )?;
+    } else if let Some(selected) = request["files"].as_array() {
+        for key in selected {
+            c.execute(
+                "UPDATE device.locations SET owner=? WHERE key=? AND owner IS NULL",
+                params![owner, key.as_str().ok_or("bad key")?],
+            )?;
+        }
+    }
+    if !patch.as_object().is_some_and(|o| o.is_empty()) {
+        update(c, owner, patch)?;
+    }
+    put(c, "groups", &available(c, &old)?)?;
+    put(c, "deferred", &json!(true))
+}
+
+fn cased_name_exists(c: &Connection, name: &str) -> Result<bool> {
+    let mut q = c.prepare("SELECT name FROM device.people WHERE identity IS NULL")?;
+    let key = name.to_lowercase();
+    for row in q.query_map([], |r| r.get::<_, String>(0))? {
+        if row?.to_lowercase() == key {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+impl Hub {
+    fn open(&mut self, legacy: &Path, info: Value) -> Result<Value> {
+        let dir = legacy.with_file_name("v6");
+        fs::create_dir_all(&dir)?;
+        let device = dir.join("device.sqlite3");
+        let mut registry = connect(&device)?;
+        if registry.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? > 1 {
+            return Err("device version".into());
+        }
+        registry.execute_batch(DEVICE)?;
+        let tx = registry.transaction()?;
+        let account = &info["account"];
+        let uid = account["uid"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| account["uid"].as_u64().map(|v| v.to_string()));
+        let online = uid.is_some();
+        let owner = if let Some(uid) = uid {
+            let name = account["name"].as_str().unwrap_or("Яндекс");
+            tx.query_row("INSERT INTO people(identity,name) VALUES(?,?) ON CONFLICT(identity) DO UPDATE SET name=excluded.name RETURNING id",params![uid,name],|r|r.get::<_,i64>(0))?
+        } else {
+            tx.query_row("SELECT id FROM people WHERE identity IS NULL AND id=CAST((SELECT data FROM device_values WHERE key='local') AS INTEGER)",[],|r|r.get(0)).optional()?.unwrap_or(1)
+        };
+        tx.commit()?;
+        drop(registry);
+        let path = dir.join(format!("profile-{owner}.sqlite3"));
+        let exists = path.try_exists()?;
+        let mut c = connect(&path)?;
+        if !exists || c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? == 0 {
+            let tx = c.transaction()?;
+            tx.execute_batch(SCHEMA)?;
+            tx.execute("INSERT INTO migrations(version) VALUES(1)", [])?;
+            save_playback(&tx, 0, &Value::Null)?;
+            tx.commit()?;
+        }
+        verify(&c)?;
+        c.execute(
+            "ATTACH DATABASE ? AS device",
+            [device.to_str().ok_or("bad device path")?],
+        )?;
+        let fresh = device_value(&c, "prepared")?.is_null();
+        let sql = legacy.join(DB);
+        let from_sql = fresh && sql.try_exists()?;
+        if fresh && !from_sql && !info["snapshot"].is_object() {
+            return Ok(json!({"needSnapshot":true}));
+        }
+        if from_sql {
+            let source =
+                Connection::open_with_flags(&sql, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            verify(&source)?;
+            c.execute(
+                "ATTACH DATABASE ? AS prior",
+                [sql.to_str().ok_or("legacy path")?],
+            )?;
+        }
+        if fresh {
+            let tx = c.transaction()?;
+            let (mut original, paths) = if from_sql {
+                let source =
+                    Connection::open_with_flags(&sql, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                (read_state(&source)?, read_paths(&source)?)
+            } else {
+                let path = legacy.join("files.json");
+                let bindings = if path.try_exists()? {
+                    serde_json::from_slice(&fs::read(path)?)?
+                } else {
+                    json!({})
+                };
+                (info["snapshot"].clone(), bindings)
+            };
+            tx.execute_batch(
+                "CREATE TABLE device.old_events AS SELECT * FROM main.play_events WHERE 0;
+                CREATE TABLE device.old_intervals AS SELECT * FROM main.listen_intervals WHERE 0;",
+            )?;
+            if from_sql {
+                tx.execute_batch(
+                    "INSERT INTO device.old_events SELECT * FROM prior.play_events;
+                INSERT INTO device.old_intervals SELECT * FROM prior.listen_intervals;",
+                )?;
+            }
+            bind(&tx, &paths, None)?;
+            put(&tx, "files", &original["files"].take())?;
+            put(&tx, "source", &original)?;
+            if device_value(&tx, "source")? != original {
+                return Err("import mismatch".into());
+            }
+            put(&tx, "groups", &available(&tx, &original)?)?;
+            put(&tx, "prepared", &json!(true))?;
+            tx.commit()?;
+            if from_sql {
+                c.execute("DETACH DATABASE prior", [])?;
+            }
+        }
+        self.epoch += 1;
+        self.db = Some(c);
+        self.owner = owner;
+        self.online = online;
+        self.summary()
+    }
+
+    fn summary(&self) -> Result<Value> {
+        let c = self.db.as_ref().ok_or("closed")?;
+        let name: String = c.query_row(
+            "SELECT name FROM device.people WHERE id=?",
+            [self.owner],
+            |r| r.get(0),
+        )?;
+        let mut people = Vec::new();
+        let mut q =
+            c.prepare("SELECT id,name FROM device.people WHERE identity IS NULL ORDER BY id")?;
+        for row in q.query_map([], |r| {
+            Ok(json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?}))
+        })? {
+            people.push(row?)
+        }
+        let mut shared = Vec::new();
+        let mut q=c.prepare("SELECT p.owner,u.name,p.data FROM device.published p JOIN device.people u ON p.owner=u.id WHERE p.owner<>? ORDER BY p.rowid DESC")?;
+        let mut rows = q.query([self.owner])?;
+        while let Some(row) = rows.next()? {
+            let mut item: Value = serde_json::from_str(row.get_ref(2)?.as_str()?)?;
+            item["owner"] = json!(row.get::<_, i64>(0)?);
+            item["by"] = json!(row.get::<_, String>(1)?);
+            shared.push(item);
+        }
+        let mut unowned = Vec::new();
+        let mut q = c.prepare("SELECT key FROM device.locations WHERE owner IS NULL")?;
+        for row in q.query_map([], |r| r.get::<_, String>(0))? {
+            unowned.push(row?)
+        }
+        let mut groups = device_value(c, "groups")?;
+        if groups.is_null() {
+            groups = available(c, &device_value(c, "source")?)?;
+            put(c, "groups", &groups)?;
+        }
+        Ok(
+            json!({"owner":self.owner,"online":self.online,"name":name,"epoch":self.epoch,
+         "people":people,"shared":shared,"groups":groups,"unowned":unowned,"deferred":device_value(c,"deferred")?==true}),
+        )
+    }
+    pub fn run(&mut self, legacy: &Path, cmd: &str, mut request: Value) -> Result<Value> {
+        if cmd == "profileOpen" {
+            return self.open(legacy, request);
+        }
+        if cmd == "profileInfo" {
+            return self.summary();
+        }
+        if cmd.starts_with("library") {
+            return self.library(cmd, &request);
+        }
+        if cmd.starts_with("backup") {
+            return self.backup(legacy, cmd, &request);
+        }
+        let owner = self.owner;
+        let c = self.db.as_mut().ok_or("profile is closed")?;
+        let tx = c.transaction()?;
+        let result = match cmd {
+            "storageRead" => state(&tx)?,
+            "cloudContext" => {
+                if !self.online || request["epoch"].as_u64() != Some(self.epoch) {
+                    return Err("unavailable account".into());
+                }
+                let uid: String = tx.query_row(
+                    "SELECT identity FROM device.people WHERE id=?",
+                    [owner],
+                    |r| r.get(0),
+                )?;
+                let mut context = json!({"uid":uid});
+                if request["op"] == "owned" {
+                    let mut q = tx.prepare("SELECT key FROM device.locations WHERE owner=?")?;
+                    let keys = q
+                        .query_map([owner], |r| r.get::<_, String>(0))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    context["keys"] = json!(keys);
+                }
+                if request["op"] == "upload" {
+                    let key = request["key"].as_str().ok_or("missing key")?;
+                    let path: String = tx.query_row(
+                        "SELECT path FROM device.locations WHERE owner=? AND key=?",
+                        params![owner, key],
+                        |r| r.get(0),
+                    )?;
+                    context["source"] = json!({"key":key,"path":path});
+                }
+                context
+            }
+            "mount" => {
+                let mut paths = json!({});
+                let mut q = tx.prepare("SELECT key,path FROM device.locations")?;
+                let mut rows = q.query([])?;
+                while let Some(row) = rows.next()? {
+                    paths[row.get::<_, String>(0)?] = json!(row.get::<_, String>(1)?);
+                }
+                paths
+            }
+            "listenSummary" => {
+                let from = request["from"].as_i64().ok_or("period start")?;
+                let to = request["to"].as_i64().ok_or("period end")?;
+                if from >= to {
+                    return Err("invalid period".into());
+                }
+                let (played,first):(i64,Option<i64>)=tx.query_row(
+                    "SELECT COALESCE(SUM(MIN(started_ms+played_ms,?2)-MAX(started_ms,?1)),0), MIN(started_ms)
+                    FROM listen_intervals WHERE started_ms<?2 AND started_ms+played_ms>?1 AND played_ms>0",
+                    params![from,to],|r|Ok((r.get(0)?,r.get(1)?)))?;
+                json!({"ms":played,"since":first})
+            }
+            _ => {
+                if request["epoch"].as_u64() != Some(self.epoch) {
+                    return Err("obsolete writer".into());
+                }
+                let value = request["value"].take();
+                match cmd {
+                    "bind" => bind(&tx, &value, Some(owner))?,
+                    "storageWrite" => update(&tx, owner, value)?,
+                    "deferImport" => put(&tx, "deferred", &json!(true))?,
+                    "importSelected" => transfer(&tx, owner, &value)?,
+                    "chooseLocal" => {
+                        if self.online {
+                            return Err("logout required".into());
+                        }
+                        let id = if let Some(name) = value.as_str() {
+                            let name = name.trim();
+                            if name.is_empty() || name.chars().count() > 36 {
+                                return Err("profile name".into());
+                            }
+                            if cased_name_exists(&tx, name)? {
+                                return Err("duplicate profile".into());
+                            }
+                            tx.execute("INSERT INTO device.people(name) VALUES(?)", [name])?;
+                            tx.last_insert_rowid()
+                        } else {
+                            tx.query_row(
+                                "SELECT id FROM device.people WHERE id=? AND identity IS NULL",
+                                [value.as_i64().ok_or("invalid local")?],
+                                |r| r.get::<_, i64>(0),
+                            )?
+                        };
+                        put(&tx, "local", &json!(id))?;
+                    }
+                    _ => return Err("invalid command".into()),
+                }
+                Value::Null
+            }
+        };
+        tx.commit()?;
+        Ok(result)
+    }
+}

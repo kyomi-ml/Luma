@@ -1,0 +1,824 @@
+import './host'
+import { createListening } from './listening.mjs'
+import { writer, storedValue } from './storage.mjs'
+import { useEffect, useRef, useState } from 'react'
+import { fresh, fingerprint } from './library.mjs'
+import { audioEngine, defaultEQ } from './audio'
+import { deviceEq, outputLevel, playRate, transitionSeconds } from './soundPlan.mjs'
+import { replan } from './mix.mjs'
+import { markSkipped } from './insights.mjs'
+import { addManual, continueQueue, moveQueue } from './queuePlan.mjs'
+export const { call } = window.music
+export const engine = audioEngine()
+export const clock = (s) =>
+  Number.isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '0:00'
+export const unique = (rows) => [...new Map(rows.map((x) => [x.id, x])).values()]
+export function saved(name, initial) {
+  const [value, set] = useState(() => storedValue(name, initial))
+  const previous = useRef(value)
+  useEffect(() => {
+    if (previous.current === value) return
+    previous.current = value
+    writer.put({ [name]: value })
+  }, [value, name])
+  return [value, set]
+}
+export function usePlayer({ resolve, notice, settings, chart, change }) {
+  const [privateTrack, markPrivate] = useState(false)
+  const [listening] = useState(() => createListening(writer.put))
+  const latestStart = useRef(null)
+  useEffect(() => {
+    if (settings.privateMode) {
+      latestStart.current = null
+      markPrivate(true)
+      listening.end()
+    }
+  }, [settings.privateMode])
+  const [queue, setQueue] = useState(() => storedValue('queue', []))
+  const [index, setIndex] = useState(() => storedValue('position', 0))
+  const [history, setHistory] = saved('history', [])
+  const [journal, setJournal] = saved('journal', () =>
+    history.filter((t) => !t.failed).map(({ title, artist, at }) => ({ title, artist, at })),
+  )
+  const [counts, setCounts] = saved('counts', { played: 0, replaced: 0, failed: 0 })
+  const [volume, storeVolume] = saved('volume', 0.7)
+  const [beforeMute, saveVolume] = saved('beforeMute', 0.65)
+  const [baseEq, storeEq] = saved('eq', defaultEQ)
+  const [customEq, saveEq] = saved('trackEq', {})
+  const [loop, setLoop] = useState({})
+  const analysis = useRef(null),
+    analyses = useRef({}),
+    prepared = useRef(),
+    resume = useRef(storedValue('resume', null))
+  const persistedQueue = useRef(queue)
+  const point = useRef(resume.current)
+  const [device, identify] = useState(null)
+  const [baseCenter, storeCenter] = saved('center', 0)
+  const profile = settings.outputs?.[device?.id] ?? settings.outputs?.[device?.name]
+  const output = device?.id && profile !== undefined && settings.outputSound?.[device.id]
+  const center =
+    Number.isFinite(output?.center) && Math.abs(output.center) <= 100 ? output.center : baseCenter
+  useEffect(() => engine.adjustCenter(center), [center])
+  const [repeat, setRepeat] = saved('repeat', 0)
+  const [shuffle, setShuffle] = saved('shuffle', false)
+  const [playId, setPlayId] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [tag, setTag] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [wave, setWave] = useState(false)
+  const [sleep, setSleep] = useState(null)
+  const finiteQueue = useRef(null)
+  const [goal, setGoal] = useState(null)
+  useEffect(() => {
+    if (typeof sleep !== 'number') return
+    const handle = setTimeout(
+      () => {
+        setSleep(null)
+        const current = event.current
+        if (current.playing || current.loading) current.toggle()
+        notice('Таймер сна завершён')
+      },
+      Math.max(0, sleep - Date.now()),
+    )
+    return () => clearTimeout(handle)
+  }, [sleep])
+  const event = useRef({})
+  const serial = useRef(0),
+    startedSource = useRef(null),
+    lastStart = useRef(null)
+  const active = resolve(queue[index])
+  const selected = active || resolve(chart[0])
+  const specific = active && customEq[active.id]
+  const localEq = deviceEq(output, baseEq)
+  const eq = specific || localEq
+  const adjusted = profile !== undefined ? { ...eq, profile } : eq
+  const sound = useRef()
+  sound.current = settings.outputSound || {}
+  function setDevice(next) {
+    const target = outputLevel(settings, next, volume, beforeMute)
+    identify(next)
+    storeVolume(target.volume)
+    saveVolume(target.beforeMute)
+    engine.volume(target.volume)
+    if (next.id && settings.lastSoundOutput !== next.id) change({ lastSoundOutput: next.id })
+  }
+  function rememberOutput(on) {
+    if (!device?.id) return
+    const outputs = { ...settings.outputs }
+    const outputSound = { ...sound.current }
+    if (on) {
+      outputs[device.id] = profile ?? localEq.profile ?? ''
+      outputSound[device.id] = { eq: localEq, center, volume: volume || beforeMute }
+    } else {
+      delete outputs[device.name]
+      delete outputs[device.id]
+      delete outputSound[device.id]
+    }
+    sound.current = outputSound
+    change({ outputs, outputSound })
+  }
+  function updateOutput(patch) {
+    if (!device?.id || profile === undefined) return false
+    const current = sound.current[device.id] || { eq: localEq, center, volume: volume || beforeMute }
+    sound.current = { ...sound.current, [device.id]: { ...current, ...patch } }
+    change({ outputSound: sound.current })
+    return true
+  }
+  function setVolume(value) {
+    if (!Number.isFinite(value)) return
+    const level = Math.min(1, Math.max(0, value))
+    if (level) updateOutput({ volume: level })
+    else if (volume) saveVolume(volume)
+    storeVolume(level)
+  }
+  function setCenter(next) {
+    if (!updateOutput({ center: next })) storeCenter(next)
+  }
+  function setEq(next) {
+    if (specific) saveEq((old) => ({ ...old, [active.id]: next }))
+    else if (!updateOutput({ eq: next })) storeEq(next)
+  }
+  function toggleEq(enable) {
+    if (active)
+      saveEq((old) => {
+        const next = { ...old }
+        if (enable) next[active.id] = eq
+        else delete next[active.id]
+        return next
+      })
+  }
+  useEffect(() => {
+    engine.pitch(eq.pitch || 0)?.catch(() => notice('Не удалось изменить тональность'))
+  }, [eq.pitch])
+  useEffect(() => {
+    if (!loop.b || !playing) return
+    const id = setInterval(() => {
+      if (engine.current.currentTime >= loop.b) seek(loop.a)
+    }, 40)
+    return () => clearInterval(id)
+  }, [loop, playing, playId])
+  // The slot and resume point always travel together. Ordinary ticks never rewrite the list.
+  useEffect(() => {
+    if (privateTrack || settings.privateMode) return
+    const checkpoint = () => {
+      listening.save()
+      if (settings.resume === false || !active) point.current = null
+      else if (duration && lastStart.current === active.id) {
+        const t = engine.current.currentTime
+        if (Number.isFinite(t) && t >= 0) point.current = { id: active.id, time: t >= duration - 1 ? 0 : t }
+      }
+      const patch = { position: index, resume: point.current }
+      if (persistedQueue.current !== queue) {
+        patch.queue = queue
+        persistedQueue.current = queue
+      }
+      writer.put(patch)
+    }
+    checkpoint()
+    const timer = playing ? setInterval(checkpoint, 2000) : null
+    window.addEventListener('checkpoint', checkpoint)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('checkpoint', checkpoint)
+    }
+  }, [
+    queue,
+    index,
+    playId,
+    playing,
+    active?.id,
+    duration,
+    privateTrack,
+    settings.privateMode,
+    settings.resume,
+  ])
+  useEffect(() => {
+    let valid = true
+    prepared.current = null
+    if (
+      !playing ||
+      !(settings.gapless || settings.adaptiveTransition) ||
+      ((shuffle || repeat === 2) && finiteQueue.current !== queue) ||
+      !queue[index + 1]
+    )
+      return
+    const next = resolve(queue[index + 1])
+    const timer = setTimeout(
+      async () => {
+        try {
+          const source = next.file
+            ? { url: await call('fileUrl', next.file), tag: next.format || 'Файл' }
+            : await call('stream', next.id, !!next.audio, next.quality || settings.quality)
+          if (valid) {
+            prepared.current = { id: next.id, source }
+            engine.prepare(source.url)
+          }
+        } catch {}
+      },
+      Math.max(500, ((duration - elapsed - 12) * 1000) / (settings.slowed ? 0.8 : settings.rate)),
+    )
+    return () => {
+      valid = false
+      clearTimeout(timer)
+    }
+  }, [
+    playId,
+    playing,
+    duration,
+    index,
+    shuffle,
+    repeat,
+    queue,
+    settings.gapless,
+    settings.adaptiveTransition,
+    settings.slowed,
+    settings.quality,
+    settings.rate,
+  ])
+  useEffect(() => engine.volume(volume), [volume])
+  useEffect(
+    () => engine.configure(settings.slowed ? { ...adjusted, effect: 'Реверберация' } : adjusted),
+    [eq, settings.slowed, profile],
+  )
+  const rate = playRate(settings)
+  useEffect(() => {
+    if (!settings.normalize) {
+      engine.normalize(false)
+      return
+    }
+    if (!playing) return
+    engine.normalize(true)
+    const timer = setInterval(() => engine.normalize(true), 160)
+    return () => clearInterval(timer)
+  }, [playing, settings.normalize])
+  useEffect(() => {
+    if (!goal || goal.edited || !playing || loading || finiteQueue.current !== queue) return
+    const planned = replan(
+      goal,
+      queue,
+      index,
+      settings,
+      analyses.current,
+      engine.current.currentTime,
+      duration,
+    )
+    if (planned !== queue) {
+      finiteQueue.current = planned
+      setQueue(planned)
+    }
+  }, [
+    goal,
+    playing,
+    loading,
+    rate,
+    settings.fade,
+    settings.gapless,
+    settings.autoDJ,
+    settings.adaptiveTransition,
+    settings.trimLong,
+    settings.skipSilence,
+  ])
+  const djFade = useRef(5)
+  useEffect(() => {
+    if (!playing || !settings.autoDJ) return
+    const bins = new Uint8Array(8),
+      beats = []
+    let last = 0,
+      avg = 80
+    const timer = setInterval(() => {
+      engine.spectrum.getByteFrequencyData(bins)
+      const power = (bins[1] + bins[2] + bins[3]) / 3,
+        now = performance.now()
+      avg = avg * 0.88 + power * 0.12
+      if (power > avg * 1.14 && power > 70 && now - last > 320) {
+        const dt = now - last
+        last = now
+        if (dt < 880) {
+          beats.push(dt)
+          if (beats.length > 16) beats.shift()
+          const beat = [...beats].sort((a, b) => a - b)[Math.floor(beats.length / 2)]
+          if (beats.length > 3) djFade.current = (8 * beat) / 1000
+        }
+      }
+    }, 45)
+    return () => clearInterval(timer)
+  }, [playing, settings.autoDJ, active?.id])
+  useEffect(() => {
+    engine.current.playbackRate = rate
+    engine.current.preservesPitch = !settings.slowed
+  }, [rate, settings.slowed])
+  function record(t, source, failed = false) {
+    if (event.current.settings.privateMode || settings.privateMode) return
+    if (!failed) {
+      const row = { title: t.title, artist: t.artist, at: Date.now(), skipped: false }
+      latestStart.current = row
+      setJournal((j) => [row, ...j].slice(0, 12000))
+    }
+    setHistory((h) => [{ ...t, at: Date.now(), source, failed }, ...h].slice(0, 350))
+    setCounts((c) => ({
+      played: c.played + Number(!failed),
+      replaced: c.replaced + Number(!failed && !!t.changed),
+      failed: c.failed + Number(failed),
+    }))
+  }
+  const interrupted = useRef(null)
+  async function play(list, i = 0, radio = false, transition = false, restoreAt = null) {
+    if (!list[i]) return
+    if (list !== finiteQueue.current) {
+      finiteQueue.current = null
+      setGoal(null)
+    }
+    if (sleep === 'track' && list[i].id !== active?.id) setSleep(null)
+    const key = ++serial.current
+    if (restoreAt === null) listening.end()
+    setPlayId(key)
+    proposal.current = null
+    suggest(null)
+    lastStart.current = null
+    const t = resolve(list[i])
+    setLoop({})
+    analysis.current = null
+    const startAt =
+      restoreAt !== null
+        ? restoreAt
+        : list === queue &&
+            i === index &&
+            resume.current?.id === t.id &&
+            !settings.privateMode &&
+            settings.resume !== false
+          ? resume.current.time
+          : 0
+    resume.current = null
+    point.current = startAt ? { id: t.id, time: startAt } : null
+    markPrivate(!!settings.privateMode)
+    setQueue(list)
+    setIndex(i)
+    setWave(radio)
+    setLoading(true)
+    setTag('')
+    setElapsed(0)
+    setDuration(0)
+    if (!transition) {
+      engine.pause()
+      setPlaying(false)
+    }
+    let source
+    try {
+      if (transition && prepared.current?.id === t.id) source = prepared.current.source
+      else if (t.file)
+        source = { url: await call('fileUrl', t.file), tag: t.format || (t.changed ? 'Своя версия' : 'Файл') }
+      else {
+        try {
+          source = await call('stream', t.id, !!t.audio, t.quality || settings.quality)
+        } catch (e) {
+          if (!t.audio || t.id.length >= 14) throw e
+          source = await call('stream', t.id, false, settings.quality)
+          notice('Оригинал недоступен. Играет версия Яндекса.')
+        }
+      }
+      if (serial.current !== key) return
+      setTag(source.tag)
+      try {
+        await engine.load(
+          source.url,
+          transition ? transitionSeconds(settings, active, t, analyses.current, djFade.current) : 0,
+          rate,
+          settings.slowed,
+          settings.autoDJ || settings.adaptiveTransition,
+        )
+      } catch (e) {
+        const preferred = source.preferred
+        if (serial.current !== key || t.file || (!preferred && (!t.audio || t.id.length >= 14))) throw e
+        source = await call('stream', t.id, false, preferred ? 320 : settings.quality)
+        if (serial.current !== key) return
+        notice(
+          preferred
+            ? 'Выбрано следующее доступное качество.'
+            : 'Ошибка загрузки оригинала. Играет версия Яндекса.',
+        )
+        setTag(source.tag)
+        await engine.load(source.url, 0, rate, settings.slowed)
+      }
+      if (serial.current !== key) return
+      setDuration(Number.isFinite(engine.current.duration) ? engine.current.duration : t.seconds || 0)
+      if (startAt > 0 && startAt < engine.current.duration - 1) engine.current.currentTime = startAt
+      startedSource.current = { file: t.file, audio: t.audio }
+      lastStart.current = t.id
+      setPlaying(true)
+      if (restoreAt !== null) listening.resume()
+      else {
+        if (!settings.privateMode && !event.current.settings.privateMode) listening.begin(t.id, source.tag)
+        record(t, source.tag)
+      }
+      if (navigator.mediaSession) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: t.title,
+          artist: t.artist,
+          album: t.album || '',
+          artwork: t.cover ? [{ src: t.cover }] : [],
+        })
+      }
+    } catch (e) {
+      if (key === serial.current) {
+        engine.pause()
+        setPlaying(false)
+        setTag('Ошибка')
+        record(t, 'Ошибка', true)
+        notice(
+          e.message.includes('Unsupported') || e.name === 'NotSupportedError'
+            ? 'Не удалось воспроизвести запись'
+            : e.message,
+        )
+      }
+    } finally {
+      if (key === serial.current) setLoading(false)
+    }
+  }
+  async function toggle() {
+    if (loading) {
+      serial.current++
+      engine.pause()
+      setLoading(false)
+      setPlaying(false)
+      return
+    }
+    if (playing) {
+      serial.current++
+      engine.pause()
+      setPlaying(false)
+      return
+    }
+    if (!active) return play(chart)
+    if (lastStart.current !== active.id || engine.current.error || engine.current.ended)
+      return play(queue, index, wave)
+    await engine.ctx.resume()
+    engine.current.play().catch(() => play(queue, index, wave))
+  }
+  // Proposals are transient until played. Removing one never rewrites the user's queue.
+  const proposal = useRef(null)
+  const [suggested, suggest] = useState(null)
+  const atEnd = queue.length > 0 && index === queue.length - 1
+  const canSuggest =
+    atEnd && settings.autoplay && !repeat && !shuffle && queue !== finiteQueue.current && sleep !== 'track'
+  function nextOffer() {
+    const method = wave ? 'wave' : 'similar'
+    const token = [playId, method, settings.noRepeat, !!settings.privateMode].join('/')
+    if (proposal.current?.token === token) return proposal.current
+    const offer = { token, reason: method, rows: [] }
+    proposal.current = offer
+    offer.task = (async () => {
+      let rows = []
+      if (!active.file && !String(active.id).startsWith('local-')) {
+        try {
+          rows = await call(method, active.id)
+        } catch {}
+      }
+      const eligible = (list) =>
+        fresh(list, journal, settings.noRepeat).filter((t) => t?.id && !t.unavailable && t.id !== active.id)
+      offer.rows = eligible(rows)
+      if (!offer.rows.length) {
+        offer.reason = 'chart'
+        offer.rows = eligible(chart)
+          .sort(() => Math.random() - 0.5)
+          .slice(0, 12)
+      }
+      if (proposal.current === offer) suggest(offer.rows[0] || null)
+    })()
+    return offer
+  }
+  useEffect(() => {
+    if (!canSuggest || !active) {
+      proposal.current = null
+      suggest(null)
+      return
+    }
+    if (!playing || loading) return
+    const timer = setTimeout(nextOffer, 1200)
+    return () => clearTimeout(timer)
+  }, [playing, loading, playId, canSuggest, settings.noRepeat, settings.privateMode])
+  async function step(delta = 1, automatic = false) {
+    if (automatic && sleep === 'track') {
+      setSleep(null)
+      setPlaying(false)
+      notice('Таймер сна завершён')
+      return
+    }
+    if (!queue.length) return play(chart)
+    if (delta < 0 && elapsed > 4) {
+      seek(0)
+      return
+    }
+    if (delta > 0 && finiteQueue.current === queue && index === queue.length - 1) {
+      if (!automatic) return notice('Конец микса')
+      setGoal(null)
+      setPlaying(false)
+      notice('Микс завершён')
+      return
+    }
+    if (automatic && repeat === 2 && queue !== finiteQueue.current) return play(queue, index, wave)
+    let target = index + delta
+    if (
+      shuffle &&
+      queue !== finiteQueue.current &&
+      queue.length > 1 &&
+      delta > 0 &&
+      !queue[target]?.queuedByHand
+    )
+      target = (index + 1 + Math.floor(Math.random() * (queue.length - 1))) % queue.length
+    if (automatic && settings.noRepeat && wave && queue !== finiteQueue.current) {
+      const available = new Set(fresh(queue, journal, settings.noRepeat).map(fingerprint))
+      while (
+        target < queue.length &&
+        !queue[target].queuedByHand &&
+        !available.has(fingerprint(queue[target]))
+      )
+        target++
+    }
+    const markSkip = () => {
+      if (
+        automatic ||
+        delta < 1 ||
+        privateTrack ||
+        settings.privateMode ||
+        !lastStart.current ||
+        duration - engine.current.currentTime <= 3
+      )
+        return
+      const start = latestStart.current
+      setJournal((j) => markSkipped(j, start))
+    }
+    if ((target >= 0 && target < queue.length) || repeat === 1) markSkip()
+    if (target >= 0 && target < queue.length) return play(queue, target, wave, automatic)
+    if (delta < 0 || repeat === 1) return play(queue, delta < 0 ? queue.length - 1 : 0, wave, automatic)
+    if (settings.autoplay) {
+      const key = ++serial.current
+      setLoading(true)
+      const offer = nextOffer()
+      await offer.task
+      if (serial.current !== key) return
+      setLoading(false)
+      const live = event.current
+      if (!live.settings.autoplay || live.queue[live.index]?.id !== queue[index]?.id) return
+      const next = continueQueue(live.queue, live.index, offer.rows, offer.reason, live.queue !== queue)
+      if (next) {
+        markSkip()
+        return play(next.queue, next.index, wave, automatic)
+      }
+    }
+    if (!automatic) notice('Конец очереди')
+  }
+  function seek(t) {
+    const end = Number.isFinite(engine.current.duration) ? engine.current.duration : duration
+    if (!end) return
+    engine.current.currentTime = Math.max(0, Math.min(t, end))
+    setElapsed(engine.current.currentTime)
+    window.dispatchEvent(new Event('checkpoint'))
+  }
+  function manualQueue(update) {
+    const current = event.current.queue
+    const next = typeof update === 'function' ? update(current) : update
+    if (next === current) return
+    if (finiteQueue.current === current) {
+      finiteQueue.current = next
+      setGoal((g) => g && { ...g, pool: [], edited: true })
+    }
+    setQueue(next)
+  }
+  function editQueue(from, to) {
+    const next = moveQueue(queue, index, from, to)
+    if (!next) return
+    setIndex(next.index)
+    manualQueue(next.queue)
+  }
+  event.current = {
+    duration,
+    loop,
+    step,
+    toggle,
+    seek,
+    loading,
+    settings,
+    repeat: queue === finiteQueue.current ? 0 : repeat,
+    queue,
+    index,
+    wave,
+    sleep,
+    playing,
+  }
+  useEffect(() => {
+    const session = navigator.mediaSession
+    const handlers = {
+      play: () => {
+        if (!event.current.playing) event.current.toggle()
+      },
+      pause: () => {
+        if (event.current.playing) event.current.toggle()
+      },
+      previoustrack: () => event.current.step(-1),
+      nexttrack: () => event.current.step(),
+      seekto: (d) => event.current.seek(d.seekTime),
+    }
+    for (const [name, fn] of Object.entries(handlers)) session?.setActionHandler(name, fn)
+    for (const { audio } of engine.tracks) {
+      audio.onplaying = () => {
+        if (audio === engine.current && !audio.paused) {
+          listening.resume()
+          setPlaying(true)
+        }
+      }
+      audio.onwaiting = audio.onseeking = () => {
+        if (audio === engine.current) listening.pause()
+      }
+      audio.onseeked = () => {
+        if (audio === engine.current && !audio.paused && audio.readyState >= 3) listening.resume()
+      }
+      audio.onpause = () => {
+        if (audio === engine.current && audio.paused) {
+          listening.pause()
+          setPlaying(false)
+        }
+      }
+      audio.ondurationchange = () => {
+        if (audio === engine.current && Number.isFinite(audio.duration)) setDuration(audio.duration)
+      }
+      audio.ontimeupdate = () => {
+        if (audio !== engine.current) return
+        const e = event.current
+        setElapsed(audio.currentTime)
+        const end = Number.isFinite(audio.duration) ? audio.duration : e.duration
+        const info = analysis.current
+        const trim = info && (e.settings.trimLong ? info.outro : e.settings.skipSilence ? info.last : 0)
+        const next = e.queue[e.index + 1]
+        if (
+          trim &&
+          !next &&
+          finiteQueue.current === e.queue &&
+          audio.currentTime >= trim &&
+          !audio.paused &&
+          !e.loading &&
+          !e.loop.b &&
+          lastStart.current
+        ) {
+          lastStart.current = null
+          engine.pause()
+          e.step(1, true)
+          return
+        }
+        const fade = transitionSeconds(e.settings, e.queue[e.index], next, analyses.current, djFade.current)
+        if (
+          !audio.paused &&
+          !e.loop.b &&
+          end > 8 &&
+          (trim || end) - audio.currentTime < fade * audio.playbackRate &&
+          (fade > 0 || trim) &&
+          e.sleep !== 'track' &&
+          !e.loading &&
+          e.repeat !== 2 &&
+          e.index + 1 < e.queue.length &&
+          lastStart.current
+        ) {
+          e.step(1, true)
+        }
+      }
+      audio.onended = () => {
+        if (audio === engine.current && !event.current.loading && lastStart.current)
+          event.current.step(1, true)
+      }
+    }
+    return () => {
+      for (const name of Object.keys(handlers)) session?.setActionHandler(name, null)
+    }
+  }, [])
+  useEffect(() => {
+    // A prepared track can start before React commits the new slot. Only reload a changed
+    // version of the active recording, never clear the transport state of a fresh handover.
+    const started = startedSource.current
+    if (!active || !started || active.id !== lastStart.current) return
+    if (active.file === started.file && active.audio === started.audio) return
+    if (playing) play(queue, index, wave)
+    else lastStart.current = null
+  }, [active?.file, active?.audio])
+  return {
+    playId,
+    disconnect() {
+      prepared.current = null
+      if (!active || interrupted.current || (!playing && !loading && !lastStart.current)) return
+      const time = engine.current.currentTime || elapsed || 0
+      interrupted.current = { key: ++serial.current, id: active.id, time, autoplay: playing }
+      window.dispatchEvent(new Event('checkpoint'))
+      listening.pause()
+      engine.pause()
+      setLoading(false)
+      setPlaying(false)
+      lastStart.current = null
+      resume.current = { id: active.id, time }
+    },
+    reconnect() {
+      const old = interrupted.current
+      interrupted.current = null
+      if (old && old.key === serial.current && old.id === active?.id && old.autoplay)
+        play(queue, index, wave, false, old.time)
+    },
+    device,
+    setDevice,
+    rememberOutput,
+    analyses,
+    goal,
+    finite: queue === finiteQueue.current,
+    suggestion:
+      canSuggest && suggested && proposal.current
+        ? { ...suggested, suggestion: proposal.current.reason }
+        : null,
+    dismissSuggestion() {
+      const offer = proposal.current
+      if (!offer || !suggested) return
+      offer.rows = offer.rows.filter((t) => t.id !== suggested.id)
+      suggest(offer.rows[0] || null)
+    },
+    loop,
+    setLoop,
+    analysis,
+    toggleEq,
+    specific,
+    profile,
+    baseEq,
+    baseCenter,
+    storeCenter,
+    storeEq,
+    rate,
+    queue,
+    setQueue: manualQueue,
+    enqueue(item, next = false) {
+      manualQueue(addManual(queue, index, item, next))
+    },
+    activeRaw: queue[index],
+    restoreQueue(list, slot) {
+      manualQueue(list)
+      setIndex(slot)
+    },
+    keepCurrent() {
+      manualQueue([queue[index]])
+      setIndex(0)
+    },
+    index,
+    active,
+    selected,
+    sleep,
+    setSleep,
+    watchSelection() {
+      const current = serial.current
+      return () => serial.current === current
+    },
+    playMix(rows, deadline = null) {
+      finiteQueue.current = rows
+      setGoal(deadline)
+      play(rows)
+    },
+    play,
+    step,
+    seek,
+    playing,
+    toggle,
+    loading,
+    tag,
+    reportFormat({ url, label }) {
+      if (engine.current.src === url) setTag(label)
+    },
+    elapsed,
+    duration,
+    wave,
+    editQueue,
+    volume,
+    setVolume,
+    toggleMute() {
+      setVolume(volume ? 0 : beforeMute)
+    },
+    repeat: queue === finiteQueue.current ? 0 : repeat,
+    setRepeat(value) {
+      finiteQueue.current = null
+      setGoal(null)
+      setRepeat(value)
+    },
+    shuffle: queue === finiteQueue.current ? false : shuffle,
+    setShuffle(value) {
+      finiteQueue.current = null
+      setGoal(null)
+      setShuffle(value)
+    },
+    eq,
+    setEq,
+    center,
+    setCenter,
+    history,
+    journal,
+    clearHistory() {
+      listening.clear()
+      setJournal([])
+      setHistory([])
+      setCounts({ played: 0, replaced: 0, failed: 0 })
+    },
+    counts,
+  }
+}

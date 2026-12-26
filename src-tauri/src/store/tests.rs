@@ -1,0 +1,346 @@
+use super::*;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+fn fixture() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "nosociety-db-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn second_occurrence_and_checkpoint_are_atomic() -> Result<()> {
+    let dir = fixture();
+    let mut store = Store::default();
+    let state = json!({"queue":[{"id":"a"},{"id":"b"},{"id":"a"}],"position":2,
+        "resume":{"id":"a","time":80},"lists":[{"id":"p","tracks":[{"id":"b"},{"id":"b"}]}],
+        "volume":0,"settings":{"updates":false}});
+    let initial = store.run(&dir, "storageImport", state)?;
+    let c = store.conn.as_mut().unwrap();
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM tracks", [], |r| r.get::<_, i64>(0))?,
+        2
+    );
+    let id = c.query_row("SELECT current_id FROM playback", [], |r| {
+        r.get::<_, i64>(0)
+    })?;
+    {
+        let tx = c.transaction()?;
+        apply(&tx, &json!({"position":1,"queue":[{"id":"b"},{"id":"c"}]}))?;
+        // Simulate cancellation before commit.
+    }
+    assert!(
+        store
+            .run(
+                &dir,
+                "storageWrite",
+                json!({"queue":[{"id":"d"}],"position":4})
+            )
+            .is_err()
+    );
+    assert_eq!(
+        Store::default().run(&dir, "storageRead", Value::Null)?,
+        initial
+    );
+    store.run(
+        &dir,
+        "storageWrite",
+        json!({"position":2,"resume":{"id":"a","time":81}}),
+    )?;
+    let c = store.conn.as_ref().unwrap();
+    assert_eq!(
+        id,
+        c.query_row("SELECT current_id FROM playback", [], |r| r
+            .get::<_, i64>(0))?
+    );
+    drop(store);
+    let new = Store::default().run(&dir, "storageImport", json!({}))?;
+    assert_eq!(new["resume"]["time"], 81);
+    assert_eq!(new["position"], 2);
+    let restored = fixture();
+    fs::copy(dir.join(BACKUP), restored.join(DB))?;
+    assert_eq!(
+        Store::default().run(&restored, "storageRead", Value::Null)?,
+        initial
+    );
+    Ok(())
+}
+
+#[test]
+fn staging_and_path_recovery() -> Result<()> {
+    let dir = fixture();
+    let legacy = dir.join("files.json");
+    fs::write(&legacy, b"{")?;
+    let mut db = Store::default();
+    assert!(db.run(&dir, "storageImport", json!({})).is_err());
+    assert!(!dir.join(DB).exists());
+    fs::write(&legacy, br#"{"clip":"track.wav"}"#)?;
+    assert!(
+        db.run(&dir, "storageImport", json!({"lists":[{"tracks":42}]}))
+            .is_err()
+    );
+    assert!(!dir.join(DB).exists());
+    db.run(&dir, "storageImport", json!({}))?;
+    db.run(&dir, "bind", json!({"other":"B.wav"}))?;
+    assert!(db.run(&dir, "bind", json!({"clip":"C.wav"})).is_err());
+    assert_eq!(
+        db.run(&dir, "mount", Value::Null)?,
+        json!({"clip":"track.wav","other":"B.wav"})
+    );
+    assert_eq!(fs::read_to_string(legacy)?, r#"{"clip":"track.wav"}"#);
+    Ok(())
+}
+
+#[test]
+fn rollback_if_disk_full() -> Result<()> {
+    let dir = fixture();
+    let mut db = Store::default();
+    let old = db.run(&dir, "storageImport", json!({"queue":[{"id":"a"}]}))?;
+    let c = db.conn.as_mut().unwrap();
+    let pages: i64 = c.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+    c.pragma_update(None, "max_page_count", pages)?;
+    let large = json!({"position":0,"queue":[{"id":"b","lyrics":"x".repeat(1024*1024)}]});
+    let error = db.run(&dir, "storageWrite", large).unwrap_err();
+    assert!(error.to_string().contains("full"), "{error}");
+    drop(db);
+    assert_eq!(Store::default().run(&dir, "storageRead", Value::Null)?, old);
+    Ok(())
+}
+
+#[test]
+#[ignore = "large synthetic profile"]
+fn capacity() -> Result<()> {
+    for size in [1900, 10_000, 100_000, 150_000] {
+        let dir = fixture();
+        let data:Vec<_>=(0..size).map(|i|json!({"id":i.to_string(),"title":format!("Трек {i}"),"artist":"Тест","seconds":120})).collect();
+        let t = Instant::now();
+        let mut initial = Store::default().run(&dir, "storageImport", json!({"files":data}))?;
+        let migration = t.elapsed();
+        assert_eq!(initial["files"], Value::Array(data));
+        let files = initial["files"].take();
+        let t = Instant::now();
+        let recovered = Store::default().run(&dir, "storageRead", Value::Null)?;
+        let reopen = t.elapsed();
+        assert_eq!(recovered["files"], files);
+        println!(
+            "{size} tracks: migration+backup {migration:?}, reopen {reopen:?}, {} bytes",
+            fs::metadata(dir.join(DB))?.len()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn resume_staging_only_with_matching_prefix() -> Result<()> {
+    let dir = fixture();
+    let mut db = Store::default();
+    let mut files: Vec<_> = (0..4097).map(|id| json!({"id":id})).collect();
+    files[4096] = Value::Null;
+    assert!(
+        db.run(&dir, "storageImport", json!({"files":files}))
+            .is_err()
+    );
+    let stage = dir.join("library-staging.sqlite3");
+    let staged = connect(&stage)?;
+    assert_eq!(get_rows(&staged, "files")?.as_array().unwrap().len(), 4096);
+    drop(staged);
+    assert!(!dir.join(DB).exists());
+    files[4096] = json!({"id":"last"});
+    assert_eq!(
+        db.run(&dir, "storageImport", json!({"files":files}))?["files"],
+        json!(files)
+    );
+    let c = db.conn.as_ref().unwrap();
+    assert_eq!(
+        c.query_row(
+            "SELECT min(id) FROM entries WHERE collection='files'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        1
+    );
+    let dir = fixture();
+    let mut db = Store::default();
+    assert!(
+        db.run(&dir, "storageImport", json!({"files":files,"lists":false}))
+            .is_err()
+    );
+    let revised = json!([{"id":"updated"}]);
+    assert_eq!(
+        db.run(&dir, "storageImport", json!({"files":revised}))?["files"],
+        revised
+    );
+    Ok(())
+}
+
+#[test]
+fn separate_starts_and_intervals() -> Result<()> {
+    let dir = fixture();
+    let mut db = Store::default();
+    db.run(&dir, "storageImport", json!({"counts":{"played":12}}))?;
+    let event = json!({"id":"one","track":"a","source":"file","started":1,"at":1,"played":1200});
+    db.run(&dir, "storageWrite", json!({"listening":{"x":event}}))?;
+    db.run(
+        &dir,
+        "storageWrite",
+        json!({"listening":{"x":event,"y":event}}),
+    )?;
+    let c = db.conn.as_ref().unwrap();
+    let stats = || {
+        c.query_row(
+            "SELECT count(DISTINCT event_id),sum(played_ms) FROM listen_intervals",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )
+    };
+    assert_eq!(stats()?, (1, 2400));
+    db.run(&dir, "storageWrite", json!({"clearListening":true}))?;
+    assert_eq!(
+        db.conn
+            .as_ref()
+            .unwrap()
+            .query_row("SELECT count(*) FROM listen_intervals", [], |r| r
+                .get::<_, i64>(0))?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn separate_profiles_share_files_and_only_published_lists() -> Result<()> {
+    let v5 = fixture().join("v5");
+    fs::create_dir(&v5)?;
+    let old = json!({"queue":[{"id":"a"},{"id":"b"},{"id":"a"}],"position":2,
+        "resume":{"id":"a","time":80},"lists":[{"id":"p","title":"Old","tracks":[{"id":"a"}]}],
+        "history":[{"id":"a"}],"journal":[{"title":"A"}],"counts":{"played":1},
+        "files":[{"id":"x","file":"x"}]});
+    let mut store = Store::default();
+    let source = store.run(&v5, "storageImport", old)?;
+    drop(store);
+    let mut hub = profiles::Hub::default();
+    let a = json!({"account":{"uid":71,"name":"A"}});
+    let b = json!({"account":{"uid":72,"name":"B"}});
+    let one = hub.run(&v5, "profileOpen", a.clone())?;
+    assert_eq!(one["groups"]["queue"], 3);
+    let req = |p: &Value, v: Value| json!({"epoch":p["epoch"],"value":v});
+    hub.run(&v5,"storageWrite",req(&one,json!({"settings":{"updates":false,"privateMode":true},"homeLayout":{"start":"files"},"queue":[{"id":"new"}],"position":0})))?;
+    assert!(
+        hub.run(
+            &v5,
+            "importSelected",
+            req(&one, json!({"groups":["history","queue"]}))
+        )
+        .is_err()
+    );
+    hub.run(
+        &v5,
+        "importSelected",
+        req(&one, json!({"groups":["history"]})),
+    )?;
+    let partial = hub.run(&v5, "storageRead", Value::Null)?;
+    assert_eq!(partial["journal"], json!([]));
+    assert_eq!(partial["history"], source["history"]);
+    assert_eq!(partial["queue"][0]["id"], "new");
+    let all = req(
+        &one,
+        json!({"groups":["queue","statistics","collections","history"],"replace":true}),
+    );
+    hub.run(&v5, "importSelected", all.clone())?;
+    hub.run(&v5, "importSelected", all)?;
+    let after = hub.run(&v5, "storageRead", Value::Null)?;
+    assert_eq!(after["counts"]["played"], 1);
+    assert_eq!(after["position"], 2);
+    assert_eq!(after["resume"]["time"], 80);
+    let two = hub.run(&v5, "profileOpen", b.clone())?;
+    assert_eq!(two["shared"], json!([]));
+    assert!(
+        hub.run(&v5, "storageWrite", req(&one, json!({"volume":1})))
+            .is_err()
+    );
+    assert!(hub.run(&v5, "chooseLocal", req(&two, json!(1))).is_err());
+    let other = hub.run(&v5, "storageRead", Value::Null)?;
+    assert_eq!(other["files"], source["files"]);
+    assert_eq!(other["settings"], json!({"updates":false}));
+    for key in ["queue", "history", "lists"] {
+        assert_eq!(other[key], json!([]));
+    }
+    assert!(other["homeLayout"].is_null());
+    let again = hub.run(&v5, "profileOpen", a.clone())?;
+    let mut lists = after["lists"].clone();
+    lists[0]["shared"] = json!(true);
+    hub.run(&v5, "storageWrite", req(&again, json!({"lists":lists})))?;
+    let shared = hub.run(&v5, "profileOpen", b.clone())?;
+    assert_eq!(shared["shared"][0]["by"], "A");
+    let again = hub.run(&v5, "profileOpen", a)?;
+    hub.run(&v5, "storageWrite", req(&again, json!({"lists":[]})))?;
+    assert_eq!(hub.run(&v5, "profileOpen", b)?["shared"], json!([]));
+    assert_eq!(
+        Store::default().run(&v5, "storageRead", Value::Null)?,
+        source
+    );
+    Ok(())
+}
+
+#[test]
+fn rejected_late_file_import_and_timed_listening() -> Result<()> {
+    let v5 = fixture().join("v5");
+    let mut hub = profiles::Hub::default();
+    let guest = hub.run(&v5, "profileOpen", json!({"snapshot":{}}))?;
+    let req = |p: &Value, v: Value| json!({"epoch":p["epoch"],"value":v});
+    let event = json!({"id":"track-start","track":"a","source":"file","started":1000,"at":1000,"played":1200});
+    hub.run(
+        &v5,
+        "storageWrite",
+        req(&guest, json!({"listening":{"x":event}})),
+    )?;
+    let period = json!({"from":1500,"to":2000});
+    assert_eq!(hub.run(&v5, "listenSummary", period.clone())?["ms"], 500);
+    hub.run(&v5, "chooseLocal", req(&guest, json!("Луна")))?;
+    let next = hub.run(&v5, "profileOpen", json!({}))?;
+    assert_eq!(next["name"], "Луна");
+    assert!(
+        hub.run(&v5, "chooseLocal", req(&next, json!("ЛУНА")))
+            .is_err()
+    );
+    assert!(
+        hub.run(&v5, "bind", req(&guest, json!({"a":"A.wav"})))
+            .is_err()
+    );
+    assert_eq!(hub.run(&v5, "mount", Value::Null)?, json!({}));
+    assert_eq!(hub.run(&v5, "listenSummary", period)?["ms"], 0);
+    Ok(())
+}
+
+#[test]
+fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
+    let dir = fixture();
+    let v5 = dir.join("v5");
+    fs::create_dir(&v5)?;
+    let mut hub = profiles::Hub::default();
+    let open = |id: u64| json!({"account":{"uid":id,"name":"Owner"},"snapshot":{}});
+    let a = hub.run(&v5, "profileOpen", open(77))?;
+    hub.run(
+        &v5,
+        "bind",
+        json!({"epoch":a["epoch"],"value":{"x":"track.wav"}}),
+    )?;
+    let request = |profile: &Value| json!({"epoch":profile["epoch"],"op":"upload","key":"x"});
+    assert_eq!(
+        hub.run(&v5, "cloudContext", request(&a))?["source"]["path"],
+        "track.wav"
+    );
+    let b = hub.run(&v5, "profileOpen", open(78))?;
+    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
+    assert!(hub.run(&v5, "cloudContext", request(&b)).is_err());
+    let local = hub.run(&v5, "profileOpen", json!({}))?;
+    assert!(hub.run(&v5, "cloudContext", request(&local)).is_err());
+    drop(hub);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

@@ -1,0 +1,116 @@
+.fileHealth,
+.healthFilters,
+.healthEditor label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.healthFilters {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.fileHealth input,
+.fileHealth select,
+.healthEditor input {
+  width: 100%;
+  border-radius: var(--control);
+}
+.fileHealth select {
+  max-width: 180px;
+  width: auto;
+  text-overflow: ellipsis;
+}
+.healthBar,
+.healthRow,
+.healthRow > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.healthBar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  min-height: 34px;
+}
+.healthBar > .healthMobile {
+  display: none;
+}
+.healthTabs > [data-glass-host] {
+  background: #ffffff0f;
+  box-shadow: var(--rim);
+}
+.healthRows {
+  max-height: min(390px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 4px;
+  margin: -4px 0;
+}
+.healthRow {
+  border-top: 1px solid var(--hair);
+  padding: 5px 6px;
+}
+.healthRow > button:first-child {
+  flex: 1;
+  text-align: left;
+  min-height: 48px;
+  padding: 3px 4px;
+  border-radius: var(--control);
+}
+.healthRow > button:first-child:hover {
+  background: #ffffff0e;
+}
+.healthRow > button svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.healthEditor label {
+  gap: 5px;
+}
+.healthSave {
+  padding: 14px;
+  gap: 8px;
+  border-radius: var(--panel);
+  border: 1px solid var(--hair);
+  background: #ffffff06;
+  overflow-wrap: anywhere;
+}
+.healthSave .healthBar,
+.healthEditor .healthBar {
+  justify-content: flex-end;
+}
+@media (max-width: 700px) {
+  .healthTabs {
+    display: none;
+  }
+  .healthBar > .healthMobile {
+    display: block;
+  }
+  .healthBar > select {
+    max-width: 100%;
+    flex: 1 1 120px;
+    padding-inline: 8px;
+  }
+  .healthBar:has(select) > input {
+    flex-basis: 100%;
+  }
+  .fileHealth .icon {
+    width: 40px;
+    height: 40px;
+  }
+  .healthSave .round,
+  .healthEditor .round {
+    padding-inline: 12px;
+  }
+  .healthRow {
+    padding-inline: 0;
+  }
+  .healthRow,
+  .healthRow > button:first-child {
+    gap: 6px;
+  }
+}

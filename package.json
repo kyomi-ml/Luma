@@ -1,0 +1,40 @@
+{
+  "name": "noctlume",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Серебристо-чёрный музыкальный плеер для Windows",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run package:win && npm start",
+    "start": "node scripts/start.mjs",
+    "build": "node scripts/icon.mjs && vite build",
+    "package:portable": "npm run package:win && node scripts/launcher.mjs && python scripts/portable.py",
+    "package:win": "npm run build && node scripts/build-native.mjs && node scripts/package-windows.mjs",
+    "test": "node scripts/check-mix.mjs && node scripts/check-library.mjs && node scripts/check-auth.mjs && node scripts/check-extras.mjs && node scripts/check-features.mjs && node scripts/check-storage.mjs && node scripts/check-health070.mjs && node scripts/check-folders070.mjs && node scripts/check-sound-next.mjs && node --test cloud/test.mjs scripts/check-cloud-client.mjs",
+    "test:ui":"node scripts/check-tauri.mjs"
+  },
+  "dependencies": {
+    "@dvxch/yandex-music": "0.4.3",
+    "@huggingface/tokenizers": "0.3.0",
+    "@primno/dpapi": "2.0.1",
+    "@ui-sdk/core": "0.1.0-beta.13",
+    "@ui-sdk/react": "0.1.0-beta.13",
+    "lucide-react": "1.95.0",
+    "music-metadata": "13.6.4",
+    "onnxruntime-node": "1.24.3",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "6.4.0",
+    "esbuild": "0.28.2",
+    "node-win-x64": "24.22.0",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3",
+    "rcedit": "5.0.2",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.5"
+  }
+}

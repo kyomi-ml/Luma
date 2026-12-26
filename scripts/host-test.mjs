@@ -1,0 +1,85 @@
+import { chromium } from 'playwright-core'
+import { spawn } from 'node:child_process'
+import { resolve, join } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { setTimeout as wait } from 'node:timers/promises'
+import { createServer } from 'node:net'
+import assert from 'node:assert/strict'
+export async function launch(test, opts = {}) {
+  const root = resolve('.cache/v05/qa-' + (opts.profile || Date.now()))
+  const path = resolve(opts.exe || 'release/noctlume-x64/noctlume.exe')
+  mkdirSync(root, { recursive: true })
+  const srv = createServer()
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok))
+  const port = srv.address().port
+  await new Promise((ok) => srv.close(ok))
+  const env = {
+    ...process.env,
+    LOCALAPPDATA: root,
+    APPDATA: root,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port + ' --mute-audio',
+    WEBVIEW2_USER_DATA_FOLDER: join(root, 'web'),
+  }
+  if (opts.defaultDir) delete env.WEBVIEW2_USER_DATA_FOLDER
+  if (opts.fixed)
+    env.WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = resolve(
+      '.cache/v05/edge/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.78.x64',
+    )
+  const child = spawn(path, [], { env, windowsHide: true, stdio: 'ignore' })
+  let browser, p
+  try {
+    const url = 'http://127.0.0.1:' + port
+    // The Portable launcher first expands ~700 MiB, which can exceed 45 s on a busy disk.
+    const deadline = Date.now() + (/Portable\.exe$/i.test(path) ? 180000 : 45000)
+    let ready = false
+    while (Date.now() < deadline) {
+      try {
+        const r = await fetch(url + '/json/list')
+        if ((await r.json()).some((x) => x.url.includes('tauri.localhost'))) {
+          ready = true
+          break
+        }
+      } catch {}
+      await wait(250)
+    }
+    assert(ready, 'WebView did not start in the isolated profile')
+    // WebView2 can advertise its first target before the CDP context is attached.
+    for (let attempt = 0; attempt < 3 && !p; attempt++) {
+      await wait(450)
+      browser = await chromium.connectOverCDP(url)
+      for (let i = 0; i < 50; i++) {
+        p = browser
+          .contexts()
+          .flatMap((c) => c.pages())
+          .find((page) => page.url().includes('tauri.localhost'))
+        if (p) break
+        await wait(100)
+      }
+      if (!p) await browser.close()
+    }
+    assert(p, 'WebView not found')
+    const errors = []
+    p.on('pageerror', (e) => errors.push(e.message.split('http')[0].slice(0, 120)))
+    p.setDefaultTimeout(9000)
+    await p.waitForSelector('main', { timeout: 60000 })
+    await test(p, p.context(), root, child.pid)
+    assert.deepEqual(errors, [])
+  } finally {
+    if (p && !p.isClosed())
+      await p
+        .evaluate(async () => {
+          await window.music.call('tray', false)
+          await window.music.call('window', 'close')
+        })
+        .catch(() => {})
+    await browser?.close()
+    // WebView2 can keep the profile open after the native window disappears.
+    // Wait for this isolated process to exit before opening another instance.
+    for(let i=0;i<60 && child.exitCode===null && !child.signalCode;i++)await wait(100)
+    if(child.exitCode===null && !child.signalCode) {
+      child.kill()
+      await new Promise(resolve=>{if(child.exitCode!==null||child.signalCode)return resolve();child.once('exit',resolve)})
+    }
+    await wait(1600)
+  }
+}

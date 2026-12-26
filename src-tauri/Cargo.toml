@@ -1,0 +1,23 @@
+[package]
+name = "noctlume"
+version = "1.0.0"
+edition = "2024"
+[build-dependencies]
+tauri-build = {version="2"}
+[dependencies]
+sha2 = "0.11"
+tauri = {version="2", features=["tray-icon","image-png","custom-protocol"]}
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+serde_json = "1"
+serde={version="1",features=["derive"]}
+tokio = {version="1",features=["sync","time"]}
+rfd="0.15"
+arboard={version="3",default-features=false}
+wasapi="=0.28.0"
+open="5"
+rusqlite = { version = "0.44", features = ["bundled"] }
+[profile.release]
+strip=true
+opt-level="s"
+codegen-units=16

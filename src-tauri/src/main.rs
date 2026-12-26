@@ -1,0 +1,499 @@
+#![windows_subsystem = "windows"]
+mod library;
+mod service;
+mod store;
+use std::sync::Arc;
+type Database = Arc<Mutex<store::profiles::Hub>>;
+async fn database(app: &AppHandle, op: &str, data: Value) -> Reply {
+    let store = app.state::<Database>().inner().clone();
+    let dir = app.state::<Ui>().dir.clone();
+    let op = op.to_owned();
+    tauri::async_runtime::spawn_blocking(move || {
+        store.lock().map_err(|_| "Хранилище недоступно".to_string())?
+            .run(&dir, &op, data).map_err(|_| match op.as_str() {
+                "importSelected" | "profileOpen" => "Не удалось открыть данные профиля. Проверьте исходную медиатеку и свободное место.".to_string(),
+                "backupRestore" => "Не удалось восстановить профиль. Проверьте целостность копии и свободное место.".to_string(),
+                "backupList" | "backupCreate" | "backupDelete" => "Копия недоступна. Проверьте место на диске и права на папку профиля.".to_string(),
+                "cloudContext" => "Для облака войдите в Яндекс и выберите файлы своего профиля.".to_string(),
+                "libraryCommit" => "Файлы изменились после проверки. Отмените задачу и повторите поиск.".to_string(),
+                "storageRead" => "Не удалось проверить базу медиатеки. Сохраните копию профиля перед восстановлением.".to_string(),
+                _ => "Не удалось сохранить данные. Проверьте свободное место и доступ к профилю.".to_string(),
+            })
+    }).await.map_err(|_| "Хранилище недоступно")?
+}
+use serde_json::{Value, json};
+use service::Service;
+use std::{
+    env, fs,
+    path::PathBuf,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+use tauri::{
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalSize, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+    menu::MenuBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+const WEB_ARGS: &str = "--disable-accelerated-video-decode --disable-accelerated-video-encode --autoplay-policy=no-user-gesture-required --disk-cache-size=67108864 --js-flags=--optimize-for-size";
+type Reply = Result<Value, String>;
+#[derive(Default)]
+struct Ui {
+    tray: AtomicBool,
+    ready: AtomicBool,
+    mini: Mutex<Option<(PhysicalSize<u32>, bool)>>,
+    dir: PathBuf,
+}
+fn send(app: &AppHandle, event: &str, data: Value) {
+    let _ = app.emit_to("main", "music", json!({"event":event,"data":data}));
+}
+fn reveal(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        send(app, "sound", json!("tray_show"))
+    }
+}
+fn control(w: &WebviewWindow, ui: &Ui, op: &str) -> tauri::Result<()> {
+    match op {
+        "close" => w.close()?,
+        "min" => w.minimize()?,
+        "max" => {
+            if w.is_maximized()? {
+                w.unmaximize()?
+            } else {
+                w.maximize()?
+            }
+        }
+        "fullscreen" | "exitFullscreen" | "toggleFullscreen" => {
+            let full = match op {
+                "toggleFullscreen" => !w.is_fullscreen()?,
+                _ => op == "fullscreen",
+            };
+            w.set_fullscreen(full)?;
+            send(w.app_handle(), "fullscreen", json!(full));
+        }
+        "tray" => w.hide()?,
+        "mini" => {
+            if w.is_fullscreen()? {
+                w.set_fullscreen(false)?;
+                send(w.app_handle(), "fullscreen", json!(false));
+            }
+            let mut state = ui.mini.lock().unwrap();
+            if let Some((size, max)) = state.take() {
+                w.set_always_on_top(false)?;
+                w.set_min_size(Some(LogicalSize::new(870, 600)))?;
+                w.set_size(size)?;
+                if max {
+                    w.maximize()?
+                }
+            } else {
+                let max = w.is_maximized()?;
+                if max {
+                    w.unmaximize()?
+                }
+                *state = Some((w.inner_size()?, max));
+                w.set_min_size(Some(LogicalSize::new(420, 104)))?;
+                w.set_size(LogicalSize::new(520, 115))?;
+                w.set_always_on_top(true)?;
+            }
+            send(w.app_handle(), "mini", json!(state.is_some()));
+        }
+        _ => {}
+    }
+    Ok(())
+}
+fn bind(app: &AppHandle, bindings: &Value) -> Result<(), String> {
+    let mut parsed = Vec::new();
+    for action in ["prev", "toggle", "next", "mute", "mini"] {
+        if let Some(key) = bindings[action].as_str().filter(|x| !x.is_empty()) {
+            if !key.contains('+') || key.len() > 60 {
+                return Err("Добавьте клавишу-модификатор".into());
+            }
+            let key = key
+                .parse::<Shortcut>()
+                .map_err(|_| "Проверьте сочетание клавиш")?;
+            if parsed.iter().any(|(_, k)| *k == key) {
+                return Err("Сочетания должны различаться".into());
+            }
+            parsed.push((action, key));
+        }
+    }
+    let g = app.global_shortcut();
+    g.unregister_all()
+        .map_err(|_| "Не удалось освободить клавиши")?;
+    for (action, key) in parsed {
+        if g.on_shortcut(key, move |app, _, ev| {
+            if ev.state == ShortcutState::Pressed {
+                send(app, "control", json!(action))
+            }
+        })
+        .is_err()
+        {
+            let _ = g.unregister_all();
+            return Err(format!("Сочетание {key} занято"));
+        }
+    }
+    Ok(())
+}
+fn default_output() -> Reply {
+    use wasapi::*;
+    initialize_mta()
+        .ok()
+        .map_err(|_| "Аудиосистема недоступна")?;
+    struct Apartment;
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            // SAFETY: balances the successful call above on this thread, after all devices drop.
+            unsafe { wasapi::deinitialize() }
+        }
+    }
+    let _apartment = Apartment;
+    let d = DeviceEnumerator::new()
+        .and_then(|d| d.get_default_device(Direction::Render))
+        .map_err(|_| "Устройство недоступно")?;
+    Ok(json!({"name":d.get_friendlyname().unwrap_or_default(),"id":d.get_id().unwrap_or_default()}))
+}
+#[tauri::command]
+async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
+    if window.label() != "main" {
+        return Err("Недоступно".into());
+    }
+    let app = window.app_handle();
+    let ui = app.state::<Ui>();
+    let svc = app.state::<Service>();
+    let arg = args[0].as_str().unwrap_or("");
+    match name.as_str() {
+        "profileOpen" => {
+            let account = svc.request("__identity", json!([])).await?;
+            let mut info = database(
+                app,
+                "profileOpen",
+                json!({"account":account,"snapshot":args[0]}),
+            )
+            .await?;
+            info["account"] = account;
+            return Ok(info);
+        }
+        "listenSummary" | "storageRead" | "storageWrite" | "profileInfo" | "chooseLocal"
+        | "deferImport" | "importSelected" => {
+            return database(
+                app,
+                &name,
+                args.get_mut(0).map(Value::take).unwrap_or_default(),
+            )
+            .await;
+        }
+        "cloud" => {
+            let req = &args[0]["request"];
+            let context = database(
+                app,
+                "cloudContext",
+                json!({"epoch":args[0]["epoch"],"op":req["op"],"key":req["key"]}),
+            )
+            .await?;
+            let reply = svc.request("__cloud", json!([context, req])).await?;
+            if req["op"] == "start" {
+                let url = reply["url"]
+                    .as_str()
+                    .filter(|s| s.starts_with("https://oauth.yandex.ru/authorize?"))
+                    .ok_or("Проверьте адрес входа")?;
+                open::that_detached(url).map_err(|_| "Не удалось открыть браузер")?;
+                return Ok(json!({"userCode":reply["userCode"]}));
+            }
+            return Ok(reply);
+        }
+        "storageMount" => {
+            let paths = database(app, "mount", Value::Null).await?;
+            let result = svc.request("__mount", json!([paths])).await?;
+            ui.ready.store(true, Ordering::Release);
+            return Ok(result);
+        }
+        "backupList" | "backupCreate" | "backupDelete" | "backupRestore" => {
+            return database(
+                app,
+                &name,
+                args.get_mut(0).map(Value::take).unwrap_or_default(),
+            )
+            .await;
+        }
+        n if n.starts_with("library") => {
+            return library::run(
+                &window,
+                n,
+                args.get_mut(0).map(Value::take).unwrap_or_default(),
+            )
+            .await;
+        }
+        n if n.starts_with("__") => return Err("Недоступно".into()),
+        "serviceRetry" => return svc.retry(),
+        "exitAfterSave" => {
+            svc.stop();
+            app.exit(0)
+        }
+        "showSaveError" => {
+            ui.tray.store(false, Ordering::Relaxed);
+            reveal(app);
+        }
+        "window" => control(&window, &ui, arg).map_err(|_| "Не удалось изменить окно")?,
+        "tray" => ui.tray.store(args[0] == true, Ordering::Relaxed),
+        "device" => {
+            return tauri::async_runtime::spawn_blocking(default_output)
+                .await
+                .map_err(|_| "Устройство недоступно")?;
+        }
+        "hotkeys" => bind(app, &args[0])?,
+        "copyCode" => {
+            let code = svc.request("copyCode", args).await?;
+            arboard::Clipboard::new()
+                .and_then(|mut c| c.set_text(code.as_str().unwrap_or_default()))
+                .map_err(|_| "Буфер обмена занят")?;
+            return Ok(json!(true));
+        }
+        "open" => {
+            let url = match arg {
+                "login" => "https://ya.ru/device".to_owned(),
+                "report" => {
+                    let id = args[1].as_str().unwrap_or("");
+                    if !id.chars().all(|c| c.is_ascii_digit()) {
+                        return Err("Ошибка номера".into());
+                    }
+                    format!("https://github.com/S4YN3X/F_ckCensor/issues/new?title=Track%20{id}")
+                }
+                _ => return Err("Недоступно".into()),
+            };
+            open::that_detached(url).map_err(|_| "Не удалось открыть браузер")?;
+        }
+        "overlay" => {
+            if args[0] == false {
+                if let Some(w) = app.get_webview_window("lyrics") {
+                    w.destroy().ok();
+                }
+            } else if app.get_webview_window("lyrics").is_none() {
+                WebviewWindowBuilder::new(app, "lyrics", WebviewUrl::App("lyrics.html".into()))
+                    .title("noctlume · Текст")
+                    .data_directory(ui.dir.join("web"))
+                    .additional_browser_args(WEB_ARGS)
+                    .inner_size(660., 100.)
+                    .min_inner_size(340., 70.)
+                    .decorations(false)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    .focused(false)
+                    .build()
+                    .map_err(|e| format!("Не удалось открыть окно текста. {e}"))?;
+            }
+        }
+        "caption" => {
+            let _ = app.emit_to(
+                "lyrics",
+                "caption",
+                arg.chars().take(350).collect::<String>(),
+            );
+        }
+        "pick" => {
+            let epoch = args[1].clone();
+            let dialog = rfd::AsyncFileDialog::new().set_parent(&window);
+            let files = if arg == "cover" {
+                dialog
+                    .add_filter("Обложка", &["png", "jpg", "jpeg", "webp"])
+                    .pick_file()
+                    .await
+                    .into_iter()
+                    .collect()
+            } else {
+                let dialog = dialog.add_filter(
+                    "Музыка",
+                    &["mp3", "m4a", "aac", "wav", "ogg", "opus", "flac", "webm"],
+                );
+                if arg == "files" {
+                    dialog.pick_files().await.unwrap_or_default()
+                } else {
+                    dialog.pick_file().await.into_iter().collect()
+                }
+            };
+            args = json!([arg, files.iter().map(|f| f.path()).collect::<Vec<_>>()]);
+            let mut picked = svc.request("pick", args).await?;
+            database(
+                app,
+                "bind",
+                json!({"epoch":epoch,"value":picked["bindings"]}),
+            )
+            .await?;
+            svc.request("__mount", json!([picked["bindings"].take(), true]))
+                .await?;
+            return Ok(picked["items"].take());
+        }
+        "exportPrefs" => {
+            if let Some(f) = rfd::AsyncFileDialog::new()
+                .set_parent(&window)
+                .set_file_name("noctlume.json")
+                .add_filter("JSON", &["json"])
+                .save_file()
+                .await
+            {
+                if !f
+                    .path()
+                    .extension()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+                    || arg.len() > 100000
+                {
+                    return Err("Выберите файл .json".into());
+                }
+                f.write(arg.as_bytes())
+                    .await
+                    .map_err(|_| "Не удалось записать файл")?;
+                return Ok(json!(true));
+            }
+        }
+        "importPrefs" => {
+            if let Some(f) = rfd::AsyncFileDialog::new()
+                .set_parent(&window)
+                .add_filter("JSON", &["json"])
+                .pick_file()
+                .await
+            {
+                if !f
+                    .path()
+                    .extension()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+                    || f.path().metadata().map_err(|_| "Нет доступа")?.len() > 100000
+                {
+                    return Err("Выберите небольшой JSON настроек".into());
+                }
+                return serde_json::from_slice(&f.read().await)
+                    .map_err(|_| "Неверный формат".into());
+            }
+        }
+
+        _ => return svc.request(&name, args).await,
+    }
+    Ok(Value::Null)
+}
+#[tauri::command]
+fn close_overlay(window: WebviewWindow) {
+    if window.label() == "lyrics" {
+        send(window.app_handle(), "overlayClosed", Value::Null);
+        let _ = window.destroy();
+    }
+}
+fn main() {
+    let root = env::current_exe().unwrap().parent().unwrap().to_path_buf();
+    if tauri::webview_version().is_err() && env::var_os("NOSOCIETY_FIXED").is_none() {
+        use std::{os::windows::process::CommandExt, process::Command};
+        let fixed = root.join("Microsoft.WebView2.FixedVersionRuntime.159.0.4402.78.x64");
+        if !fixed.join("msedgewebview2.exe").is_file() {
+            let exe = PathBuf::from(env::var_os("SystemRoot").unwrap())
+                .join("System32")
+                .join("expand.exe");
+            if !Command::new(exe)
+                .arg("-F:*")
+                .arg(root.join("webview.cab"))
+                .arg(&root)
+                .creation_flags(0x08000000)
+                .status()
+                .is_ok_and(|s| s.success())
+            {
+                rfd::MessageDialog::new()
+                    .set_title("noctlume")
+                    .set_description("Не удалось распаковать WebView2. Проверьте свободное место.")
+                    .show();
+                return;
+            }
+        }
+        let _ = Command::new(root.join("noctlume.exe"))
+            .env("NOSOCIETY_FIXED", "1")
+            .env("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", fixed)
+            .spawn();
+        return;
+    }
+    let dir = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap())
+        .join("nosociety-music")
+        .join("profile")
+        .join("v5");
+    fs::create_dir_all(&dir).expect("AppData");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal(app)))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(Database::default())
+        .manage(Ui {
+            dir: dir.clone(),
+            ..Ui::default()
+        })
+        .invoke_handler(tauri::generate_handler![music, close_overlay])
+        .setup(move |app| {
+            let h = app.handle().clone();
+            app.manage(Service::start(h.clone(), &root, &dir)?);
+            let menu = MenuBuilder::new(app)
+                .text("open", "Открыть")
+                .text("prev", "Назад")
+                .text("toggle", "Играть / пауза")
+                .text("next", "Дальше")
+                .separator()
+                .text("quit", "Выйти")
+                .build()?;
+            TrayIconBuilder::new()
+                .tooltip("noctlume")
+                .icon(tauri::image::Image::from_bytes(include_bytes!(
+                    "../../public/tray.png"
+                ))?)
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id().as_ref() {
+                    "open" => reveal(app),
+                    "quit" => {
+                        if app.state::<Ui>().ready.load(Ordering::Acquire) {
+                            send(app, "request-close", Value::Null)
+                        } else {
+                            app.exit(0);
+                        }
+                    }
+                    key => send(app, "control", json!(key)),
+                })
+                .on_tray_icon_event(|icon, event| {
+                    if matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        }
+                    ) {
+                        reveal(icon.app_handle())
+                    }
+                })
+                .build(app)?;
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("noctlume")
+                .inner_size(1330., 875.)
+                .min_inner_size(870., 600.)
+                .center()
+                .decorations(false)
+                .background_color(tauri::window::Color(9, 9, 9, 255))
+                .data_directory(dir.join("web"))
+                .additional_browser_args(WEB_ARGS)
+                .on_navigation(|url| {
+                    url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri"
+                })
+                .build()?;
+            let w = win.clone();
+            win.on_window_event(move |e| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                    if h.state::<Ui>().tray.load(Ordering::Relaxed) {
+                        api.prevent_close();
+                        let _ = w.hide();
+                    } else if h.state::<Ui>().ready.load(Ordering::Acquire) {
+                        api.prevent_close();
+                        send(&h, "request-close", Value::Null)
+                    }
+                }
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("noctlume");
+}

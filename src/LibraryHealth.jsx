@@ -1,0 +1,341 @@
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { BookmarkPlus, ChevronLeft, ChevronRight, Pencil, Play, Trash2 } from 'lucide-react'
+import { Button, IconButton, Tabs } from './panels'
+import { clock } from './player'
+import {
+  categories,
+  emptyFileRule,
+  fields,
+  indexFiles,
+  missingTags,
+  selectFiles,
+  tagPatch,
+  tagsOf,
+} from './fileRules.mjs'
+import './libraryHealth.css'
+
+const pageSize = 32
+const labels = Object.values(categories)
+
+function EditTags({ track, editTrack, finish }) {
+  const [values, set] = useState(() => tagsOf(track))
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(false)
+  const patch = tagPatch(track, values)
+  const valid = values.title.trim() && Object.keys(patch).length > 0
+  async function submit(event) {
+    event.preventDefault()
+    if (!valid || busy) return
+    wait(true)
+    fail('')
+    try {
+      await editTrack(track.id, patch)
+      finish()
+    } catch (e) {
+      fail(e.message || 'Не удалось сохранить теги. Попробуйте ещё раз.')
+      wait(false)
+    }
+  }
+  return (
+    <form className="healthEditor" onSubmit={submit}>
+      <h3>Изменить теги</h3>
+      <small>Правки останутся в медиатеке. Исходный аудиофайл сохранится без изменений.</small>
+      {Object.entries(fields).map(([key, label]) => (
+        <label key={key}>
+          {label}
+          <input
+            autoFocus={key === 'title'}
+            required={key === 'title'}
+            maxLength={256}
+            value={values[key]}
+            onChange={(e) => set({ ...values, [key]: e.target.value })}
+            disabled={busy}
+          />
+        </label>
+      ))}
+      {error && <small role="alert">{error}</small>}
+      <div className="healthBar">
+        <Button onClick={finish} disabled={busy}>
+          Отмена
+        </Button>
+        <Button primary type="submit" disabled={!valid || busy}>
+          {busy ? 'Сохранение…' : 'Сохранить'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, close }) {
+  const [index, setIndex] = useState(null)
+  const [rule, setRule] = useState(emptyFileRule)
+  const [preset, setPreset] = useState('')
+  const [name, rename] = useState('')
+  const [action, setAction] = useState('')
+  const [error, fail] = useState('')
+  const [busy, wait] = useState(false)
+  const [page, setPage] = useState(0)
+  const [editing, edit] = useState(null)
+  const scroller = useRef()
+  const previous = useRef()
+  const delayed = useDeferredValue(rule)
+  const rows = useMemo(
+    () => selectFiles(index?.files === files ? index : null, delayed),
+    [index, files, delayed],
+  )
+  const ready = index?.files === files && delayed === rule
+  const pages = Math.ceil(rows.length / pageSize)
+  const current = Math.max(0, Math.min(page, pages - 1))
+  const start = current * pageSize
+  const duplicateName = rules.some((r) => r.name.toLowerCase() === name.trim().toLowerCase())
+  useEffect(() => {
+    const controller = new AbortController()
+    indexFiles(files, controller.signal).then((result) => {
+      if (!controller.signal.aborted) setIndex({ files, ...result })
+    })
+    return () => controller.abort()
+  }, [files])
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0
+  }, [current, rule])
+  useEffect(() => {
+    if (editing || !ready || !previous.current) return
+    const { id, top } = previous.current
+    previous.current = null
+    scroller.current.scrollTop = top
+    const target = Array.from(scroller.current.querySelectorAll('[data-health-id]')).find(
+      (el) => el.dataset.healthId === String(id),
+    )
+    ;(target?.querySelector('.icon') || scroller.current).focus({ preventScroll: true })
+  }, [editing, ready])
+
+  function change(patch, selected = '') {
+    setPage(0)
+    setRule({ ...rule, ...patch })
+    setPreset(selected)
+    setAction('')
+    fail('')
+  }
+  async function commit(event) {
+    event.preventDefault()
+    if (busy) return
+    const remove = action === 'remove'
+    const title = name.trim()
+    if (!remove && (!title || duplicateName)) return
+    wait(true)
+    fail('')
+    try {
+      await saveRules(remove ? rules.filter((r) => r.name !== preset) : [{ name: title, rule }, ...rules])
+      change(remove ? emptyFileRule : rule, remove ? '' : title)
+    } catch (e) {
+      fail(e.message || 'Не удалось сохранить правила. Попробуйте ещё раз.')
+    } finally {
+      wait(false)
+    }
+  }
+  async function listen(track) {
+    fail('')
+    wait(true)
+    try {
+      await play(track, rows)
+      close()
+    } catch (e) {
+      fail(e.message || 'Не удалось воспроизвести файл.')
+      wait(false)
+    }
+  }
+  if (editing) return <EditTags track={editing} editTrack={editTrack} finish={() => edit(null)} />
+  const filters = Object.entries(categories).map(([value, label]) => (
+    <option key={value} value={value}>
+      {label}
+    </option>
+  ))
+  return (
+    <div className="fileHealth">
+      <fieldset disabled={busy} className="healthFilters">
+        <div className="healthBar">
+          <div className="healthTabs">
+            <Tabs
+              values={labels}
+              value={categories[rule.category]}
+              label="Категория файлов"
+              onChange={(label) => change({ category: Object.keys(categories)[labels.indexOf(label)] })}
+            />
+          </div>
+          <select
+            className="healthMobile"
+            aria-label="Категория файлов"
+            value={rule.category}
+            onChange={(e) => change({ category: e.target.value })}
+          >
+            {filters}
+          </select>
+          <select
+            aria-label="Длительность файла"
+            value={rule.duration}
+            onChange={(e) => change({ duration: Number(e.target.value) })}
+          >
+            {[0, 2, 3, 5, 8, 15].map((value) => (
+              <option key={value} value={value}>
+                {value ? 'До ' + value + ' мин' : 'Любая длина'}
+              </option>
+            ))}
+          </select>
+        </div>
+        {rule.category === 'duplicates' && (
+          <small>
+            У похожих записей совпадают название и исполнитель. Если исполнитель неизвестен, сравнивается
+            длительность. Файлы останутся на диске.
+          </small>
+        )}
+        <div className="healthBar">
+          <input
+            className="grow"
+            placeholder="Трек, исполнитель, альбом, формат"
+            aria-label="Поиск по файлам"
+            maxLength={160}
+            value={rule.query}
+            onChange={(e) => change({ query: e.target.value })}
+          />
+          {rules.length > 0 && (
+            <select
+              aria-label="Мои подборки"
+              value={preset}
+              onChange={(e) => {
+                const choice = rules.find((r) => r.name === e.target.value)
+                change(choice?.rule || emptyFileRule, e.target.value)
+              }}
+            >
+              <option value="">Мои подборки</option>
+              {rules.map((r) => (
+                <option key={r.name} value={r.name}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {preset ? (
+            <IconButton title="Удалить подборку" icon={Trash2} onClick={() => setAction('remove')} />
+          ) : (
+            <IconButton
+              title="Сохранить подборку"
+              icon={BookmarkPlus}
+              onClick={() => {
+                rename('')
+                setAction('save')
+              }}
+            />
+          )}
+        </div>
+      </fieldset>
+      {action && (
+        <form className="healthSave" onSubmit={commit}>
+          {action === 'save' ? (
+            <>
+              <input
+                autoFocus
+                placeholder="Название подборки"
+                aria-label="Название подборки"
+                required
+                maxLength={64}
+                value={name}
+                onChange={(e) => rename(e.target.value)}
+              />
+              <small>
+                {duplicateName
+                  ? 'Это название уже занято'
+                  : 'Новые файлы и правки тегов обновят подборку автоматически.'}
+              </small>
+            </>
+          ) : (
+            <strong>Удалить подборку «{preset}»? Все файлы сохранятся.</strong>
+          )}
+          <div className="healthBar">
+            <Button onClick={() => setAction('')} disabled={busy}>
+              Отмена
+            </Button>
+            <Button
+              primary
+              type="submit"
+              disabled={busy || (action === 'save' && (!name.trim() || duplicateName))}
+            >
+              {action === 'save' ? 'Сохранить' : 'Удалить'}
+            </Button>
+          </div>
+        </form>
+      )}
+      {error && <small role="alert">{error}</small>}
+      <div className="healthBar">
+        <small role="status">
+          {ready ? 'Найдено · ' + rows.length.toLocaleString('ru') : 'Проверяем файлы…'}
+        </small>
+        {pages > 1 && (
+          <div className="hrow">
+            <IconButton
+              title="Предыдущие файлы"
+              icon={ChevronLeft}
+              disabled={!current}
+              onClick={() => setPage(current - 1)}
+            />
+            <small>
+              {current + 1} / {pages}
+            </small>
+            <IconButton
+              title="Следующие файлы"
+              icon={ChevronRight}
+              disabled={current + 1 >= pages}
+              onClick={() => setPage(current + 1)}
+            />
+          </div>
+        )}
+      </div>
+      <div
+        className="healthRows"
+        ref={scroller}
+        tabIndex={-1}
+        aria-busy={!ready}
+        aria-label="Результаты проверки"
+      >
+        {ready && !rows.length && (
+          <p className="muted">
+            {files.length ? 'По этим условиям файлов нет.' : 'Добавьте файлы или папку в медиатеку.'}
+          </p>
+        )}
+        {ready &&
+          rows.slice(start, start + pageSize).map((t) => {
+            const missing = missingTags(t)
+            const details = [tagsOf(t).artist, t.album, t.format, t.seconds > 0 && clock(t.seconds)]
+              .filter(Boolean)
+              .join(' · ')
+            return (
+              <div key={t.id} data-health-id={t.id} className="healthRow">
+                <button disabled={busy} onClick={() => listen(t)} aria-label={'Слушать ' + t.title}>
+                  <Play aria-hidden="true" />
+                  <span className="grow">
+                    <strong className="truncate">{t.title || 'Без названия'}</strong>
+                    <small className="truncate" title={details}>
+                      {details}
+                    </small>
+                    {missing.length > 0 && (
+                      <small className="truncate">
+                        Нет тегов · {missing.map((k) => fields[k].toLowerCase()).join(', ')}
+                      </small>
+                    )}
+                  </span>
+                </button>
+                <IconButton
+                  title={'Изменить теги · ' + t.title}
+                  icon={Pencil}
+                  disabled={busy}
+                  onClick={() => {
+                    previous.current = { id: t.id, top: scroller.current.scrollTop }
+                    edit(t)
+                  }}
+                />
+              </div>
+            )
+          })}
+      </div>
+    </div>
+  )
+}

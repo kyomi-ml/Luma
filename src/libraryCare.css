@@ -1,0 +1,135 @@
+.folderTools {
+  margin: 0 0 20px;
+}
+.careActions,
+.scanLine,
+.backupHead,
+.backupRow,
+.scanMatch,
+.serviceStatus {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.careActions,
+.backupHead {
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.backups p,
+.folderTools p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #d5d5d5;
+  margin: 7px 0 14px;
+}
+.backupHead .grow {
+  min-width: min(220px, 100%);
+  margin-right: 12px;
+}
+.backupRow {
+  padding: 14px 0;
+  border-top: 1px solid #ffffff24;
+  gap: 7px;
+}
+.backupRow:last-child {
+  padding-bottom: 0;
+}
+.backupRow .grow {
+  margin: 0 6px;
+}
+.backups h3,
+.scanLine strong {
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.backupRow strong,
+.scanLine strong {
+  font-weight: 600;
+  font-size: 14px;
+}
+.backupRow small,
+.scanCard small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #cecece;
+  line-height: 1.45;
+}
+.scanCard.panel {
+  padding: 18px 20px;
+  margin-top: 16px;
+  border-radius: 20px;
+  background: var(--glass);
+  box-shadow: var(--rim);
+}
+.scanCard progress {
+  display: block;
+  margin: 12px 0;
+  width: 100%;
+  height: 6px;
+  accent-color: #eee;
+}
+.scanCard progress::-webkit-progress-bar {
+  background: #fff2;
+  border-radius: 5px;
+}
+.scanCard progress::-webkit-progress-value {
+  background: #eee;
+  border-radius: 5px;
+}
+.scanCard .careActions {
+  margin-top: 14px;
+}
+.scanMatch {
+  border-top: 1px solid #ffffff16;
+  min-height: 38px;
+  padding: 6px 0;
+  gap: 10px;
+}
+.scanMatch span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.scanMatch small {
+  margin-top: 0;
+}
+.scanMatch input {
+  accent-color: #eee;
+}
+.toast.serviceStatus {
+  pointer-events: auto;
+  background: #242424f5;
+  z-index: 12;
+  bottom: 112px;
+}
+.mini .serviceStatus {
+  bottom: 15px;
+}
+@media (max-width: 680px) {
+  .careActions {
+    gap: 6px;
+  }
+  .folderTools .careActions .round {
+    font-size: 12px;
+    min-height: 38px;
+    padding-inline: 12px;
+  }
+  .backupRow > svg {
+    display: none;
+  }
+  .backupRow .grow {
+    margin: 0;
+  }
+  .backupHead {
+    margin-bottom: 14px;
+  }
+  .scanCard.panel {
+    padding: 14px;
+  }
+  .scanMatch small {
+    max-width: 90px;
+  }
+}

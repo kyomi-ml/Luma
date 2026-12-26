@@ -1,0 +1,128 @@
+const sceneVertex = `#version 300 es
+void main() {
+  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const sceneFragment = `#version 300 es
+precision highp float;
+uniform vec2 resolution;
+uniform vec2 cursor;
+uniform vec2 viewport;
+uniform vec4 rail, dock;
+
+// Distance to a rounded rectangle in CSS pixels. Bend the underlying fabric only inside the rim.
+vec3 lens(vec2 pixel, vec4 box) {
+  vec2 p = pixel - box.xy;
+  vec2 q = abs(p) - box.zw + 19.;
+  vec2 corner = max(q,0.);
+  float d = length(corner) + min(max(q.x,q.y),0.) - 19.;
+  if (d>=0. || d< -24.) return vec3(0.);
+  vec2 normal = sign(p) * (length(corner) > .001 ? normalize(corner) :
+    (q.x>q.y ? vec2(1.,0.) : vec2(0.,1.)));
+  float edge = smoothstep(-24.,0.,d);
+  float reflection = pow(abs(dot(normal,normalize(vec2(-.52,.88)))),4.);
+  float glint = (.16+.58*reflection)*smoothstep(-5.,0.,d)
+               + .10 * edge * reflection;
+  return vec3(normal*edge*36.,glint) * smoothstep(0.,3.4,-d);
+}
+uniform float time;
+uniform float presence;
+out vec4 color;
+
+void main() {
+  vec2 uv = gl_FragCoord.xy / resolution;
+  vec2 pixel = uv*viewport;
+  vec3 bend = lens(pixel,rail)+lens(pixel,dock);
+  uv -= bend.xy/viewport;
+  vec2 aspect = vec2(resolution.x / resolution.y, 1.0);
+  vec2 p = (uv - .5) * aspect;
+  vec2 delta = (uv - cursor) * aspect;
+  float proximity = presence * exp(-4.5 * dot(delta, delta));
+  p -= proximity * (.19 * delta + vec2(.09, -.058));
+
+  // The foreground kit samples the finished backdrop via dom-snapshot.
+  // Two soft pools of light. Compact falloffs leave the unlit fabric truly black.
+  float t = time * .24;
+  vec2 q = p / vec2(aspect.x, 1.);
+  q.x += .065 * sin(4.2*q.y + t) + .036 * cos(5.*q.x - .73*t);
+  q.y += .10 * sin(q.x * 5.2 + .76*t) - .055 * cos(q.y*4. - t);
+  float sweep = q.y - .54*q.x + .14*sin(4.6*q.x - .53*t);
+  vec2 left = vec2((q.x + .34 - .11*sin(.91*t)) * 1.62, (sweep - .29) * 3.32);
+  vec2 right = vec2((q.x - .4 + .12*cos(.63*t)) * 1.86, (sweep + .32) * 2.92);
+  float key = 1. - smoothstep(.0, 1., length(left));
+  float fill = 1. - smoothstep(.0, 1., length(right));
+  float silver = .57*key*key + .48*fill*fill + .14*(key + fill);
+  silver += .16 * proximity * (key + fill);
+  // Give the broad lenses something to refract between the two light pools.
+  // Both folds follow the same warped coordinates as the fabric.
+  float fold = sweep + .086 * cos(5. * q.x + .46 * t);
+  float crest = abs(fold - .107);
+  float echo = abs(fold + .175);
+  silver += .17 * (1. - smoothstep(.0, .068, crest))
+          + .13 * (1. - smoothstep(.0, .016, crest))
+          + .15 * (1. - smoothstep(.0, .05, echo));
+  silver += bend.z;
+  // Dither only lit pixels to soften 8-bit gradient steps.
+  float noise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .005837)))) - .5;
+  color = vec4(vec3(silver + noise/255. * smoothstep(0., .012, silver)), 1.);
+}`;
+
+
+export function createFabricRenderer(canvas) {
+  const gl = canvas.getContext("webgl2", {
+    alpha: false, antialias: false, depth: false, stencil: false,
+    powerPreference: "low-power", failIfMajorPerformanceCaveat: true, preserveDrawingBuffer: true,
+  });
+  if (!gl) return null;
+  const program = gl.createProgram();
+  if (!program) return null;
+  for (const [type, source] of [[gl.VERTEX_SHADER, sceneVertex], [gl.FRAGMENT_SHADER, sceneFragment]]) {
+    const shader = gl.createShader(type);
+    if (!shader) {
+      gl.deleteProgram(program);
+      return null;
+    }
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.deleteProgram(program);
+    return null;
+  }
+  gl.useProgram(program);
+  const size = gl.getUniformLocation(program, "resolution");
+  const point = gl.getUniformLocation(program, "cursor");
+  const seconds = gl.getUniformLocation(program, "time");
+  const viewport = gl.getUniformLocation(program, "viewport");
+  const rail = gl.getUniformLocation(program, "rail");
+  const dock = gl.getUniformLocation(program, "dock");
+  const panel=(location,selector)=>{
+    const rect=canvas.closest('.shell')?.querySelector(selector)?.getBoundingClientRect()
+    if(rect)gl.uniform4f(location,rect.left+rect.width/2,innerHeight-rect.top-rect.height/2,rect.width/2,rect.height/2)
+  }
+  const hover = gl.getUniformLocation(program, "presence");
+  return {
+    dispose() { gl.deleteProgram(program); },
+    resize(width, height) {
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      gl.viewport(0, 0, width, height);
+      gl.uniform2f(size, width, height);
+      gl.uniform2f(viewport,innerWidth,innerHeight)
+      panel(rail,'aside')
+      panel(dock,'footer')
+    },
+    draw(x, y, elapsed, presence) {
+      gl.uniform2f(point, x, y);
+      gl.uniform1f(seconds, elapsed);
+      gl.uniform1f(hover, presence);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    },
+  };
+}

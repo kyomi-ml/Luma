@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; style-src 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+  /><title>noctlume</title
+  ><style>
+    body {
+      margin: 0;
+      display: grid;
+      height: 100dvh;
+      background: linear-gradient(150deg, #393939, #080808 70%);
+      color: #fff;
+      font: 600 clamp(14px, 3vw, 26px) system-ui;
+      text-align: center;
+      align-items: center;
+    }
+    div {
+      padding: 10px 40px;
+    }
+    button {
+      position: absolute;
+      left: 8px;
+      top: 6px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      width: 20px;
+      height: 26px;
+      border: 0;
+      background: none;
+      color: transparent;
+      font: 600 12px/1 system-ui;
+    }
+    button:before,
+    svg {
+      grid-area: 1/1;
+      width: 12px;
+      height: 12px;
+    }
+    button:before {
+      content: '';
+      background: #ff5f57;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 0.65px #0002;
+    }
+    button:is(:hover, :focus-visible) {
+      color: #4c0805;
+    }
+    button:active {
+      filter: brightness(0.76);
+    }
+  </style>
+  <body>
+    <div>noctlume</div>
+    <button aria-label="Закрыть" title="Закрыть">
+      <svg viewBox="0 0 12 12" aria-hidden="true">
+        <path
+          stroke="currentColor"
+          stroke-linecap="round"
+          stroke-width="1.35"
+          d="m3.45 3.45 5.1 5.1m0-5.1-5.1 5.1"
+        />
+      </svg>
+    </button>
+    <script src="/caption.js"></script>
+  </body>
+</html>

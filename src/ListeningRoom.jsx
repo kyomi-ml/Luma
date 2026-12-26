@@ -1,0 +1,252 @@
+import { useState, useRef, useEffect } from 'react'
+import { ChevronDown, Maximize, FolderOpen, Square, Play } from 'lucide-react'
+import { Button, IconButton, Tabs, Lyrics } from './panels'
+import { Spectrum } from './graphics'
+import { call, clock, engine } from './player'
+import './listening.css'
+
+export function SilverSettings({ settings, change }) {
+  return (
+    <>
+      <label className="field">
+        Палитра
+        <select value={settings.silver || 'graphite'} onChange={(e) => change({ silver: e.target.value })}>
+          <option value="black">Чёрный</option>
+          <option value="graphite">Графит</option>
+          <option value="silver">Серебро</option>
+        </select>
+      </label>
+      {!settings.solid && (
+        <label className="field">
+          Яркость стекла · {settings.glass ?? 50} %
+          <input
+            type="range"
+            min="0"
+            max="100"
+            value={settings.glass ?? 50}
+            onChange={(e) => change({ glass: e.target.valueAsNumber })}
+          />
+        </label>
+      )}
+    </>
+  )
+}
+
+export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, configure, close }) {
+  const gesture = useRef(null)
+  const mode = settings.stage || 'Обложка'
+  const lyrics = mode === 'Текст' || mode === 'Караоке'
+  const [full, setFull] = useState(false)
+  const exit = useRef()
+  useEffect(() => {
+    exit.current?.focus({ preventScroll: true })
+    if (full) {
+      call('window', 'fullscreen')
+      return () => {
+        call('window', 'exitFullscreen')
+      }
+    }
+  }, [full])
+  return (
+    <section
+      className={'focus room' + (lyrics ? ' withText' : '') + (full ? ' immersive' : '')}
+      aria-label="Экран трека"
+      onPointerDown={(e) => {
+        gesture.current = e.target.closest('button,.lyricView,input') ? null : e.clientY
+      }}
+      onPointerUp={(e) => {
+        if (gesture.current != null && e.clientY - gesture.current > 100) close()
+        gesture.current = null
+      }}
+    >
+      <button ref={exit} aria-label="Вернуться к списку" onClick={close}>
+        <ChevronDown />
+      </button>
+      <div className="roomBar">
+        <Tabs
+          label="Экран трека"
+          values={['Обложка', 'Текст', 'Спектр', 'Караоке']}
+          value={mode}
+          onChange={(stage) => change({ stage })}
+        />
+        <IconButton
+          title={full ? 'Выйти из полного экрана' : 'На весь экран'}
+          icon={Maximize}
+          onClick={() => setFull(!full)}
+        />
+      </div>
+      <div className="roomBody">
+        <div className="roomInfo">
+          <Cover item={now} size={400} />
+          <h1 className="truncate">{now.title}</h1>
+          <p className="truncate">{now.artist}</p>
+          <small>
+            {p.tag || (now.file ? 'На устройстве' : 'Яндекс Музыка')} · {clock(now.seconds || p.duration)}
+          </small>
+          {mode === 'Спектр' && <Spectrum engine={engine} playing={motion && p.playing} />}
+          {lyrics &&
+            (stems.mix ? (
+              <Button onClick={() => stems.change(stems.mix[3] ? [1, 1, 1, 0] : [1, 1, 1, 1])}>
+                {stems.mix[3] ? 'Без вокала' : 'Вернуть голос'}
+              </Button>
+            ) : (
+              <Button onClick={() => configure('vocal')}>Разделить дорожки</Button>
+            ))}
+        </div>
+        {lyrics && <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} karaoke={mode === 'Караоке'} />}
+      </div>
+    </section>
+  )
+}
+
+export function Compare({ track, entry, patch, p, settings, save }) {
+  const [other, setOther] = useState(patch?.file ? patch : null)
+  const [variant, setVariant] = useState(patch?.file ? 'custom' : entry?.audio ? 'original' : 'custom')
+  const [start, setStart] = useState(0)
+  const [offset, setOffset] = useState(Number(patch?.compareOffset) || 0)
+  const [duration, setDuration] = useState(10)
+  const [playing, setPlaying] = useState('')
+  const [error, setError] = useState('')
+  const current = useRef(null)
+  function stop() {
+    const a = current.current
+    if (!a) return
+    current.current = null
+    a.onended = a.onerror = a.ontimeupdate = a.onloadedmetadata = null
+    a.pause()
+    a.removeAttribute('src')
+    a.load()
+    setPlaying('')
+  }
+  useEffect(() => stop, [])
+  useEffect(() => {
+    if (p.playing) stop()
+  }, [p.playing])
+  const b = variant === 'custom' ? other : entry
+  async function pick() {
+    stop()
+    try {
+      const [file] = await call('pick', 'audio')
+      if (file) {
+        setOther(file)
+        setVariant('custom')
+        setError('')
+      }
+    } catch {
+      setError('Не удалось открыть файл. Выберите другую запись.')
+    }
+  }
+  async function preview(id) {
+    stop()
+    setError('')
+    if (playing === id) return
+    if (p.playing || p.loading) p.toggle()
+    const file = id === 'A' ? track.file : b?.file
+    const from = start + (id === 'B' ? offset : 0)
+    if (from < 0) {
+      setError('Начало фрагмента раньше начала записи. Уменьшите сдвиг.')
+      return
+    }
+    const a = (current.current = new Audio())
+    a.volume = Math.min(0.85, p.volume)
+    setPlaying(id)
+    const fail = (msg) => {
+      if (current.current !== a) return
+      stop()
+      setError(msg || 'Версия недоступна. Проверьте файл или подключение и выберите другую запись.')
+    }
+    try {
+      const url = file
+        ? await call('fileUrl', file)
+        : (await call('stream', track.id, id === 'B', settings.quality)).url
+      if (current.current !== a) return
+      a.onerror = () => fail()
+      a.onended = stop
+      a.ontimeupdate = () => {
+        if (a.currentTime >= from + duration) stop()
+      }
+      a.onloadedmetadata = () => {
+        if (from >= a.duration) return fail('Запись короче выбранного фрагмента. Сдвиньте начало.')
+        a.currentTime = from
+        a.play().catch(() => fail())
+      }
+      a.src = url
+    } catch {
+      fail()
+    }
+  }
+  return (
+    <div className="comparison">
+      <h3>Сравнить фрагмент</h3>
+      <div className="hrow">
+        <span className="truncate grow">A · {track.title}</span>
+        <Button icon={FolderOpen} onClick={pick}>
+          Открыть файл B
+        </Button>
+      </div>
+      <label className="field">
+        B
+        <select
+          aria-label="Запись B"
+          value={variant}
+          onChange={(e) => {
+            stop()
+            setVariant(e.target.value)
+          }}
+        >
+          <option value="custom">{other?.filename || other?.title || 'Выберите свой файл'}</option>
+          {entry?.audio && <option value="original">Другая версия</option>}
+        </select>
+      </label>
+      <div className="clipFields" onChange={stop}>
+        <label>
+          Начало, с
+          <input
+            type="number"
+            min="0"
+            max="604800"
+            value={start}
+            onChange={(e) => setStart(Math.max(0, +e.target.value))}
+          />
+        </label>
+        <label>
+          Сдвиг B, с
+          <input type="number" step=".1" value={offset} onChange={(e) => setOffset(+e.target.value)} />
+        </label>
+        <label>
+          Длина, с
+          <select value={duration} onChange={(e) => setDuration(+e.target.value)}>
+            {[5, 10, 15, 30].map((v) => (
+              <option key={v}>{v}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="hrow actions">
+        {['A', 'B'].map((id) => (
+          <Button
+            key={id}
+            disabled={id === 'B' && !b}
+            icon={playing === id ? Square : Play}
+            onClick={() => preview(id)}
+          >
+            {id}
+          </Button>
+        ))}
+        <Button
+          disabled={!b}
+          onClick={() => {
+            stop()
+            save(variant, other, offset)
+          }}
+        >
+          Выбрать B
+        </Button>
+      </div>
+      <small role="status">
+        {error ||
+          (playing ? 'Играет ' + playing + ' · ' + duration + ' с' : 'Основная очередь останется на паузе.')}
+      </small>
+    </div>
+  )
+}

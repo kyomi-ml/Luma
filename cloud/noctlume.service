@@ -1,0 +1,43 @@
+[Unit]
+Description=noctlume personal music cloud
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=noctlume
+StateDirectoryMode=0700
+WorkingDirectory=/opt/noctlume
+ExecStart=/opt/noctlume/node /opt/noctlume/cloud/server.mjs
+Environment=PORT=39751
+Environment=NOCTLUME_DATA=/var/lib/noctlume
+Environment=NOCTLUME_QUOTA_MIB=512
+Environment=NOCTLUME_LIMIT_MIB=1024
+Environment=NOCTLUME_RESERVE_MIB=1024
+Environment=NOCTLUME_MAX_FILES=5000
+Environment=NOCTLUME_STATE_MIB=4
+Environment=NOCTLUME_TRANSFER_SLOTS=2
+Environment=NODE_OPTIONS=--max-old-space-size=144
+EnvironmentFile=/etc/noctlume/service.env
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+CPUQuota=30%
+MemoryMax=256M
+TasksMax=48
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

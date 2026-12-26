@@ -1,0 +1,130 @@
+.shell[data-palette]:not(.theater, .mini):not([data-solid]) .fabric {
+  opacity: var(--silver-light);
+}
+.shell[data-palette]:not(.theater, .mini):not([data-solid])::before,
+.shell[data-palette]:not(.theater, .mini):not([data-solid]) :is(footer.panel, .inspector) {
+  background:
+    linear-gradient(135deg, rgb(255 255 255 / var(--silver-shine)), transparent 60%),
+    var(--silver-pane, #1c1c1c94);
+}
+.shell[data-palette='silver'] {
+  --silver-pane: #41414199;
+}
+.shell[data-palette='black'] {
+  --silver-pane: #030303b8;
+}
+.focus.room {
+  justify-content: flex-start;
+  min-height: 340px;
+  gap: 12px;
+}
+.roomBar,
+.roomInfo {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.roomBar {
+  min-height: 56px;
+  padding: 0 40px;
+}
+.roomBody {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  gap: 24px;
+}
+.roomInfo {
+  flex-direction: column;
+  min-width: 0;
+  width: min(560px, 92%);
+  height: 100%;
+}
+.focus.room .roomInfo .cover {
+  width: min(86%, 41vh);
+  height: auto;
+  max-height: 58%;
+  aspect-ratio: 1;
+  flex-shrink: 1;
+  object-fit: contain;
+}
+.focus.room .roomInfo :is(h1, p) {
+  margin: 0;
+  max-width: 100%;
+}
+.focus.room .roomInfo canvas {
+  max-height: 12vh;
+}
+.withText .roomInfo {
+  width: 39%;
+}
+.focus.room .lyricView {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  text-align: left;
+}
+.focus.room.immersive {
+  position: fixed;
+  inset: 0 0 106px;
+  z-index: 20;
+  background: #090909;
+  height: auto;
+  padding: 16px 5vw;
+}
+.focus.room.immersive .roomBar {
+  opacity: 0.08;
+  transition: opacity 0.2s;
+}
+.focus.room.immersive .roomBar:is(:focus-within, :hover) {
+  opacity: 1;
+}
+.comparison {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.comparison .hrow {
+  min-width: 0;
+}
+.comparison h3 {
+  margin: 0;
+}
+.comparison select {
+  max-width: 80%;
+}
+.clipFields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.clipFields label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.clipFields :is(input, select) {
+  margin-top: 6px;
+  max-width: 100%;
+  width: 100%;
+  padding: 6px;
+}
+@media (max-height: 670px) {
+  .roomInfo {
+    gap: 6px;
+  }
+  .focus.room .roomInfo .cover {
+    max-height: 40%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .focus.room.immersive .roomBar {
+    transition: none;
+  }
+}

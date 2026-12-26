@@ -1,0 +1,31 @@
+name: Проверки noctlume
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.0'
+          cache: npm
+      - run: npm.cmd ci --ignore-scripts
+      - run: New-Item -ItemType Directory -Force .cache | Out-Null
+      - run: npm.cmd test
+      - run: npm.cmd run build
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.0'
+      - run: node --test cloud/test.mjs scripts/check-cloud-client.mjs
+      - run: node --max-old-space-size=144 cloud/check-install.mjs

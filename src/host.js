@@ -1,0 +1,60 @@
+const host = window.__TAURI__
+const subscribers = new Set()
+if (host) {
+  const invoke = (name, ...args) =>
+    host.core.invoke('music', { name, args }).catch((e) => {
+      throw new Error(String(e))
+    })
+  let ready = invoke('init').then((base) => {
+    window.musicBase = base
+    return base
+  })
+  host.event.listen('music', ({ payload }) => {
+    if (payload.event === 'service-ready') {
+      window.musicBase = payload.data.base
+      ready = Promise.resolve(payload.data.base)
+    }
+    for (const cb of subscribers) cb(payload.event, payload.data)
+  })
+  let epoch
+  window.music = {
+    async call(name, ...args) {
+      if (name === 'pcm' || (name === 'infer' && args[0] === 'split')) {
+        const response = await fetch((await ready) + (name === 'pcm' ? 'pcm' : 'split'), {
+          method: 'POST',
+          body: args.at(-1),
+        })
+        if (!response.ok) throw Error('Не удалось обработать запись. Завершите другую задачу и повторите.')
+        if (name === 'infer') return new Int16Array(await response.arrayBuffer())
+        return
+      }
+      if (name === 'cloud') return invoke(name, { epoch, request: args[0] })
+      if (name.startsWith('backup')) return invoke(name, { epoch, id: args[0] })
+      if (name.startsWith('library')) return invoke(name, { ...args[0], epoch })
+      if (name === 'pick') return invoke(name, args[0], epoch)
+      if (name === 'fileUrl') return (await ready) + 'files/' + args[0]
+      if (['storageWrite', 'chooseLocal', 'deferImport', 'importSelected'].includes(name))
+        return invoke(name, { epoch, value: args[0] })
+      const reply = await invoke(name, ...args)
+      if (name === 'profileOpen' && reply?.epoch) epoch = reply.epoch
+      return reply
+    },
+    events(cb) {
+      subscribers.add(cb)
+      return () => subscribers.delete(cb)
+    },
+  }
+  document.addEventListener('mousedown', (e) => {
+    if (
+      e.button ||
+      !e.target.closest('.bar,.mini footer') ||
+      e.target.closest('button,input,select,.search,a,.windowBtns')
+    )
+      return
+    if (e.detail === 2) invoke('window', 'max')
+    else host.window.getCurrentWindow().startDragging()
+  })
+}
+export function coverUrl(url) {
+  return url?.startsWith('nm://app/files/') ? window.musicBase + url.slice(9) : url
+}
