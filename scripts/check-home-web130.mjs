@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'
 import { strict as assert } from 'node:assert'
 import { resolve, sep } from 'node:path'
+import { checkWidgetFlow } from './widget-flow.mjs'
 
 // Run after the Vite build. The browser receives a synthetic Tauri bridge and no external network.
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
@@ -73,6 +74,7 @@ try {
   await p.goto(origin + '/?existing')
   await p.locator('.homeView').waitFor()
   assert.equal(await p.locator('.homeStart').count(), 0)
+  await checkWidgetFlow(p)
   await visible()
   for (const [width, height] of [
     [1330, 875],

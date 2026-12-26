@@ -20,6 +20,8 @@ import {
 } from 'lucide-react'
 import { Button, IconButton as Icon } from './panels'
 import { Wave } from './graphics'
+import { HomeWidgets } from './Widgets'
+import { readWidgets } from './widgetSdk.mjs'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { engine, unique } from './player'
 import { SenseStrip } from './Sense.jsx'
@@ -187,6 +189,10 @@ export function Home({
     return recent.filter((t) => counts.get(t.id) > 1).sort((a, b) => counts.get(b.id) - counts.get(a.id))
   }, [recent, p.history])
   const customizeButton = useRef(null)
+  const widgets = useMemo(
+    () => readWidgets(settings.homeWidgets).filter((row) => row.enabled),
+    [settings.homeWidgets],
+  )
   const wasEditing = useRef(false)
   useLayoutEffect(() => {
     if (wasEditing.current && !editing && document.activeElement === document.body)
@@ -353,12 +359,13 @@ export function Home({
           }}
         />
       )}
+      {!!widgets.length && <HomeWidgets rows={widgets} go={go} />}
       {active.map((k) => (
         <div key={k} className={'block block-' + k}>
           {blocks[k]}
         </div>
       ))}
-      {!active.length && (
+      {!active.length && !widgets.length && (
         <div className="empty">
           <Radio />
           Нет доступных блоков<Button onClick={customize}>Выбрать блоки</Button>

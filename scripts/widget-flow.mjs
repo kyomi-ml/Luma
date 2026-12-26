@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import example from '../examples/widget.json' with { type: 'json' }
+
+export async function checkWidgetFlow(p) {
+  const button = (name) => p.getByRole('button', { name, exact: true })
+  const settings = async () => {
+    await p.locator('.bottom').getByRole('button', { name: 'Настройки' }).click()
+    await button('Интерфейс').click()
+  }
+  const choose = async (widget) => {
+    await p.evaluate((data) => {
+      window.testLayout = data
+    }, widget)
+    await button('Выбрать JSON').click()
+  }
+  const approval = p.getByRole('dialog', { name: 'Разрешения виджета' })
+  const records = () => p.evaluate(() => window.fixture.settings.homeWidgets)
+  const manager = p.locator('.widgetManager')
+  const card = p.locator('.homeWidgets')
+  await settings()
+  await choose({ ...example, url: 'https://example.invalid' })
+  await manager.getByText(/без дополнительных полей/).waitFor()
+  assert.equal(await approval.count(), 0)
+  await choose(example)
+  await approval.waitFor()
+  assert((await approval.innerText()).includes('Плейлисты, Мои файлы'))
+  assert.equal(await records(), undefined)
+  await p.keyboard.press('Escape')
+  await approval.waitFor({ state: 'hidden' })
+  assert.equal(await records(), undefined)
+  await choose(example)
+  await button('Разрешить и добавить').click()
+  await p.waitForFunction(() => window.fixture.settings.homeWidgets?.length === 1)
+  await choose(example)
+  await manager.getByText(/уже есть/).waitFor()
+  assert.deepEqual(await records(), [{ widget: example, enabled: true }])
+  await button('В плеер').click()
+  await card.getByText(example.title).waitFor()
+  await p.setViewportSize({ width: 390, height: 844 })
+  assert(await card.evaluate((n) => n.scrollWidth <= n.clientWidth + 1))
+  await p.setViewportSize({ width: 1330, height: 875 })
+  await card.getByRole('button', { name: 'Мои файлы' }).click()
+  await p.locator('.folderTools').waitFor()
+  await p.locator('.libraryTabs [aria-label="Главная"]').click()
+  await card.waitFor()
+  await settings()
+  await manager.getByRole('switch').click()
+  await p.waitForFunction(() => window.fixture.settings.homeWidgets[0].enabled === false)
+  await button('В плеер').click()
+  await p.locator('.homeView').waitFor()
+  assert.equal(await card.count(), 0)
+  await settings()
+  await manager.getByRole('switch').click()
+  await p.waitForFunction(() => window.fixture.settings.homeWidgets[0].enabled)
+  await button('Удалить ' + example.title).click()
+  await button('Отмена').click()
+  assert.equal((await records()).length, 1)
+  await button('Удалить ' + example.title).click()
+  await button('Удалить виджет').click()
+  await p.waitForFunction(() => window.fixture.settings.homeWidgets.length === 0)
+  console.log('PASS widget consent, cancellation, navigation, duplicate, toggle and removal')
+}

@@ -1,0 +1,8 @@
+{
+  "type": "noctlume.widget",
+  "version": 1,
+  "id": "evening-mix",
+  "title": "Вечерняя подборка",
+  "text": "Соберите музыку на вечер из любимых плейлистов и записей на компьютере.",
+  "actions": ["lists", "files"]
+}

@@ -26,6 +26,7 @@ import { StemControls, PresenceSettings } from './collection'
 import { call, engine, clock } from './player'
 import { bindNames, defaultKeys, preferences } from './preferences.mjs'
 import { localContinuation } from './queuePlan.mjs'
+import { WidgetManager } from './Widgets'
 import { sound } from './events'
 import { note } from './analysis.mjs'
 import profiles from './profiles.json'
@@ -48,7 +49,7 @@ const topic = {
   fx: '8d тональность усиление баса нормализация эхо',
   vocal: 'дорожки голос инструментал разделение',
   play: 'очередь позиция переход тишина ритм пауза автосведение автопродолжение свои файлы коллекция каталог',
-  look: 'прозрачность анимация фон обложки осциллограмма трей звуки',
+  look: 'прозрачность анимация фон обложки осциллограмма трей звуки виджеты расширения главная json',
   eco: 'экономичный режим память',
   connect: 'горячие клавиши управление телефон discord',
   data: 'модели вокал перевод кэш обновления версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап',
@@ -599,6 +600,7 @@ export function Preferences(props) {
             {toggle('Живые обложки', 'artMotion', true)}
             {toggle('Осциллограмма вместо полосы', 'waveform')}
             {toggle('Сворачивать в трей при закрытии', 'tray')}
+            <WidgetManager records={s.homeWidgets} change={change} />
             <h3>Звуки noctlume</h3>
             {toggle('Звуки интерфейса', 'sounds', true)}
             {s.sounds !== false && (
