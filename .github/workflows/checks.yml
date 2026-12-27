@@ -28,6 +28,7 @@ jobs:
       - run: node scripts/check-queue-ui.mjs
       - run: node scripts/check-direct-web.mjs
       - run: node scripts/check-peq-web.mjs
+      - run: node scripts/check-vinyl-web.mjs
       - run: node scripts/check-file-tags-web.mjs
       - run: node scripts/check-library-web.mjs
       - run: node scripts/check-release-source.mjs

@@ -558,7 +558,8 @@ function App({ warning }) {
           setDraft(null)
           return
         }
-        if (!events.current.theater) call('window', 'exitFullscreen')
+        // An immersive track screen exits fullscreen when it unmounts.
+        if (!events.current.theater && !document.querySelector('.room.immersive')) call('window', 'exitFullscreen')
         setFocus(false)
         events.current.leave()
       }

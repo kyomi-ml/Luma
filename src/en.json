@@ -1383,6 +1383,8 @@
   "Проверьте кодировку плейлиста. Нужен UTF-8.": "Check the playlist encoding. It must be UTF-8.",
   "Сохраните плейлист в UTF-8 и повторите импорт.": "Save the playlist in UTF-8 and import it again.",
   "Винил": "Vinyl",
+  "Материал пластинки": "Record finish",
+  "Обложка на этикетке": "Artwork on the label",
   "»": "”",
   "»?": "”?",
   "«": "“",

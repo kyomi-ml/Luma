@@ -1,3 +1,5 @@
+export const finishes = { black: 'Чёрный', graphite: 'Графит', silver: 'Серебро' }
+
 // Coordinates are in the 500 × 400 view box of the turntable. The arm is a rigid
 // link from the pivot to the stylus. Its tip must stay on the playable annulus.
 export function armDegrees(elapsed, duration) {

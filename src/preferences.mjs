@@ -1,5 +1,6 @@
 import profiles from './profiles.json' with { type: 'json' }
 import { filters } from './dsp.mjs'
+import { finishes } from './turntable.mjs'
 const flags =
   'originals autoplay motion solid tray slowed normalize adaptiveTransition autoDJ gapless skipSilence trimLong resume privateMode artMotion tint eco sounds waveform pauseDisconnect'.split(
     ' ',
@@ -10,6 +11,9 @@ export function preferences(settings, eq, center) {
   if (['en', 'ru'].includes(settings.language)) out.language = settings.language
   if (range(settings.glass, 0, 100)) out.glass = settings.glass
   if (['black', 'graphite', 'silver'].includes(settings.silver)) out.silver = settings.silver
+  if (typeof settings.vinylFinish === 'string' && Object.hasOwn(finishes, settings.vinylFinish))
+    out.vinylFinish = settings.vinylFinish
+  if (typeof settings.vinylArtwork === 'boolean') out.vinylArtwork = settings.vinylArtwork
   if (['Обложка', 'Винил', 'Текст', 'Спектр', 'Караоке'].includes(settings.stage)) out.stage = settings.stage
   for (const k of flags) if (typeof settings[k] === 'boolean') out[k] = settings[k]
   if (['best', 128, 192, 320].includes(settings.quality)) out.quality = settings.quality

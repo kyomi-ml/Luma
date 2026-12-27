@@ -1,9 +1,38 @@
 import { useId } from 'react'
+import { Image, ImageOff } from 'lucide-react'
+import { GlassTabs } from './components/liquid-glass/glass-tabs'
+import { IconButton } from './panels'
 import { tr } from './uiText.mjs'
-import { armDegrees } from './turntable.mjs'
+import { armDegrees, finishes } from './turntable.mjs'
 import './turntable.css'
 
-export function Turntable({ p, track, Cover, motion }) {
+export function VinylOptions({ material, artwork, change }) {
+  return (
+    <div className="vinylOptions">
+      <GlassTabs
+        aria-label={tr('Материал пластинки')}
+        size="sm"
+        value={material}
+        options={Object.entries(finishes).map(([value, name]) => ({
+          value,
+          label: tr(name),
+          icon: <span className="vinylSwatch" data-finish={value} aria-hidden="true" />,
+        }))}
+        onValueChange={(vinylFinish) => change({ vinylFinish })}
+        highlightClassName="bg-neutral-600"
+      />
+      <IconButton
+        title={tr('Обложка на этикетке')}
+        icon={artwork ? Image : ImageOff}
+        active={artwork}
+        aria-pressed={artwork}
+        onClick={() => change({ vinylArtwork: !artwork })}
+      />
+    </div>
+  )
+}
+
+export function Turntable({ p, track, Cover, motion, material, artwork }) {
   const metal = useId()
   const finish = 'url(#' + metal + ')'
   const angle = armDegrees(p.elapsed, p.duration || track.seconds)
@@ -17,8 +46,16 @@ export function Turntable({ p, track, Cover, motion }) {
       data-static={!motion || undefined}
     >
       <span className="deckInner" aria-hidden="true">
-        <span className="discPlatter">
-          <span className="discLabel"><Cover item={track} size={200} /></span>
+        <span className="discPlatter" data-finish={material}>
+          <span className="discLabel">
+            <svg className="vinylStamp" viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="46" stroke="currentColor" fill="none" strokeWidth=".7" />
+              <circle cx="50" cy="50" r="17" stroke="currentColor" fill="none" strokeWidth=".7" />
+              <text x="50" y="27" textAnchor="middle" fill="currentColor">noctlume</text>
+              <path d="M37 78h26M43 82h14" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            </svg>
+            {artwork && track.cover && <Cover key={track.cover} item={track} size={200} />}
+          </span>
         </span>
         <svg className="tonearm" viewBox="0 0 500 400" fill="none">
           <defs>

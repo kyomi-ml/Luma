@@ -22,4 +22,13 @@ for (const stage of ['Винил','Караоке','Обложка','Спект�
   assert.equal(preferences({stage},eq,0).settings.stage,stage)
 }
 assert.equal(preferences({stage:'invalid'},eq,0).settings.stage, undefined)
+for (const vinylFinish of ['black', 'graphite', 'silver']) {
+  for (const vinylArtwork of [true, false]) {
+    const settings = { stage: 'Винил', vinylFinish, vinylArtwork, silver: 'silver', artMotion: false }
+    assert.deepEqual(preferences(settings, eq, 0).settings, settings)
+  }
+}
+for (const invalid of ['constructor', 'blue', 1, null, ['silver'], {}]) {
+  assert.deepEqual(preferences({ vinylFinish: invalid, vinylArtwork: invalid }, eq, 0).settings, {})
+}
 console.log('PASS turntable arm geometry, duration boundaries, and saved room modes')

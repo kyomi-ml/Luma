@@ -5,7 +5,37 @@ import { Button, IconButton, Tabs, Lyrics } from './panels'
 import { Spectrum } from './graphics'
 import { call, clock, engine } from './player'
 import './listening.css'
-import { Turntable } from './Turntable.jsx'
+import { Turntable, VinylOptions } from './Turntable.jsx'
+import { finishes } from './turntable.mjs'
+
+// The transport lives outside the room. Keep one activity timer while both are on screen.
+function useIdleControls(active) {
+  const [idle, setIdle] = useState(false)
+  useEffect(() => {
+    if (!active) return
+    const listeners = new AbortController()
+    let timer, held = false
+    function reveal(event) {
+      clearTimeout(timer)
+      setIdle(false)
+      if (event?.type?.startsWith('pointer')) held = Boolean(event.buttons)
+      if (held) return
+      timer = setTimeout(() => {
+        if (!document.activeElement?.matches(':focus-visible')) setIdle(true)
+      }, 2800)
+    }
+    const activity = ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'keydown', 'focusin', 'focusout', 'wheel']
+    for (const type of activity) {
+      window.addEventListener(type, reveal, { capture: true, passive: true, signal: listeners.signal })
+    }
+    reveal()
+    return () => {
+      listeners.abort()
+      clearTimeout(timer)
+    }
+  }, [active])
+  return active && idle
+}
 
 export function SilverSettings({ settings, change }) {
   return (
@@ -36,19 +66,34 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
   const mode = settings.stage || 'Обложка'
   const lyrics = mode === 'Текст' || mode === 'Караоке'
   const [full, setFull] = useState(false)
+  const vinyl = mode === 'Винил'
+  const material = typeof settings.vinylFinish === 'string' && Object.hasOwn(finishes, settings.vinylFinish)
+    ? settings.vinylFinish
+    : 'black'
+  const artwork = settings.vinylArtwork !== false
+  const idle = useIdleControls(full && vinyl)
   const exit = useRef()
   useEffect(() => {
-    exit.current?.focus({ preventScroll: true })
-    if (full) {
-      call('window', 'fullscreen')
-      return () => {
-        call('window', 'exitFullscreen')
-      }
+    // Both F11 and the window controls report the actual window state here.
+    let active = false
+    const off = window.music.events((event, value) => {
+      if (event !== 'fullscreen') return
+      active = value
+      setFull(value)
+    })
+    return () => {
+      off()
+      if (active) call('window', 'exitFullscreen')
     }
+  }, [])
+  useEffect(() => {
+    exit.current?.focus({ preventScroll: true })
   }, [full])
   return (
     <section
       className={'focus room' + (lyrics ? ' withText' : '') + (full ? ' immersive' : '')}
+      data-vinyl={vinyl || undefined}
+      data-idle={idle || undefined}
       aria-label={tr("Экран трека")}
       onPointerDown={(e) => {
         gesture.current = e.target.closest('button,.lyricView,input') ? null : e.clientY
@@ -71,13 +116,13 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
         <IconButton
           title={full ? tr("Выйти из полного экрана") : tr("На весь экран")}
           icon={Maximize}
-          onClick={() => setFull(!full)}
+          onClick={() => call('window', full ? 'exitFullscreen' : 'fullscreen')}
         />
       </div>
       <div className="roomBody">
         <div className="roomInfo">
-          {mode === 'Винил' ? (
-            <Turntable p={p} track={now} Cover={Cover} motion={motion && settings.artMotion !== false} />
+          {vinyl ? (
+            <Turntable {...{ p, material, artwork, Cover }} track={now} motion={motion && settings.artMotion !== false} />
           ) : (
             <Cover item={now} size={400} />
           )}
@@ -86,6 +131,7 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
           <small>
             {p.tag || tr(now.file ? 'На устройстве' : 'Яндекс Музыка')} · {clock(now.seconds || p.duration)}
           </small>
+          {vinyl && <VinylOptions {...{ material, artwork, change }} />}
           {mode === 'Спектр' && <Spectrum engine={engine} playing={motion && p.playing} />}
           {lyrics &&
             (stems.mix ? (
