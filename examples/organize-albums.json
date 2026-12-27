@@ -1,0 +1,8 @@
+{
+  "type": "noctlume.widget",
+  "version": 1,
+  "id": "organize-albums",
+  "title": "Organize your albums",
+  "text": "Check the tracks in a new folder, then browse your library to choose an album.",
+  "actions": ["files", "library"]
+}

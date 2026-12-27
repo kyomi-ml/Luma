@@ -41,7 +41,7 @@ Open **Sense** on Home, choose an activity and set a duration. The player builds
 
 ## Make it yours
 
-In **Settings → Interface**, add a [local widget](docs/WIDGETS.md) to Home. Save the [sample JSON](examples/widget.json) and open it from **Local widgets**. Review the actions before adding the card. Widgets are stored in the active profile and cannot run third-party code.
+In **Settings → Interface**, add a [local widget](docs/WIDGETS.en.md) to Home. Save the [album organizer](examples/organize-albums.json) and open it from **Local widgets**. Review the actions before adding the card. Widgets are stored in the active profile and cannot run third-party code.
 
 ## Local music
 

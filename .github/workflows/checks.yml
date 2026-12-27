@@ -26,6 +26,8 @@ jobs:
       - run: node scripts/check-site.mjs
       - run: node scripts/check-queue-ui.mjs
       - run: node scripts/check-direct-web.mjs
+      - run: node scripts/check-peq-web.mjs
+      - run: node scripts/check-file-tags-web.mjs
       - run: node scripts/check-library-web.mjs
       - run: node scripts/check-release-source.mjs
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked -- --test-threads=1
@@ -38,7 +40,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.0'
-      - run: node --test cloud/test.mjs scripts/check-cloud-client.mjs
+      - run: node --test cloud/test.mjs cloud/test-operations.mjs scripts/check-cloud-client.mjs
+      - run: node --max-old-space-size=144 cloud/check-load.mjs
       - run: node --max-old-space-size=144 cloud/check-install.mjs
       - name: Verify the isolated cloud container
         working-directory: cloud
@@ -52,6 +55,7 @@ jobs:
           docker compose up --build --wait --wait-timeout 90
           curl --fail --silent http://127.0.0.1:8787/healthz | grep -q '"ok":true'
           docker compose exec -T cloud node admin.mjs check
+          docker compose exec -T cloud node admin.mjs status
           docker compose restart cloud
           docker compose up --wait --wait-timeout 90
           curl --fail --silent http://127.0.0.1:8787/healthz | grep -q '"ok":true'

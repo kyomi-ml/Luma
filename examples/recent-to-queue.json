@@ -1,0 +1,8 @@
+{
+  "type": "noctlume.widget",
+  "version": 1,
+  "id": "recent-to-queue",
+  "title": "Слушать дальше",
+  "text": "Найдите вчерашний трек в истории и проверьте, что прозвучит следом.",
+  "actions": ["history", "queue"]
+}

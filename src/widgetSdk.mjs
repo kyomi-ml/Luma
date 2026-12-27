@@ -7,6 +7,14 @@ export const widgetActions = Object.freeze({
   queue: 'Очередь',
 })
 export const widgetLimit = 4
+// A stable machine-readable code lets tools explain the same error in any
+// locale. Keep the existing message for the player and older SDK consumers.
+export class WidgetError extends Error {
+  constructor(code, message) {
+    super(message)
+    this.code = code
+  }
+}
 const fields = ['type', 'version', 'id', 'title', 'text', 'actions']
 function exact(value, keys) {
   return (
@@ -33,21 +41,23 @@ function plain(value, limit) {
 
 export function validateWidget(input) {
   if (!exact(input, fields) || input.type !== 'noctlume.widget' || input.version !== 1)
-    throw Error('Выберите виджет noctlume версии 1 без дополнительных полей.')
+    throw new WidgetError('schema', 'Выберите виджет noctlume версии 1 без дополнительных полей.')
   const { id, title, text, actions } = input
   if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{2,39}$/.test(id))
-    throw Error(
+    throw new WidgetError(
+      'id',
       'Проверьте идентификатор виджета. Допустимы 3–40 латинских букв в нижнем регистре, цифр и дефисов.',
     )
-  if (!plain(title, 48) || !plain(text, 160))
-    throw Error('Нужны заголовок до 48 знаков и текст до 160 знаков без разметки, ссылок и спецсимволов.')
+  const invalid = !plain(title, 48) ? 'title' : !plain(text, 160) ? 'text' : null
+  if (invalid)
+    throw new WidgetError(invalid, 'Нужны заголовок до 48 знаков и текст до 160 знаков без разметки, ссылок и спецсимволов.')
   if (
     !Array.isArray(actions) ||
     actions.length > 2 ||
     new Set(actions).size !== actions.length ||
     Array.from(actions).some((key) => typeof key !== 'string' || !Object.hasOwn(widgetActions, key))
   )
-    throw Error('Виджет может открыть только разрешённые разделы. Допускаются две разные кнопки или меньше.')
+    throw new WidgetError('actions', 'Виджет может открыть только разрешённые разделы. Допускаются две разные кнопки или меньше.')
   return { type: 'noctlume.widget', version: 1, id, title, text, actions: [...actions] }
 }
 
@@ -75,14 +85,14 @@ export function addWidget(records, input) {
   const widget = validateWidget(input)
   const current = readWidgets(records)
   if (current.some((row) => row.widget.id === widget.id))
-    throw Error('Такой виджет уже есть. Для замены сначала удалите его.')
+    throw new WidgetError('duplicate', 'Такой виджет уже есть. Для замены сначала удалите его.')
   if (current.length >= widgetLimit)
-    throw Error('Уже установлено четыре виджета. Освободите место для нового.')
+    throw new WidgetError('capacity', 'Уже установлено четыре виджета. Освободите место для нового.')
   return [...current, { widget, enabled: true }]
 }
 
 export function toggleWidget(records, id, enabled) {
-  if (typeof enabled !== 'boolean') throw Error('Укажите состояние виджета.')
+  if (typeof enabled !== 'boolean') throw new WidgetError('enabled', 'Укажите состояние виджета.')
   return readWidgets(records).map((row) => (row.widget.id === id ? { ...row, enabled } : row))
 }
 
