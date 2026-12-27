@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright-core'
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 const { values: opts } = parseArgs({
@@ -222,8 +222,8 @@ async function prepare(page) {
   await tabs.nth(1).click()
   const local = page.getByRole('radio', { name: 'На устройстве', exact: true })
   await local.click()
-  await page.waitForFunction(
-    async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве',
+  await waitForHost(
+    page, async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве',
   )
   await tabs.nth(0).click()
   await page.waitForTimeout(750)

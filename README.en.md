@@ -43,7 +43,7 @@ Open **Sense** on Home, choose an activity and set a duration. The player builds
 
 ## Vinyl, Sense and queue handoff
 
-[![Vinyl view in noctlume. Watch the tour with sound](docs/media/vinyl.png)](https://music.yukihoshi.online/preview.mp4?v=210)
+[![Silver vinyl in 3.0.0. Watch the 2.1.0 tour with sound](docs/media/vinyl-300.png)](https://music.yukihoshi.online/preview.mp4?v=210)
 
 - Open the track from its cover and choose **Vinyl**. Click the record to pause or resume. Seek through the song and watch the needle follow.
 - Type “Road trip for 27 minutes, no repeats from the last week” in **Sense**. The player interprets the request on your PC.

@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import assert from 'node:assert/strict'
 
 // Called by the disposable Windows runner. The same synthetic profile is
@@ -18,7 +18,7 @@ await launch(
     } else {
       assert.equal(await page.locator('.hero').count(), 0)
     }
-    await page.waitForFunction(async () =>
+    await waitForHost(page, async () =>
       (await window.music.call('storageRead')).homeLayout?.hidden.includes('wave'),
     )
     await page.getByRole('button', { name: 'Сменить профиль', exact: true }).click()

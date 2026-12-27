@@ -1,5 +1,7 @@
 # noctlume with a local WinGet manifest
 
+[Get the 3.0.0 manifests](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip). Verify the archive using [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) and extract it. The folder named `3.0.0` contains all three YAML files. You can also generate them from the MSI using the steps below.
+
 [Русский](WINGET.md) · [Installers and repair in Russian](README.md) · [GitHub releases](https://github.com/kyomi-ml/noctlume/releases)
 
 The MSI targets Windows x64 and installs for the current user. The local package ID is `kyomi-ml.noctlume`. Generating a manifest does not submit a package to the Microsoft community repository.

@@ -1,5 +1,7 @@
 # noctlume с локальным манифестом WinGet
 
+[Скачать манифесты 3.0.0](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip). Сверьте архив с [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) и распакуйте его. В папке `3.0.0` находятся все три файла YAML. Ниже описана самостоятельная генерация из MSI.
+
 [English](WINGET.en.md) · [MSI и восстановление](README.md) · [Выпуски на GitHub](https://github.com/kyomi-ml/noctlume/releases)
 
 Этот вариант предназначен для Windows x64. Установка действует для текущего пользователя. Идентификатор `kyomi-ml.noctlume` принадлежит локальному манифесту. Создание этих файлов ничего не публикует в каталоге Microsoft.

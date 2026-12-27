@@ -218,6 +218,9 @@ try {
   await more.click()
   await key('End')
   await width(1051)
+  // The focused menu item and its replacement button both have data-player-tool="eq".
+  // Wait for the matchMedia change to swap the controls before checking focus.
+  await more.waitFor({ state: 'detached' })
   await focus('[data-player-tool="eq"]')
   for (const w of [1051, 1366]) {
     await width(w)
