@@ -131,7 +131,7 @@ $neighbor = Join-Path $folder "unrelated-$token.txt"
 
 function Test-InstalledPlayer([string] $Phase, [string] $PlayerVersion) {
     if (!$CheckPlayer) { return }
-    node (Join-Path $PSScriptRoot 'check-installed.mjs') $app $PlayerVersion "installer-$token" $Phase
+    pwsh -NoProfile -File (Join-Path $PSScriptRoot 'check-installed-ui.ps1') -Exe $app -Version $PlayerVersion -Profile "installer-$token" -Phase $Phase
     if ($LASTEXITCODE) { throw "Installed player test failed on $Phase." }
 }
 

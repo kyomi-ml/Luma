@@ -1,0 +1,78 @@
+#Requires -Version 7.0
+using namespace System.Windows.Automation
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $Exe,
+    [Parameter(Mandatory)] [string] $Version,
+    [Parameter(Mandatory)] [ValidatePattern('^installer-[a-f0-9]{32}$')] [string] $Profile,
+    [Parameter(Mandatory)] [ValidateSet('first','upgrade','restart')] [string] $Phase
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$root = Join-Path (Split-Path -Parent $PSScriptRoot) ".cache/v05/qa-$Profile"
+$data = Join-Path $root 'nosociety-music'
+if (Get-Process noctlume -ErrorAction Ignore) { throw 'Close existing players before testing.' }
+if ($Phase -eq 'first' -and (Test-Path -LiteralPath $root)) { throw 'Expected a new isolated profile.' }
+if ($Phase -ne 'first' -and !(Test-Path -LiteralPath "$data/profile/v6/profile-1.sqlite3")) { throw 'Missing profile.' }
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Exe).FileVersion -ne $Version) { throw 'Launcher version mismatch.' }
+[void][IO.Directory]::CreateDirectory($root)
+$env:LOCALAPPDATA = $root
+$env:APPDATA = $root
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio --force-renderer-accessibility'
+$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root 'web'
+$runtime = (Join-Path $data "runtime/$Version-")
+$player = $null
+function Find-PlayerButton([string] $Name, [string] $English) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(35)
+    do {
+        $player.Refresh()
+        $window = [AutomationElement]::FromHandle($player.MainWindowHandle)
+        foreach ($label in @($Name, $English)) {
+            $filter = [PropertyCondition]::new([AutomationElement]::NameProperty, $label)
+            $element = $window.FindFirst([TreeScope]::Descendants, $filter)
+            if ($element -and $element.Current.ControlType -eq [ControlType]::Button -and $element.Current.IsEnabled) { return $element }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Accessible control not found: $English"
+}
+function Invoke-PlayerButton([string] $Name, [string] $English) {
+    $button = Find-PlayerButton $Name $English
+    Write-Output "Invoking $English"
+    $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 400
+}
+try {
+    $launcher = Start-Process -FilePath $Exe -PassThru -WindowStyle Hidden
+    $deadline = [DateTime]::UtcNow.AddSeconds(120)
+    do {
+        $player = Get-Process noctlume -ErrorAction Ignore | Where-Object {
+            $_.Path -and $_.Path.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase)
+        } | Select-Object -First 1
+        if ($player -and $player.MainWindowHandle -ne 0) { break }
+        Start-Sleep -Milliseconds 300
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if (!$player -or !$player.MainWindowHandle) { throw 'Installed application window missing.' }
+    $window = [AutomationElement]::FromHandle($player.MainWindowHandle)
+    Write-Output "Verified running window $Version"
+    Start-Sleep -Seconds 2
+    Invoke-PlayerButton 'Настроить главную' 'Customize home'
+    if ($Phase -eq 'first') { Invoke-PlayerButton 'Скрыть · Моя волна' 'Hide · My Wave' }
+    [void](Find-PlayerButton 'Показать · Моя волна' 'Show · My Wave')
+    Invoke-PlayerButton 'Готово' 'Done'
+    Invoke-PlayerButton 'Сменить профиль' 'Switch profile'
+    [void](Find-PlayerButton 'Войти через Яндекс' 'Sign in with Yandex')
+    if (Test-Path -LiteralPath "$data/profile/v5/session.bin") { throw 'Expected guest profile.' }
+    Write-Output "PASS UI Automation $Phase $Version, start, home layout, profile switcher and login entry"
+} catch {
+    Write-Output "UI check failed: $($_.Exception.Message)"
+    throw
+} finally {
+    if ($player -and !$player.HasExited) {
+        $player.Refresh()
+        [void]$player.CloseMainWindow()
+        if (!$player.WaitForExit(20000)) { throw 'Test player did not close normally.' }
+    }
+}
