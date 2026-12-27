@@ -308,17 +308,21 @@
         line-height: 1.6;
       }
       .variants {
-        display: flex;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         max-width: 470px;
         margin-top: 20px;
-        gap: clamp(16px, 3vw, 40px);
+        gap: 8px clamp(16px, 3vw, 40px);
         border-top: 1px solid #ffffff24;
         text-align: left;
       }
       .variant {
-        flex: 1;
         padding: 14px 0 6px;
         border-radius: 6px;
+      }
+      .variant.msi {
+        grid-column: 1 / -1;
+        border-top: 1px solid #ffffff24;
       }
       .variant strong {
         display: inline-flex;
@@ -743,6 +747,18 @@
                   ></strong>
                   <span data-en="Includes WebView2 and all three model files."
                     >WebView2 и все три файла моделей в комплекте.</span
+                  >
+                </a>
+                <a
+                  class="variant msi"
+                  href="https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi"
+                >
+                  <strong
+                    >MSI x64<svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M12 3v15m-6-6 6 6 6-6M5 22h14" /></svg
+                  ></strong>
+                  <span data-en="Player included. Installs offline for the current user. Requires WebView2 on this PC."
+                    >Плеер в комплекте. Установка без сети для текущего пользователя. Нужен системный WebView2.</span
                   >
                 </a>
               </div>

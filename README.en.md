@@ -22,6 +22,7 @@ Add your recordings, choose your start screen and pick up at the exact second yo
 | What you want to do | Download for Windows x64 |
 | --- | --- |
 | Run a single file | [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) uses the WebView2 runtime installed on your PC. |
+| Install for your account and manage the app in Windows Settings | [MSI installer](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi) includes the player. The app requires WebView2 on this PC. Open **noctlume (MSI)** from Start. |
 | Add a Start menu shortcut and keep the option to roll back | [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) downloads Portable from GitHub and verifies its SHA-256 checksum. [Uninstall or roll back](installer/README.md) |
 | Take the player to a PC without internet access | [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) includes a fallback WebView2 runtime and all three model files. |
 

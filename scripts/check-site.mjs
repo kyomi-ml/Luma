@@ -83,6 +83,17 @@ async function checkPage(page, width, language) {
     ),
   )
   assert.equal(await page.locator('.primary').getAttribute('href'), urls[0])
+  const msi = page.locator('.variant[href$=".msi"]')
+  assert.equal(await msi.count(), 1)
+  assert.equal(
+    await msi.getAttribute('href'),
+    repo + '/releases/download/v' + version + '/noctlume-' + version + '-x64.msi',
+  )
+  assert.equal(await msi.locator('strong').innerText(), 'MSI x64')
+  const description = await msi.locator('span').innerText()
+  assert.match(description, english ? /Player included/ : /Плеер в комплекте/)
+  assert.match(description, english ? /offline for the current user/ : /без сети для текущего пользователя/)
+  assert.match(description, english ? /Requires WebView2 on this PC/ : /Нужен системный WebView2/)
   if (english) {
     const labels = await page.evaluate(() => [
       document.title,
@@ -146,7 +157,7 @@ try {
     assert(await video.evaluate((v) => v.paused))
     if (english) await change.click()
     await checkPage(page, width, 'ru')
-    console.log('PASS', width, 'px, RU/EN, release links, playback, decoded audio and pause on close')
+    console.log('PASS', width, 'px, RU/EN, EXE and MSI x64 links, playback, decoded audio and pause on close')
   }
   await page.addInitScript(() =>
     Object.defineProperty(window, 'localStorage', {

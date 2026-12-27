@@ -22,6 +22,7 @@
 | Для чего | Скачать для Windows x64 |
 | --- | --- |
 | Запустить одним файлом | [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) · системный WebView2 |
+| Установить плеер для себя и удалять его через параметры Windows | [Установщик MSI](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi) · плеер уже включён в пакет. Для запуска нужен системный WebView2. [Установка и восстановление](installer/README.md) |
 | Добавить ярлык в меню «Пуск» и иметь возможность отката | [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) · загружает Portable с GitHub и проверяет SHA-256. [Как удалить или вернуть версию](installer/README.md) |
 | Перенести плеер на ПК без интернета | [Offline 2.1.0](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) · включает запасной WebView2 и все три файла моделей |
 

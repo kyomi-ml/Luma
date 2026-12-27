@@ -77,7 +77,13 @@ Get-FileHash -LiteralPath './release/noctlume-2.1.0-Portable.exe' -Algorithm SHA
 
 Для проверки Portable на Windows с доступным рабочим столом выполните `node scripts/check-portable.mjs`. Этот сценарий **запускает EXE дважды** с временным профилем, проверяет версию и сохранение состояния. Обычная команда `npm.cmd start` запускает распакованный плеер с пользовательским профилем Windows.
 
-## Установщик
+## Установщики для Windows
+
+### MSI
+
+После сборки Portable выполните `pwsh -NoProfile -File ./scripts/build-msi.ps1`. Получится `release/noctlume-2.1.0-x64.msi` со встроенным плеером. Скрипту нужны Windows x64, PowerShell 7 и среда .NET 8 или новее. При первом запуске он загрузит WiX и расширение интерфейса в кэш проекта и проверит SHA-256. [Подробности и испытания в GitHub Actions](../installer/README.md).
+
+### Setup
 
 После окончательной сборки Portable запустите `pwsh -NoProfile -File ./scripts/build-setup.ps1 -Test`, затем `pwsh -NoProfile -File ./scripts/build-setup.ps1`. Каждый Setup содержит ожидаемые размер и SHA-256 конкретного Portable. При изменении EXE повторите сборку Setup до публикации. [Устройство и ограничения установщика](../installer/README.md).
 

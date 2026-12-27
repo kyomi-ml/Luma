@@ -2,8 +2,9 @@
 
 ## 2.1.0 · Винил, очередь между ПК и прямой вывод WAV
 
-[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) · [Видео со звуком](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/preview.mp4)
+[MSI x64](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi) · [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) · [Видео со звуком](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/preview.mp4)
 
+- Для установки через Windows Installer скачайте **MSI x64**. Пакет содержит плеер, создаёт ярлык **noctlume (MSI)** в меню «Пуск» и поддерживает восстановление файлов. Для запуска нужен системный WebView2.
 - Откройте трек и выберите **Винил**. Нажмите на пластинку, чтобы приостановить или продолжить воспроизведение. При перемотке игла перемещается к выбранному фрагменту.
 - В **Sense** можно написать «В дорогу на 27 минут без повторов за неделю» или «Road trip for 27 minutes, no repeats from the last week». Язык запроса не зависит от языка интерфейса. Обработка локальная.
 - В **Настройки → Аккаунт → Облако noctlume** можно включить передачу очереди вместе с позицией трека. На втором ПК нажмите **Продолжить очередь**, проверьте трек и время, затем подтвердите. Для локальных файлов заранее загрузите записи в облако. Нужны приглашение и Яндекс ID.
