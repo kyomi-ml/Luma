@@ -18,10 +18,12 @@ for (const value of [-1, 0, NaN, undefined, Infinity]) {
 }
 assert.equal(armDegrees(400, 360), armDegrees(360, 360))
 const eq = {bands: 6, gains: Array(12).fill(0)}
-for (const stage of ['Винил','Караоке','Обложка','Спектр','Текст']) {
+for (const stage of ['Обложка', 'Винил', 'Текст']) {
   assert.equal(preferences({stage},eq,0).settings.stage,stage)
 }
-assert.equal(preferences({stage:'invalid'},eq,0).settings.stage, undefined)
+for (const stage of ['Караоке', 'Спектр', 'invalid']) {
+  assert.equal(preferences({ stage }, eq, 0).settings.stage, undefined)
+}
 for (const vinylFinish of ['black', 'graphite', 'silver']) {
   for (const vinylArtwork of [true, false]) {
     const settings = { stage: 'Винил', vinylFinish, vinylArtwork, silver: 'silver', artMotion: false }

@@ -102,8 +102,23 @@ export function summary(items, from = 0, to = Infinity) {
     days: new Set(rows.map((t) => new Date(t.at).toDateString())).size,
   }
 }
+// A card, playlist or history entry may already be a row from the alternative
+// index. Merely returning it would keep requesting that audio in catalogue mode.
+export function catalogVersion(t) {
+  if (!t.audio && !t.changed) return t
+  const { audio, changed, ...row } = t
+  return row
+}
 export function selectVersion(t, choice, base, patch, merge) {
-  if (choice === 'catalog') return t
-  const extra = choice === 'original' ? base : choice === 'custom' ? patch : merge(base, patch)
-  return extra && Object.keys(extra).length ? { ...merge(t, extra), changed: true } : t
+  if (choice === 'catalog') return catalogVersion(t)
+  // Never apply remote metadata to a local recording. A user-supplied
+  // replacement can change its source, but never its queue identity.
+  if (t.file) base = undefined
+  const extra = choice === 'original' ? base : choice === 'custom' ? patch : patch ? merge(base, patch) : base
+  if (!extra || !Object.keys(extra).length) return t.file && t.audio ? catalogVersion(t) : t
+  const version = merge(t, extra)
+  version.id = t.id
+  if (version.file) delete version.audio
+  version.changed = true
+  return version
 }

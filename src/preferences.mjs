@@ -2,11 +2,11 @@ import profiles from './profiles.json' with { type: 'json' }
 import { filters } from './dsp.mjs'
 import { finishes } from './turntable.mjs'
 const flags =
-  'originals autoplay motion solid tray slowed normalize adaptiveTransition autoDJ gapless skipSilence trimLong resume privateMode artMotion tint eco sounds waveform pauseDisconnect'.split(
+  'autoplay motion solid tray slowed normalize adaptiveTransition autoDJ gapless skipSilence trimLong resume privateMode artMotion tint eco sounds pauseDisconnect'.split(
     ' ',
   )
 const range = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
-export function preferences(settings, eq, center) {
+export function preferences(settings, eq) {
   const out = {}
   if (['en', 'ru'].includes(settings.language)) out.language = settings.language
   if (range(settings.glass, 0, 100)) out.glass = settings.glass
@@ -14,7 +14,7 @@ export function preferences(settings, eq, center) {
   if (typeof settings.vinylFinish === 'string' && Object.hasOwn(finishes, settings.vinylFinish))
     out.vinylFinish = settings.vinylFinish
   if (typeof settings.vinylArtwork === 'boolean') out.vinylArtwork = settings.vinylArtwork
-  if (['Обложка', 'Винил', 'Текст', 'Спектр', 'Караоке'].includes(settings.stage)) out.stage = settings.stage
+  if (['Обложка', 'Винил', 'Текст'].includes(settings.stage)) out.stage = settings.stage
   for (const k of flags) if (typeof settings[k] === 'boolean') out[k] = settings[k]
   if (['best', 128, 192, 320].includes(settings.quality)) out.quality = settings.quality
   if (['adaptive', 'track', 'album'].includes(settings.replayGain)) out.replayGain = settings.replayGain
@@ -48,19 +48,17 @@ export function preferences(settings, eq, center) {
   )
     sound.effect = eq.effect
   for (const k of ['bass', 'pitch', 'preamp']) sound[k] = range(eq[k], k === 'bass' ? 0 : -12, 12) ? eq[k] : 0
-  return { version: 1, settings: out, eq: sound, center: range(center, -100, 100) ? center : 0 }
+  return { version: 1, settings: out, eq: sound }
 }
 export const bindNames = {
   prev: 'Предыдущий',
   toggle: 'Играть / пауза',
   next: 'Следующий',
   mute: 'Выключить звук',
-  mini: 'Мини-плеер',
 }
 export const defaultKeys = {
   prev: 'Ctrl+Alt+Left',
   toggle: 'Ctrl+Alt+Space',
   next: 'Ctrl+Alt+Right',
   mute: 'Ctrl+Alt+M',
-  mini: 'Ctrl+Alt+P',
 }

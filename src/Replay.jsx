@@ -2,6 +2,7 @@ import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import { Button } from './panels'
+import { Choice } from './Choice'
 import { call } from './player'
 import { dayBounds } from './insights.mjs'
 import { periods, replayCard, replaySummary, replayYears } from './replay.mjs'
@@ -89,7 +90,7 @@ export function Replay({ journal, initial }) {
   return (
     <div className="replay">
       <div className="replayTools">
-        <select
+        <Choice
           aria-label={tr("Период Replay")}
           value={period}
           disabled={busy}
@@ -103,9 +104,9 @@ export function Replay({ journal, initial }) {
               {tr(key)}
             </option>
           ))}
-        </select>
+        </Choice>
         {period === 'Год' && (
-          <select
+          <Choice
             aria-label={tr("Год Replay")}
             value={year}
             disabled={busy}
@@ -114,15 +115,15 @@ export function Replay({ journal, initial }) {
             {years.map((value) => (
               <option key={value}>{value}</option>
             ))}
-          </select>
+          </Choice>
         )}
         {card && !drawError && (
-          <Button primary icon={Download} disabled={busy} onClick={save}>
-            {busy ? tr("Сохранение…") : tr("Сохранить PNG")}
+          <Button primary icon={Download} disabled={busy} aria-busy={busy} onClick={save}>
+            {tr("Сохранить PNG")}
           </Button>
         )}
       </div>
-      <div role="status">{tr(status)}</div>
+      <div className="replayStatus" role="status">{busy ? tr("Сохранение…") : tr(status)}</div>
       {!summary.starts ? (
         <p>{tr("За этот период в журнале нет запусков. Выберите другой период.")}</p>
       ) : !card ? (

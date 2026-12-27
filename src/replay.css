@@ -14,20 +14,27 @@
 }
 .replayTools {
   justify-content: center;
-  margin-bottom: 12px;
+  margin-bottom: 5px;
+}
+.replayStatus {
+  min-height: 20px;
+  font-size: 13px;
+  line-height: 20px;
 }
 .replay {
   text-align: center;
   overflow-wrap: anywhere;
 }
-.replay canvas {
+/* The save button has its own oversized transparent glass canvas. */
+.replay > canvas[role='img'] {
   width: min(100%, 416px, 45vh);
   height: auto;
-  margin: 4px auto;
-  border-radius: 15px;
+  margin: 5px auto 12px;
+  border: 1px solid #ffffff38;
+  border-radius: clamp(16px, 3vh, 26px);
   box-shadow:
-    var(--rim),
-    0 12px 25px #0003;
+    0 1px #ffffff18,
+    0 12px 29px #0006;
 }
 .replay small,
 .replayEntry small,

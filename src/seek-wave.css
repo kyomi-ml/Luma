@@ -1,0 +1,37 @@
+.shell .waveSeek {
+  display: grid;
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  height: 24px;
+  overflow: clip;
+  border-radius: 6px;
+  mask-image: linear-gradient(90deg, black var(--position), rgb(0 0 0 / 32%) var(--position));
+}
+.waveSeek svg {
+  position: absolute;
+  width: calc(100% + 36px);
+  height: 24px;
+  pointer-events: none;
+}
+.waveSeek[data-running] svg {
+  animation: seek-current 1.65s linear infinite;
+}
+@keyframes seek-current {
+  to { transform: translateX(-36px); }
+}
+.shell .waveSeek input[type="range"] {
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.shell .waveSeek input:disabled { cursor: default; }
+.waveSeek:has(input:focus-visible) {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .waveSeek[data-running] svg { animation: none; }
+}

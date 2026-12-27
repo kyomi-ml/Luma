@@ -1,4 +1,5 @@
 import { tr, trStatus } from './uiText.mjs'
+import { changeWindow } from './windowMotion.js'
 
 const host = window.__TAURI__
 const subscribers = new Set()
@@ -31,27 +32,17 @@ if (host) {
   let epoch
   window.music = {
     async call(name, ...args) {
+      if (name === 'window' && ['max', 'toggleFullscreen', 'fullscreen', 'exitFullscreen'].includes(args[0]))
+        return changeWindow(invoke, args[0])
       if (name === 'exportReplay') return host.core.invoke('export_replay', args[0])
-      if (name === 'pcm' || (name === 'infer' && args[0] === 'split')) {
-        const pcm = name === 'pcm'
-        if (pcm && !/^[0-9a-f-]{36}$/.test(args[0])) throw Error(tr('Вывод отключён'))
-        const response = await fetch((await endpoint()) + (pcm ? 'pcm/' + args[0] : 'split'), {
+      if (name === 'pcm') {
+        if (!/^[0-9a-f-]{36}$/.test(args[0])) throw Error(tr('Вывод отключён'))
+        const response = await fetch((await endpoint()) + 'pcm/' + args[0], {
           method: 'POST',
           body: args.at(-1),
-          signal: pcm ? AbortSignal.timeout(1500) : undefined,
+          signal: AbortSignal.timeout(1500),
         })
-        if (pcm) return response.ok
-        if (!response.ok) {
-          const reason = {
-            409: 'Дождитесь окончания другой обработки.',
-            422: 'Модель не запустилась. Проверьте её в настройках хранилища.',
-            503: 'Обработка остановлена. Повторите попытку.',
-            504: 'Разделение заняло слишком много времени. Закройте другие программы и повторите.',
-          }
-          throw Error(tr(reason[response.status] || 'Не удалось обработать запись. Повторите попытку.'))
-        }
-        if (name === 'infer') return new Int16Array(await response.arrayBuffer())
-        return
+        return response.ok
       }
       if (name === 'cloud') return invoke(name, { epoch, request: args[0] })
       if (name.startsWith('backup')) return invoke(name, { epoch, id: args[0] })
@@ -73,11 +64,11 @@ if (host) {
   document.addEventListener('mousedown', (e) => {
     if (
       e.button ||
-      !e.target.closest('.bar,.mini footer') ||
+      !e.target.closest('.bar') ||
       e.target.closest('button,input,select,.search,a,.windowBtns')
     )
       return
-    if (e.detail === 2) invoke('window', e.target.closest('.mini') ? 'restore' : 'max')
+    if (e.detail === 2) window.music.call('window', 'max')
     else host.window.getCurrentWindow().startDragging()
   })
 }

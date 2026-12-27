@@ -1,19 +1,14 @@
 export function analyse(samples, sr) {
   const hop = Math.round(sr / 100),
-    frames = [],
-    peaks = Array(220).fill(0)
+    frames = []
   for (let i = 0; i < samples.length; i += hop) {
-    let energy = 0,
-      peak = 0
+    let energy = 0
     const end = Math.min(i + hop, samples.length)
     for (let j = i; j < end; j++) {
       const v = samples[j]
       energy += v * v
-      peak = Math.max(peak, Math.abs(v))
     }
     frames.push(Math.sqrt(energy / hop))
-    const bin = Math.floor((i * peaks.length) / samples.length)
-    peaks[bin] = Math.max(peaks[bin], Math.round(100 * peak))
   }
   const onset = frames.map((x, i) => Math.max(0, x - (frames[i - 1] || 0)))
   let best = 0,
@@ -73,7 +68,6 @@ export function analyse(samples, sr) {
   })
   return {
     duration,
-    peaks,
     bpm,
     key,
     first,
@@ -105,72 +99,4 @@ export function sequence(list, map) {
     out.push(pool.splice(index, 1)[0])
   }
   return out
-}
-export function transcribe(text) {
-  const digraph = {
-    tion: 'шн',
-    igh: 'ай',
-    sh: 'ш',
-    ch: 'ч',
-    th: 'з',
-    ph: 'ф',
-    ck: 'к',
-    ee: 'и',
-    oo: 'у',
-    ow: 'оу',
-    ou: 'ау',
-    ay: 'эй',
-    ai: 'эй',
-    qu: 'кв',
-    wh: 'у',
-    ng: 'нг',
-    you: 'ю',
-    love: 'лав',
-    the: 'зэ',
-    my: 'май',
-    music: 'мьюзик',
-    hello: 'хэлоу',
-    night: 'найт',
-    light: 'лайт',
-    me: 'ми',
-  }
-  const letters = [
-    'э',
-    'б',
-    'к',
-    'д',
-    'е',
-    'ф',
-    'г',
-    'х',
-    'и',
-    'дж',
-    'к',
-    'л',
-    'м',
-    'н',
-    'о',
-    'п',
-    'к',
-    'р',
-    'с',
-    'т',
-    'а',
-    'в',
-    'у',
-    'кс',
-    'й',
-    'з',
-  ]
-  return text
-    .toLowerCase()
-    .replace(
-      /[a-z]+/g,
-      (w) =>
-        digraph[w] ||
-        w.replace(
-          /tion|igh|sh|ch|th|ph|ck|ee|oo|ow|ou|ay|ai|qu|wh|ng|[a-z]/g,
-          (k) => digraph[k] || letters[k.charCodeAt(0) - 97],
-        ),
-    )
 }

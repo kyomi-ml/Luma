@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import runpy
 import shutil
 import tempfile
 from urllib.request import urlopen
@@ -13,11 +12,13 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 ROOT = Path("release/noctlume-x64")
 LAUNCHER = Path(".cache/launcher.exe")
-# The source, recovery script and both archives must agree on every model and notice.
-recovery = runpy.run_path(str(Path(__file__).with_name("restore-models.py")))
-ASSETS = recovery["ASSETS"]
-WEIGHTS = {name for name in ASSETS if name.endswith(".onnx")}
-PROGRAMS = ("noctlume.exe", "node.exe", "service.cjs", "dpapi.node", "infer.cjs", "noctlume-output.exe")
+# Files are allowlisted. Earlier build directories may still contain optional workers.
+PROGRAMS = ("noctlume.exe", "node.exe", "service.cjs", "dpapi.node", "noctlume-output.exe")
+LICENSES = {
+    "Node-LICENSE.txt": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
+    "AutoEq-LICENSE.txt": "a6e96e96a51b5bd7df0b926c325f7cef267064bc4b3c013a61a7565521a6a77a",
+    "Apache-2.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+}
 CRT_DLLS = ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll")
 CRT_DIR = "Contents/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT/"
 CRT = Path(".cache/crt.vsix")
@@ -51,9 +52,16 @@ def targets(variant):
     return [ROOT.parent / f"noctlume-{version}-{edition}.exe" for edition in editions]
 
 
+def digest(stream):
+    checksum = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        checksum.update(chunk)
+    return checksum.hexdigest()
+
+
 def checksum(path):
     with path.open("rb") as stream:
-        return recovery["digest"](stream)
+        return digest(stream)
 
 
 def ensure_runtime(path, url, expected, limit):
@@ -75,25 +83,12 @@ def ensure_runtime(path, url, expected, limit):
 
 
 def program_files():
-    files = [Path(name) for name in (*PROGRAMS, "THIRD-PARTY-NOTICES.txt")]
-    for module in ("onnxruntime-node", "onnxruntime-common"):
-        source = Path("node_modules", module)
-        files.append(source / "package.json")
-        files.extend(p for p in sorted((source / "dist").rglob("*"))
-                     if p.is_file() and (p.suffix == ".js" or p.name == "package.json"))
-    backend = Path("node_modules/onnxruntime-node/bin/napi-v6/win32/x64")
-    files.extend(p for p in sorted(backend.iterdir()) if p.suffix in (".dll", ".node"))
-    for required in ("node_modules/onnxruntime-common/dist/cjs/index.js", "node_modules/onnxruntime-node/dist/index.js",
-                     backend / "onnxruntime_binding.node", backend / "onnxruntime.dll"):
-        if Path(required) not in files:
-            raise ValueError(f"Missing ONNX Runtime file: {required}")
-    return files
+    return [Path(name) for name in (*PROGRAMS, "THIRD-PARTY-NOTICES.txt")]
 
 
 def check_payload(bundle, offline):
     names = bundle.namelist()
     expected = {p.as_posix() for p in program_files()} | set(CRT_DLLS)
-    expected.update("models/" + name for name in ASSETS if offline or name not in WEIGHTS)
     if offline:
         expected.add("webview.cab")
     if len(names) != len(expected) or set(names) != expected:
@@ -114,31 +109,23 @@ def check_payload(bundle, offline):
     if not (b"GPL-3.0-only" in notices.partition(b"\n")[0] and b"GNU GENERAL PUBLIC LICENSE" in license_text
             and license_text in notices):
         raise ValueError("Missing noctlume GPL-3.0-only notice or license text")
-    for name, (_, expected_hash) in ASSETS.items():
-        if name in WEIGHTS and not offline:
-            continue
-        with bundle.open("models/" + name) as payload:
-            if name in WEIGHTS:
-                actual = recovery["digest"](payload)
-            else:
-                actual = hashlib.sha256(payload.read().replace(b"\r\n", b"\n")).hexdigest()
-        if actual != expected_hash:
-            raise ValueError(f"Model asset mismatch: {name}")
+    normalized = notices.replace(b"\r\n", b"\n")
+    for name, expected_hash in LICENSES.items():
+        path = Path("licenses") / name
+        if not path.is_file() or path.is_symlink() or path.resolve().parent != Path.cwd() / "licenses":
+            raise ValueError(f"Expected a local license file: {name}")
+        text = path.read_bytes().replace(b"\r\n", b"\n")
+        if hashlib.sha256(text).hexdigest() != expected_hash or text not in normalized:
+            raise ValueError(f"Missing or incomplete license notice: {name}")
     if offline:
         with bundle.open("webview.cab") as payload:
-            if recovery["digest"](payload) != CAB_SHA256:
+            if digest(payload) != CAB_SHA256:
                 raise ValueError("WebView2 integrity check failed")
 
 
 def build(variant):
     outputs = targets(variant)
     offline = variant == "both"
-    for name in ASSETS:
-        if name in WEIGHTS and not offline:
-            continue
-        if name in WEIGHTS and not (recovery["MODELS"] / name).is_file():
-            raise ValueError(f"Offline requires models/{name}. Supply the pinned models or use --variant light.")
-        recovery["verify_local"](name)
     ensure_runtime(CRT, CRT_URL, CRT_URL.split("/")[-2], 4_000_000)
     if offline:
         ensure_runtime(CAB, CAB_URL, CAB_SHA256, 500_000_000)
@@ -154,8 +141,6 @@ def build(variant):
                 }.intersection(relative.parts):
                     raise ValueError(f"Unexpected build path: {relative}")
                 bundle.write(source, relative.as_posix())
-            for name in sorted(ASSETS.keys() - WEIGHTS):
-                bundle.write(recovery["MODELS"] / name, "models/" + name)
             with ZipFile(CRT) as runtime:
                 for dll in CRT_DLLS:
                     bundle.writestr(dll, runtime.read(CRT_DIR + dll))
@@ -163,8 +148,6 @@ def build(variant):
             full = Path(temp) / outputs[1].name
             shutil.copyfile(light, full)
             with ZipFile(full, "a", compression=ZIP_DEFLATED, compresslevel=5) as bundle:
-                for name in sorted(WEIGHTS):
-                    bundle.write(recovery["MODELS"] / name, "models/" + name)
                 bundle.write(CAB, "webview.cab", compress_type=ZIP_STORED)
         for target in outputs:
             with ZipFile(Path(temp) / target.name) as bundle:

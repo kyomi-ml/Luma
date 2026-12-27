@@ -5,6 +5,7 @@ import { Button, IconButton, Switch } from './panels'
 import { call, clock } from './player'
 import { writer } from './storage.mjs'
 import './cloud.css'
+import { Choice } from './Choice'
 
 const rpc = (op, data = {}) => call('cloud', { op, ...data })
 const toTrack = (t) => ({
@@ -794,14 +795,14 @@ export function CloudPanel({ cloud: c }) {
                 <Button onClick={() => c.saveList(l.title + tr(' · копия'), l.tracks.map(asTrack))}>{tr("Копировать")}</Button>
               </div>
             ))}
-            <label className="field">{tr("Обновлять офлайн")}<select value={c.follow} onChange={(e) => change({ personalList: e.target.value })}>
+            <label className="field">{tr("Обновлять офлайн")}<Choice value={c.follow} onChange={(e) => change({ personalList: e.target.value })}>
                 <option value="">{tr("Не загружать")}</option>
                 {snapshot.data.playlists.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.title}
                   </option>
                 ))}
-              </select>
+              </Choice>
             </label>
             <small>{tr("Сохраняются только личные аудиофайлы. Позиции из каталога требуют подключения.")}</small>
           </details>

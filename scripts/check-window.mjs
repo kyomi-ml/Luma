@@ -27,6 +27,27 @@ await launch(
     assert.equal(metrics[2][1] - metrics[0][1], 40)
     await p.screenshot({ path: output + '/main.png' })
     await bar.locator('.expand').hover()
+    await p.waitForFunction(() => getComputedStyle(document.querySelector('.expand svg')).opacity === '1')
+    await p.evaluate(() => {
+      const animate = Element.prototype.animate
+      window.zooms = []
+      Element.prototype.animate = function (frames, options) {
+        const a = animate.call(this, frames, options)
+        if (options?.id !== 'window-zoom') return a
+        const result = { frames: [], start: performance.now(), from: frames[0].transform }
+        window.zooms.push(result)
+        let prev = result.start
+        function sample() {
+          const t = performance.now()
+          result.frames.push(Math.round(t - prev))
+          prev = t
+          if (a.playState === 'running') requestAnimationFrame(sample)
+          else result.end = a.playState
+        }
+        requestAnimationFrame(sample)
+        return a
+      }
+    })
     assert.deepEqual(
       await bar.locator('svg').evaluateAll((ns) => ns.map((n) => getComputedStyle(n).opacity)),
       ['1', '1', '1'],
@@ -49,29 +70,19 @@ await launch(
     await p.waitForSelector('.expand[aria-pressed=true]')
     await p.keyboard.press('Escape')
     await p.waitForSelector('.expand[aria-pressed=false]')
-    await p.getByTitle('Мини-плеер', { exact: true }).click()
-    await p.locator('.mini .windowBtns').waitFor()
-    await p.waitForFunction(() => innerHeight < 150 && innerWidth <= 540)
-    await p.mouse.move(1, 1)
-    const wing = p.locator('.islandWing svg').first()
-    await p.locator('.island').hover()
-    await p.waitForFunction(() => getComputedStyle(document.querySelector('.islandWing svg')).transform === 'none')
-    await p.mouse.move(1, 1)
-    await p.keyboard.press('Tab')
-    await p.waitForFunction(() => document.activeElement?.closest('.island') != null)
-    await p.waitForFunction(() => getComputedStyle(document.querySelector('.islandWing svg')).transform === 'none')
-    await p.waitForTimeout(550)
-    await p.screenshot({ path: output + '/mini.png' })
-    await p.getByTitle('Развернуть плеер', { exact: true }).click()
-    await bar.waitFor()
-    await p.waitForFunction(() => document.activeElement?.hasAttribute('data-mini-button'))
-    await p.getByTitle('Мини-плеер', { exact: true }).click()
-    await p.locator('.island').waitFor()
+    await p.waitForTimeout(1400)
+    assert.equal(await p.locator('.mini, .island, [data-mini-button]').count(), 0)
+    const series = await p.evaluate(() => window.zooms)
+    assert(series.length >= 2 && series.some((a) => a.end === 'finished'), JSON.stringify(series))
+    assert.equal(await p.locator('.shell').evaluate((n) => getComputedStyle(n).transform), 'none')
+    console.log('Zoom frames in ms', series.map((a) => [a.end, a.frames.length, Math.max(...a.frames)]))
     await p.emulateMedia({ reducedMotion: 'reduce' })
     await p.locator('.shell[data-still]').waitFor()
-    assert.equal(await wing.evaluate((n) => getComputedStyle(n).transitionDuration), '0s')
+    await p.keyboard.press('F11')
+    await p.waitForSelector('.expand[aria-pressed=true]')
     await p.keyboard.press('Escape')
-    await bar.waitFor()
+    await p.waitForSelector('.expand[aria-pressed=false]')
+    assert.equal(await p.evaluate(() => window.zooms.length), series.length)
     await p.emulateMedia({ reducedMotion: 'no-preference' })
     const session = await p.context().newCDPSession(p)
     for (const [width, height] of [
@@ -104,7 +115,7 @@ await launch(
       .evaluate((b) => b.click())
       .catch(() => {})
     await closed
-    console.log('PASS window actions, mini, 870/1110/1330 layouts')
+    console.log('PASS window actions, animated zoom, reduced motion, 870/1110/1330 layouts')
   },
   { exe: process.env.TEST_EXE },
 )

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, saved } from './player'
 import { defaultKeys } from './preferences.mjs'
-import { tr } from './uiText.mjs'
 export const releaseRepo = 'kyomi-ml/noctlume'
 // A blank repository used to mean local-only checks. Keep that opt-out on upgrade.
 export const automaticUpdates = (settings) =>
@@ -12,7 +11,7 @@ let soundOptions = {},
 const sounds = []
 let soundIndex = 0
 export function sound(id) {
-  if (soundOptions.sounds === false || performance.now() - last < 75) return
+  if (soundOptions.sounds !== true || performance.now() - last < 75) return
   last = performance.now()
   const slot = soundIndex++ % 2
   const a = (sounds[slot] ??= new Audio())
@@ -31,14 +30,12 @@ const mapping = {
   Развернуть: 'maximize',
   'Во весь экран': 'fullscreen_enter',
   'Выйти из полноэкранного режима': 'fullscreen_exit',
-  'Мини-плеер': 'window_pin',
   'Развернуть плеер': 'window_unpin',
   Ещё: 'menu_open',
   Закрыть: 'dialog_close',
   'Добавить файлы': 'import_file',
   Экспорт: 'export_file',
   Импорт: 'import_file',
-  Визуализатор: 'fullscreen_enter',
   'Выйти из просмотра': 'fullscreen_exit',
 }
 export function useExperience(settings, p, notice) {
@@ -125,26 +122,6 @@ export function useExperience(settings, p, notice) {
       call('hotkeys', {}).catch(() => {})
     }
   }, [settings.keysOn, settings.keys])
-  useEffect(() => {
-    if (!automaticUpdates(settings)) return
-    let active = true
-    const check = () =>
-      call('checkVersion')
-        .then((v) => {
-          if (active && v.update) {
-            sound('update_ready')
-            notice(tr('Доступна версия ') + v.latest + tr(' · Настройки → Хранилище'))
-          }
-        })
-        .catch(() => {})
-    const timer = setInterval(check, 86400000),
-      start = setTimeout(check, 4000)
-    return () => {
-      active = false
-      clearInterval(timer)
-      clearTimeout(start)
-    }
-  }, [settings.updates, settings.repo])
   useEffect(() => {
     if (!overlay) return
     const t = p.active

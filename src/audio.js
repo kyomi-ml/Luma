@@ -3,7 +3,6 @@ import { output } from './output'
 import { measureLevel } from './soundPlan.mjs'
 import { correction, eqPlan } from './dsp.mjs'
 import { equalizerStage } from './peq.mjs'
-import { stereoStage } from './stereo.mjs'
 export const presets = {
   Ровный: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   Бас: [6, 5, 4, 3, 1, 0, -1, -1, 0, 1, 1, 0],
@@ -35,14 +34,12 @@ export function audioEngine() {
   const tracks = [{ audio: new Audio() }, { audio: new Audio() }]
   let graph,
     eq = defaultEQ,
-    center = 0,
     volume = 0.7,
     normalization = 'off'
   function ready() {
     if (!graph) {
       graph = createGraph(tracks)
       graph.configure(eq)
-      graph.adjustCenter(center)
       graph.volume(volume)
       graph.normalize(normalization)
     }
@@ -62,10 +59,6 @@ export function audioEngine() {
     configure(value) {
       eq = value
       graph?.configure(value)
-    },
-    adjustCenter(value) {
-      center = value
-      graph?.adjustCenter(value)
     },
     volume(value) {
       volume = value
@@ -104,14 +97,13 @@ function createGraph(tracks) {
     master = ctx.createGain(),
     spectrum = ctx.createAnalyser()
   spectrum.fftSize = 512
-  const stereo = stereoStage(ctx, bus)
   for (const slot of tracks) {
     const { audio } = slot
     audio.crossOrigin = 'anonymous'
     const fade = ctx.createGain()
     const dry = ctx.createGain()
     const level = ctx.createGain()
-    ctx.createMediaElementSource(audio).connect(dry).connect(fade).connect(level).connect(stereo.input)
+    ctx.createMediaElementSource(audio).connect(dry).connect(fade).connect(level).connect(bus)
     Object.assign(slot, { fade, dry, level })
   }
   let index = 0,
@@ -336,7 +328,6 @@ function createGraph(tracks) {
       }
     },
     exclusive,
-    adjustCenter: stereo.adjust,
     get current() {
       return tracks[index].audio
     },

@@ -3109,7 +3109,8 @@ function createEngine(): GlassEngine | null {
   let last = 0
   const frame = (now: number) => {
     raf = 0
-    if (dead) return
+    // Keep the last rendered glass while the host composites the window as one layer.
+    if (dead || document.documentElement.hasAttribute('data-window-zoom')) return
     const dt = last ? Math.min((now - last) / 1000, 1 / 30) : 1 / 60
     last = now
     const still = reduced.matches
@@ -3502,6 +3503,7 @@ function createEngine(): GlassEngine | null {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', invalidateAll)
   // A radial bend scales with the viewport.
   window.addEventListener('resize', invalidateAll, { passive: true })
+  window.addEventListener('window-zoom-end', invalidateAll)
   glCanvas.addEventListener('webglcontextlost', () => {
     dead = true
     for (const v of views) {

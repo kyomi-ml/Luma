@@ -1,11 +1,11 @@
 #![windows_subsystem = "windows"]
 mod distribution;
-mod island;
 mod library;
 mod playlists;
 mod replay;
 mod service;
 mod store;
+mod updater;
 use std::sync::Arc;
 type Database = Arc<Mutex<store::profiles::Hub>>;
 async fn database(app: &AppHandle, op: &str, data: Value) -> Reply {
@@ -48,7 +48,6 @@ type Reply = Result<Value, String>;
 struct Ui {
     tray: AtomicBool,
     ready: AtomicBool,
-    mini: Mutex<Option<island::Frame>>,
     dir: PathBuf,
 }
 fn send(app: &AppHandle, event: &str, data: Value) {
@@ -62,7 +61,7 @@ fn reveal(app: &AppHandle) {
         send(app, "sound", json!("tray_show"))
     }
 }
-fn control(w: &WebviewWindow, ui: &Ui, op: &str) -> tauri::Result<()> {
+fn control(w: &WebviewWindow, op: &str) -> tauri::Result<()> {
     match op {
         "close" => w.close()?,
         "min" => w.minimize()?,
@@ -82,24 +81,13 @@ fn control(w: &WebviewWindow, ui: &Ui, op: &str) -> tauri::Result<()> {
             send(w.app_handle(), "fullscreen", json!(full));
         }
         "tray" => w.hide()?,
-        "mini" | "restore" => {
-            let mut state = ui.mini.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(frame) = state.as_ref() {
-                frame.restore(w)?;
-                *state = None;
-            } else if op == "mini" {
-                *state = Some(island::Frame::enter(w)?);
-            }
-            send(w.app_handle(), "mini", json!(state.is_some()));
-            send(w.app_handle(), "fullscreen", json!(w.is_fullscreen()?));
-        }
         _ => {}
     }
     Ok(())
 }
 fn bind(app: &AppHandle, bindings: &Value) -> Result<(), String> {
     let mut parsed = Vec::new();
-    for action in ["prev", "toggle", "next", "mute", "mini"] {
+    for action in ["prev", "toggle", "next", "mute"] {
         if let Some(key) = bindings[action].as_str().filter(|x| !x.is_empty()) {
             if !key.contains('+') || key.len() > 60 {
                 return Err("Добавьте клавишу-модификатор".into());
@@ -158,6 +146,10 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
     let svc = app.state::<Service>();
     let arg = args[0].as_str().unwrap_or("");
     match name.as_str() {
+        "updateStatus" | "updateDownload" | "updateCancel" | "updateInstall" => {
+            return updater::call(name, arg.to_string(), args.get(1).is_none_or(|v| v == true))
+                .await;
+        }
         "profileOpen" => {
             let account = svc.request("__identity", json!([])).await?;
             let mut info = database(
@@ -169,8 +161,8 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             info["account"] = account;
             return Ok(info);
         }
-        "searchLocal" | "listenSummary" | "storageRead" | "storageWrite" | "profileInfo" | "chooseLocal"
-        | "deferImport" | "importSelected" => {
+        "searchLocal" | "listenSummary" | "storageRead" | "storageWrite" | "profileInfo"
+        | "chooseLocal" | "deferImport" | "importSelected" => {
             return database(
                 app,
                 &name,
@@ -233,13 +225,14 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         }
         "exitAfterSave" => {
             svc.stop();
+            updater::after_save();
             app.exit(0)
         }
         "showSaveError" => {
             ui.tray.store(false, Ordering::Relaxed);
             reveal(app);
         }
-        "window" => control(&window, &ui, arg).map_err(|_| "Не удалось изменить окно")?,
+        "window" => control(&window, arg).map_err(|_| "Не удалось изменить окно")?,
         "tray" => ui.tray.store(args[0] == true, Ordering::Relaxed),
         "device" => {
             return tauri::async_runtime::spawn_blocking(default_output)
@@ -391,6 +384,9 @@ fn close_overlay(window: WebviewWindow) {
     }
 }
 fn main() {
+    if updater::helper() {
+        return;
+    }
     let root = env::current_exe().unwrap().parent().unwrap().to_path_buf();
     if tauri::webview_version().is_err() && env::var_os("NOSOCIETY_FIXED").is_none() {
         use std::{os::windows::process::CommandExt, process::Command};
@@ -403,7 +399,11 @@ fn main() {
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show();
                 if choice == rfd::MessageDialogResult::Yes {
-                    if open::that_detached("https://developer.microsoft.com/microsoft-edge/webview2/#download").is_err() {
+                    if open::that_detached(
+                        "https://developer.microsoft.com/microsoft-edge/webview2/#download",
+                    )
+                    .is_err()
+                    {
                         rfd::MessageDialog::new()
                             .set_title("noctlume")
                             .set_description("Не удалось открыть браузер. Скачайте WebView2 Runtime на странице developer.microsoft.com/microsoft-edge/webview2/")
@@ -436,7 +436,8 @@ fn main() {
             .spawn();
         return;
     }
-    let dir = env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    let dir = env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
         .filter(|root| root.is_absolute())
         .map(|root| root.join("nosociety-music").join("profile").join("v5"));
     let Some(dir) = dir.filter(|path| fs::create_dir_all(path).is_ok()) else {
@@ -454,7 +455,11 @@ fn main() {
             dir: dir.clone(),
             ..Ui::default()
         })
-        .invoke_handler(tauri::generate_handler![music, close_overlay, replay::export_replay])
+        .invoke_handler(tauri::generate_handler![
+            music,
+            close_overlay,
+            replay::export_replay
+        ])
         .setup(move |app| {
             let h = app.handle().clone();
             app.manage(Service::start(h.clone(), &root, &dir)?);

@@ -4,7 +4,7 @@ import { directTransport } from './directTransport.mjs'
 import { tr } from './uiText.mjs'
 import { writer, storedValue } from './storage.mjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fresh, fingerprint } from './library.mjs'
+import { catalogVersion, fresh, fingerprint } from './library.mjs'
 import { audioEngine, defaultEQ } from './audio'
 import { deviceEq, outputLevel, playRate, transitionSeconds } from './soundPlan.mjs'
 import { levelMode } from './dsp.mjs'
@@ -56,12 +56,8 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const persistedQueue = useRef(queue)
   const point = useRef(resume.current)
   const [device, identify] = useState(null)
-  const [baseCenter, storeCenter] = saved('center', 0)
   const profile = settings.outputs?.[device?.id] ?? settings.outputs?.[device?.name]
   const output = device?.id && profile !== undefined && settings.outputSound?.[device.id]
-  const center =
-    Number.isFinite(output?.center) && Math.abs(output.center) <= 100 ? output.center : baseCenter
-  useEffect(() => engine.adjustCenter(center), [center])
   const [repeat, setRepeat] = saved('repeat', 0)
   const [shuffle, setShuffle] = saved('shuffle', false)
   const [playId, setPlayId] = useState(0)
@@ -91,7 +87,10 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const serial = useRef(0),
     startedSource = useRef(null),
     lastStart = useRef(null)
-  const active = resolve(queue[index])
+  // A transient fallback belongs to one play, not to the user's saved choice.
+  const [catalogPlay, setCatalogPlay] = useState(null)
+  const requested = resolve(queue[index])
+  const active = catalogPlay === playId && requested?.audio ? catalogVersion(queue[index]) : requested
   const selected = active || resolve(chart[0])
   const specific = active && customEq[active.id]
   const localEq = deviceEq(output, baseEq)
@@ -178,7 +177,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     const outputSound = { ...sound.current }
     if (on) {
       outputs[device.id] = profile ?? localEq.profile ?? ''
-      outputSound[device.id] = { eq: localEq, center, volume: volume || beforeMute }
+      outputSound[device.id] = { eq: localEq, volume: volume || beforeMute }
     } else {
       delete outputs[device.name]
       delete outputs[device.id]
@@ -189,7 +188,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   }
   function updateOutput(patch) {
     if (!device?.id || profile === undefined) return false
-    const current = sound.current[device.id] || { eq: localEq, center, volume: volume || beforeMute }
+    const current = sound.current[device.id] || { eq: localEq, volume: volume || beforeMute }
     sound.current = { ...sound.current, [device.id]: { ...current, ...patch } }
     change({ outputSound: sound.current })
     return true
@@ -204,9 +203,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     if (level) updateOutput({ volume: level })
     else if (previous) saveVolume(previous)
     storeVolume(level)
-  }
-  function setCenter(next) {
-    if (!updateOutput({ center: next })) storeCenter(next)
   }
   function setEq(next) {
     if (specific) saveEq((old) => ({ ...old, [active.id]: next }))
@@ -296,7 +292,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
             ? { url: await call('fileUrl', next.file), tag: next.format || 'Файл' }
             : await call('stream', next.id, !!next.audio, next.quality || settings.quality)
           if (valid) {
-            prepared.current = { id: next.id, source }
+            prepared.current = { id: next.id, file: next.file, audio: next.audio, quality: next.quality, source }
             engine.prepare(source.url)
           }
         } catch {}
@@ -435,7 +431,8 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     proposal.current = null
     suggest(null)
     lastStart.current = null
-    const t = resolve(list[i])
+    const requestedTrack = resolve(list[i])
+    let t = requestedTrack
     setLoop({})
     analysis.current = null
     const startAt =
@@ -464,46 +461,51 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     }
     let source
     try {
-      if (transition && prepared.current?.id === t.id) source = prepared.current.source
-      else if (t.file)
-        source = { url: await call('fileUrl', t.file), tag: t.format || (t.changed ? 'Своя версия' : 'Файл') }
-      else {
+      const warm = prepared.current
+      if (transition && warm?.id === t.id && warm.file === t.file && warm.audio === t.audio && warm.quality === t.quality)
+        source = warm.source
+      let quality = t.quality || settings.quality
+      let message = ''
+      // A lookup can fail before a URL is returned or the media element can
+      // reject the URL. Only retry each alternative once, in the same order.
+      for (;;) {
         try {
-          source = await call('stream', t.id, !!t.audio, t.quality || settings.quality)
+          source ??= t.file
+            ? { url: await call('fileUrl', t.file), tag: t.format || (t.changed ? 'Своя версия' : 'Файл') }
+            : await call('stream', t.id, !!t.audio, quality)
+          if (serial.current !== key) return
+          // The service may already have returned catalogue audio if the
+          // alternative disappeared from its index since this queue was saved.
+          if (t.audio && source.tag !== 'Оригинал') t = catalogVersion(list[i])
+          setTag(source.tag)
+          await engine.load(
+            source.url,
+            transition && !message ? transitionSeconds(settings, active, t, analyses.current, djFade.current) : 0,
+            rate,
+            settings.slowed,
+            settings.autoDJ || settings.adaptiveTransition,
+            t.file ? t.replayGain : null,
+          )
+          break
         } catch (e) {
-          if (!t.audio || t.id.length >= 14) throw e
-          source = await call('stream', t.id, false, settings.quality)
-          notice('Оригинал недоступен. Играет версия Яндекса.')
+          if (serial.current !== key || t.file) throw e
+          if (t.audio) {
+            t = catalogVersion(list[i])
+            quality = t.quality || settings.quality
+            message = 'Оригинал недоступен. Играет версия Яндекса.'
+          } else if (source?.preferred && quality !== 320) {
+            quality = 320
+            message ||= 'Выбрано следующее доступное качество.'
+          } else throw e
+          source = null
         }
       }
       if (serial.current !== key) return
-      setTag(source.tag)
-      try {
-        await engine.load(
-          source.url,
-          transition ? transitionSeconds(settings, active, t, analyses.current, djFade.current) : 0,
-          rate,
-          settings.slowed,
-          settings.autoDJ || settings.adaptiveTransition,
-          t.file ? t.replayGain : null,
-        )
-      } catch (e) {
-        const preferred = source.preferred
-        if (serial.current !== key || t.file || (!preferred && (!t.audio || t.id.length >= 14))) throw e
-        source = await call('stream', t.id, false, preferred ? 320 : settings.quality)
-        if (serial.current !== key) return
-        notice(
-          preferred
-            ? 'Выбрано следующее доступное качество.'
-            : 'Ошибка загрузки оригинала. Играет версия Яндекса.',
-        )
-        setTag(source.tag)
-        await engine.load(source.url, 0, rate, settings.slowed)
-      }
-      if (serial.current !== key) return
+      if (requestedTrack.audio && !t.audio) setCatalogPlay(key)
+      if (message) notice(message)
       setDuration(Number.isFinite(engine.current.duration) ? engine.current.duration : t.seconds || 0)
       if (startAt > 0 && startAt < engine.current.duration - 1) engine.current.currentTime = startAt
-      startedSource.current = { file: t.file, audio: t.audio }
+      startedSource.current = { file: requestedTrack.file, audio: requestedTrack.audio }
       lastStart.current = t.id
       setPlaying(true)
       if (reconnect) listening.resume()
@@ -812,11 +814,11 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     // A prepared track can start before React commits the new slot. Only reload a changed
     // version of the active recording, never clear the transport state of a fresh handover.
     const started = startedSource.current
-    if (!active || !started || active.id !== lastStart.current) return
-    if (active.file === started.file && active.audio === started.audio) return
+    if (loading || !requested || !started || requested.id !== lastStart.current) return
+    if (requested.file === started.file && requested.audio === started.audio) return
     if (playing) play(queue, index, wave)
     else lastStart.current = null
-  }, [active?.file, active?.audio])
+  }, [requested?.file, requested?.audio, loading])
   return {
     playId,
     disconnect() {
@@ -865,8 +867,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     specific,
     profile,
     baseEq,
-    baseCenter,
-    storeCenter,
     storeEq,
     rate: direct ? 1 : rate,
     queue,
@@ -933,8 +933,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     },
     eq,
     setEq,
-    center,
-    setCenter,
     history,
     journal,
     clearHistory() {

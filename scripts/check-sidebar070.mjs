@@ -20,6 +20,9 @@ await launch(
         return { x: x + width / 2, y: y + height / 2, w: width, h: height, label: el.innerText }
       }),
     )
+    assert.deepEqual(targets.map(({ label }) => label), [
+      'Главная', 'Поиск', 'Медиатека', 'Мне нравится', 'Плейлисты', 'История', 'Мои файлы',
+    ])
     const dim = await p.evaluate(() => [innerWidth, innerHeight])
     const frames = []
     if (record) {
@@ -286,7 +289,7 @@ await launch(
       return root.hasAttribute('data-glass-moving') &&
         root.querySelector('[data-glass-base]').getBoundingClientRect().y < window.turn.from - 35
     })
-    await click(7)
+    await click(targets.length - 1)
     await p.waitForFunction(() => Number.isFinite(window.turn.reverse))
     const { mid, reverse, moving: interrupted } = await p.evaluate(() => window.turn)
     console.log('Reversal at pointerdown and next frame', mid, reverse)

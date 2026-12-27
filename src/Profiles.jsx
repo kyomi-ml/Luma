@@ -1,3 +1,4 @@
+import { Choice } from './Choice'
 import { tr, uiLocale } from './uiText.mjs'
 import { useMemo, useState } from 'react'
 import { Check, LogOut, UserRound, Plus, ArrowDownToLine, Share2, LockKeyhole } from 'lucide-react'
@@ -184,11 +185,11 @@ export function Transfer({ profile, files, queue, close, profiles }) {
         {!!legacy.length && (
           <>
             <label className="field">{tr("Файлы · ")}{legacy.length}
-              <select value={mode} onChange={(e) => setMode(e.target.value)}>
+              <Choice value={mode} onChange={(e) => setMode(e.target.value)}>
                 <option value="later">{tr("Оставить без владельца")}</option>
                 <option value="all">{tr("Назначить все мне")}</option>
                 <option value="some">{tr("Выбрать файлы")}</option>
-              </select>
+              </Choice>
             </label>
             {mode === 'some' && (
               <div className="chooseFiles">

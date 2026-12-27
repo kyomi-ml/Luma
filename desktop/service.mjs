@@ -3,9 +3,7 @@ import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { createReadStream, statSync, existsSync, unlinkSync } from 'node:fs'
 import { join, extname } from 'node:path'
-import { fork } from 'node:child_process'
 import { Readable } from 'node:stream'
-import { createModels } from './models.mjs'
 import { createPersonalCloud } from './cloud-client.mjs'
 import { setupCatalog } from './catalog.mjs'
 import { helpers } from './bridge.mjs'
@@ -35,24 +33,11 @@ function mediaKey(path, bindings) {
   return id
 }
 const { methods, restore } = setupCatalog(data, safeStorage, send, files)
-const models = createModels({ root: __dirname, data, send })
 const personal = createPersonalCloud({data,safeStorage,account:methods.account,files})
 const audioTools = helpers({
   root: __dirname,
   files,
   send,
-  utilityProcess: {
-    fork(file) {
-      const child = fork(file, [], {
-        serialization: 'advanced',
-        env: { ...process.env, NOCTLUME_MODELS_DATA: data },
-        windowsHide: true,
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      })
-      child.postMessage = (msg, done) => child.send(msg, done)
-      return child
-    },
-  },
 })
 const remote = phone(send)
 const sources = new Map()
@@ -78,19 +63,15 @@ const local = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'OPTIONS') return fail(204)
     const [area, key] = req.url.slice(prefix.length).split('/')
-    if (req.method === 'POST' && (area === 'pcm' || area === 'split')) {
-      const expected = area === 'pcm' ? 8192 : 2751840
+    if (req.method === 'POST' && area === 'pcm') {
+      const expected = 8192
       if (Number(req.headers['content-length']) !== expected) return fail()
       const chunks = []
       for await (const b of req) chunks.push(b)
       const buf = Buffer.concat(chunks)
       if (buf.byteLength !== expected) return fail()
       const f = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4)
-      if (area === 'pcm') {
-        return fail(audioTools.actions.pcm(key, f) ? 204 : 429)
-      }
-      const parts = await audioTools.actions.infer('split', f)
-      return res.end(Buffer.from(parts.buffer, parts.byteOffset, parts.byteLength))
+      return fail(audioTools.actions.pcm(key, f) ? 204 : 429)
     }
     if (!['GET', 'HEAD'].includes(req.method)) return fail(405)
     const range = req.headers.range
@@ -151,12 +132,8 @@ const local = createServer(async (req, res) => {
     Readable.fromWeb(body)
       .on('error', () => res.destroy())
       .pipe(res)
-  } catch (error) {
+  } catch {
     if (res.headersSent) res.destroy()
-    else if (error.code === 'AI_BUSY') fail(409)
-    else if (error.code === 'AI_LOAD') fail(422)
-    else if (error.code === 'AI_TIMEOUT') fail(504)
-    else if (error.code === 'AI_CANCELLED' || error.code === 'AI_EXIT') fail(503)
     else fail(502)
   }
 })
@@ -170,10 +147,6 @@ const actions = {
   ...methods,
   ...audioTools.actions,
   ...remote.actions,
-  modelsList: () => models.list(),
-  modelInstall: (id) => models.install(id),
-  modelCancel: (id) => models.cancel(id),
-  modelRemove: (id) => models.remove(id),
   checkVersion,
   async init() {
     return ready
@@ -274,7 +247,6 @@ lines.on('line', async (line) => {
   }
 })
 lines.on('close', () => {
-  models.close()
   remote.close()
   personal.disconnect(false)
   audioTools.cleanup()

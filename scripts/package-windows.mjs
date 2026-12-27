@@ -3,7 +3,6 @@ import { join, resolve, dirname } from 'node:path'
 import { build } from 'esbuild'
 const out = resolve('release/noctlume-x64')
 mkdirSync(out, { recursive: true })
-const payloadRoot = out
 for (const name of ['noctlume', 'noctlume-output'])
   cpSync('.cache/target/release/' + name + '.exe', join(out, name + '.exe'))
 cpSync('node_modules/node-win-x64/bin/node.exe', join(out, 'node.exe'))
@@ -16,27 +15,6 @@ await build({
   external: ['./dpapi.node'],
   outfile: join(out, 'service.cjs'),
 })
-for (const mod of ['onnxruntime-node', 'onnxruntime-common']) {
-  const source = 'node_modules/' + mod,
-    target = join(payloadRoot, 'node_modules', mod)
-  mkdirSync(target, { recursive: true })
-  cpSync(join(source, 'package.json'), join(target, 'package.json'))
-  cpSync(join(source, 'dist'), join(target, 'dist'), {
-    recursive: true,
-    filter: (f) => !f.endsWith('.map') && !f.endsWith('.ts'),
-  })
-}
-const backend = 'node_modules/onnxruntime-node/bin/napi-v6/win32/x64'
-cpSync(backend, join(payloadRoot, backend), { recursive: true })
-await build({
-  entryPoints: ['desktop/infer.cjs'],
-  bundle: true,
-  external: ['onnxruntime-node'],
-  platform: 'node',
-  outfile: join(payloadRoot, 'infer.cjs'),
-})
-cpSync('models', join(payloadRoot, 'models'), { recursive: true, filter: (f) => !f.endsWith('.part') })
-cpSync('.cache/target/release/noctlume-output.exe', join(payloadRoot, 'noctlume-output.exe'))
 const packages = JSON.parse(readFileSync('package-lock.json')).packages
 const notices = [
   'noctlume · Copyright 2026 kyomi-ml · GPL-3.0-only\nSource: https://github.com/kyomi-ml/noctlume\n' +
@@ -56,11 +34,9 @@ for (const [folder, pkg] of Object.entries(packages)) {
 }
 for (const license of ['src/components/liquid-glass/LICENSE', 'public/LICENSE.rustify.txt'])
   notices.push(readFileSync(license, 'utf8'))
-notices.push(
-  'AutoEq · Jaakko Pasanen, https://github.com/jaakkopasanen/AutoEq (measurement credits in profiles)\nHTDemucs · Meta, ONNX export StemSplitio/htdemucs-onnx d54ed9e\nOPUS-MT EN-RU · Helsinki-NLP, quantized by Xenova e050376, Apache 2.0\n',
-)
-for (const file of readdirSync('models').filter((f) => f.endsWith('.txt')))
-  notices.push(readFileSync(join('models', file), 'utf8'))
+notices.push('AutoEq · Jaakko Pasanen, https://github.com/jaakkopasanen/AutoEq (measurement credits in profiles)')
+for (const file of ['AutoEq-LICENSE.txt', 'Node-LICENSE.txt', 'Apache-2.txt'])
+  notices.push(readFileSync(join('licenses', file), 'utf8'))
 for (const manifest of ['native', 'src-tauri']) {
   const cargo = JSON.parse(
     (await import('node:child_process')).execFileSync(

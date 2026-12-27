@@ -95,9 +95,9 @@ export function useAnalysis(p, settings, notice, resolve) {
     return cancel
   }, [p.playId, settings.privateMode])
   useEffect(() => {
-    if (p.duration && !p.loading && !info && (settings.skipSilence || settings.trimLong || settings.waveform))
+    if (p.duration && !p.loading && !info && (settings.skipSilence || settings.trimLong))
       analyse()
-  }, [p.duration, p.loading, p.playId, settings.skipSilence, settings.trimLong, settings.waveform])
+  }, [p.duration, p.loading, p.playId, settings.skipSilence, settings.trimLong])
   useEffect(() => {
     if (!info || !p.duration || p.loading || (!settings.skipSilence && !settings.trimLong)) return
     const start = settings.trimLong ? info.intro : info.first

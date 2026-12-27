@@ -172,6 +172,10 @@ if ($CheckWizard) {
     try {
         Assert-Installation $false $true
         Write-Output 'PASS desktop-only shortcut selected through the wizard and verified on disk'
+        Remove-Item -LiteralPath $desktop
+        & (Join-Path $PSScriptRoot 'check-msi-wizard.ps1') -Path $msi.FullName -Repair
+        Assert-Installation $false $true
+        Write-Output 'PASS maintenance restored the selected shortcut only'
     } finally {
         Invoke-MsiCheck x $product
     }
@@ -196,6 +200,7 @@ if ($Previous) {
         'noctlume-2.1.1-x64.msi' = @('2.1.1', '82467eca48a8d07d26ddf26bd78dbf107decf88d472c4c411a81dbb19d085593', 'a1f4e8661059a47644e0dfc27ab6a27ead7aa0ca8518a602b64ff4b4dddc6221')
         'noctlume-3.0.0-x64.msi' = @('3.0.0', 'd0c78432a4f3c1340abe94a43edd935faf0d2f7f893abb66de38e3c0081b1981', 'bb34ae7d5b4e3667b5104d31c2050bbeb05945607ab22a4a6e3d08510c42756a')
         'noctlume-3.0.1-x64.msi' = @('3.0.1', 'db9cddf1b640756a945ab0dd822b1771d10e5ed2ab798158556ade5d8de777f2', 'dc1ace048483d65990301339c082eb897ee8eca63db22add4a838ccb25be2511')
+        'noctlume-3.0.2-x64.msi' = @('3.0.2', '1927ee3d2e6229e1f46ce8bed4144fc7291f6bbdf674a6bb4b38add49424db8f', 'd7389f6e2fd4b967abf96aaba529e576fa7fb3e9748280e84a109663c1a39f97')
     }
     $base = $known[$prior.Name]
     if (!$base -or [version]$version -le [version]$base[0] -or (Get-FileHash -LiteralPath $prior.FullName).Hash -ine $base[1]) {

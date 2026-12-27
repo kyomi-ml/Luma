@@ -1,3 +1,4 @@
+import { Choice } from './Choice'
 import { tr, uiLocale } from './uiText.mjs'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, ChevronLeft, ChevronRight, Pencil, Play, Trash2, Square, SquareCheck } from 'lucide-react'
@@ -197,15 +198,15 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
               onChange={(label) => change({ category: Object.keys(categories)[labels.indexOf(label)] })}
             />
           </div>
-          <select
+          <Choice
             className="healthMobile"
             aria-label={tr("Категория файлов")}
             value={rule.category}
             onChange={(e) => change({ category: e.target.value })}
           >
             {filters}
-          </select>
-          <select
+          </Choice>
+          <Choice
             aria-label={tr("Длительность файла")}
             value={rule.duration}
             onChange={(e) => change({ duration: Number(e.target.value) })}
@@ -215,7 +216,7 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
                 {value ? tr('До ') + value + tr(' мин') : tr('Любая длина')}
               </option>
             ))}
-          </select>
+          </Choice>
         </div>
         {rule.category === 'duplicates' && (
           <small>{tr("У похожих записей совпадают название и исполнитель. Если исполнитель неизвестен, сравнивается длительность. Файлы останутся на диске.")}</small>
@@ -230,7 +231,7 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
             onChange={(e) => change({ query: e.target.value })}
           />
           {rules.length > 0 && (
-            <select
+            <Choice
               aria-label={tr("Мои подборки")}
               value={preset}
               onChange={(e) => {
@@ -244,7 +245,7 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
                   {r.name}
                 </option>
               ))}
-            </select>
+            </Choice>
           )}
           {preset ? (
             <IconButton title={tr("Удалить подборку")} icon={Trash2} onClick={() => setAction('remove')} />

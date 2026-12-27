@@ -1,6 +1,6 @@
-# Сборка noctlume 3.0.2 для Windows x64
+# Сборка noctlume 3.1.0 для Windows x64
 
-[Скачать MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.2/noctlume-3.0.2-x64.msi) · [Исходники 3.0.2](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v3.0.2.zip) · [Установка и восстановление](../installer/README.md)
+[Скачать MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.1.0/noctlume-3.1.0-x64.msi) · [Исходники 3.1.0](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v3.1.0.zip) · [Установка и восстановление](../installer/README.md)
 
 ## 1. Подготовьте рабочую папку
 
@@ -30,18 +30,18 @@ python --version
 npm.cmd ci --ignore-scripts
 pwsh -NoProfile -File ./scripts/build.ps1
 if ($LASTEXITCODE) { throw 'Ошибка сборки' }
-Get-FileHash -LiteralPath './release/noctlume-3.0.2-x64.msi' -Algorithm SHA256
+Get-FileHash -LiteralPath './release/noctlume-3.1.0-x64.msi' -Algorithm SHA256
 ```
 
-Команда `npm.cmd run package:msi` запускает тот же сценарий. Он выполняет тесты, собирает интерфейс, Tauri, аудиомодуль и локальный сервис, проверяет комплект и упаковывает его вместе с интерфейсом WiX. При первой сборке нужен доступ к реестрам npm и Cargo, пакету VC143 CRT Microsoft и WiX. Скрипты сверяют контрольные суммы загруженных компонентов. Модели перевода и отделения вокала устанавливаются по желанию в настройках хранилища.
+Команда `npm.cmd run package:msi` запускает тот же сценарий. Он выполняет тесты, собирает интерфейс, Tauri, аудиомодуль и локальный сервис, проверяет комплект и упаковывает его вместе с интерфейсом WiX. При первой сборке нужен доступ к реестрам npm и Cargo, пакету VC143 CRT Microsoft и WiX. Скрипты сверяют контрольные суммы загруженных компонентов.
 
-- В выпуск входит один установщик `release/noctlume-3.0.2-x64.msi`. Для распространения подготовьте SHA256SUMS.txt и проверьте скачанный пакет.
-- `npm.cmd run package:payload` оставляет промежуточный `release/noctlume-3.0.2-Portable.exe` для WiX и локальных тестов. При сборке MSI скрипт повторно извлекает вложенный файл и сверяет его SHA-256. В Windows он устанавливается как `noctlume.exe`.
+- В выпуск входит один установщик `release/noctlume-3.1.0-x64.msi`. Для распространения подготовьте SHA256SUMS.txt и проверьте скачанный пакет.
+- `npm.cmd run package:payload` оставляет промежуточный `release/noctlume-3.1.0-Portable.exe` для WiX и локальных тестов. При сборке MSI скрипт повторно извлекает вложенный файл и сверяет его SHA-256. В Windows он устанавливается как `noctlume.exe`.
 - Для проверок сборщика выполните `python -B scripts/check-packaging.py` и `node scripts/check-release-source.mjs`. Установку и удаление проверяйте на отдельном образе Windows по [методике тестирования](TESTING.md).
 
 ## 3. Повторная сборка
 
-Сохраняйте [package-lock.json](../package-lock.json), [native/Cargo.lock](../native/Cargo.lock) и [src-tauri/Cargo.lock](../src-tauri/Cargo.lock). Для работы без сети заранее подготовьте зависимости npm, кэш Cargo, проверенный архив `.cache/crt.vsix` и компоненты WiX. Время упаковки, компилятор, метаданные ZIP и идентификаторы MSI могут менять SHA-256. Проверяйте получившуюся сборку независимо. Архивные инструменты для восстановления моделей и прежних пакетов не входят в процесс публикации.
+Сохраняйте [package-lock.json](../package-lock.json), [native/Cargo.lock](../native/Cargo.lock) и [src-tauri/Cargo.lock](../src-tauri/Cargo.lock). Для работы без сети заранее подготовьте зависимости npm, кэш Cargo, проверенный архив `.cache/crt.vsix` и компоненты WiX. Время упаковки, компилятор, метаданные ZIP и идентификаторы MSI могут менять SHA-256. Проверяйте получившуюся сборку независимо.
 
 ## Как обновить превью 3.0
 

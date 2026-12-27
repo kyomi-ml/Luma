@@ -1,3 +1,4 @@
+import { Choice } from './Choice'
 import { tr } from './uiText.mjs'
 import { useRef, useState } from 'react'
 import { FileInput, FileOutput } from 'lucide-react'
@@ -88,7 +89,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
             }
           }}
         >
-          <label className="field">{tr("Плейлист")}<select
+          <label className="field">{tr("Плейлист")}<Choice
               value={list?.id || ''}
               disabled={busy}
               onChange={(e) => {
@@ -102,13 +103,13 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
                   {item.title} · {item.tracks.length}
                 </option>
               ))}
-            </select>
+            </Choice>
           </label>
-          <label className="field">{tr("Формат")}<select value={format} disabled={busy} onChange={(e) => choose(e.target.value)}>
+          <label className="field">{tr("Формат")}<Choice value={format} disabled={busy} onChange={(e) => choose(e.target.value)}>
               <option value="m3u8">M3U8 · UTF-8</option>
               <option value="m3u">M3U · UTF-8</option>
               <option value="xspf">XSPF</option>
-            </select>
+            </Choice>
           </label>
           <p>{tr("Плейлист сохранит пути к локальным файлам. Для записей на другом диске в нём будет полный путь.")}</p>
           {error && <p role="alert">{tr(error)}</p>}

@@ -16,7 +16,7 @@ for (const project of ['src-tauri', 'native']) {
 for (const file of ['scripts/build-msi.ps1', 'scripts/check-msi.ps1', 'installer/noctlume.wxs',
   'installer/shortcuts.wxs', 'scripts/check-msi-wizard.ps1', '.github/workflows/published-msi.yml',
   '.github/workflows/msi.yml', 'scripts/check-installed-ui.ps1', 'scripts/build.ps1', 'scripts/verify-release.py',
-  'scripts/restore-models.py', 'installer/README.md', 'public/icon.ico', 'LICENSE']) {
+  'scripts/portable.py', 'licenses/Node-LICENSE.txt', 'licenses/AutoEq-LICENSE.txt', 'licenses/Apache-2.txt', 'installer/README.md', 'public/icon.ico', 'LICENSE']) {
   assert(statSync(file).isFile(), file)
 }
 for (const file of ['README.md', 'README.en.md', 'cloud/site/index.html']) {
@@ -29,5 +29,5 @@ for (const file of ['README.md', 'README.en.md', 'cloud/site/index.html']) {
 assert(read('scripts/build.ps1').includes('scripts/build-msi.ps1'))
 assert(!read('.github/workflows/published-msi.yml').includes('-Portable.exe'))
 assert(read('docs/BUILD.md').includes('noctlume-' + version + '-x64.msi'))
-assert(read('scripts/restore-models.py').includes('"' + version + '"'))
+assert(!Object.keys(lock.packages).some((name) => /onnxruntime|@huggingface/.test(name)))
 console.log('PASS source archive, versions, packaging entry points and release links', version)

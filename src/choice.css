@@ -1,0 +1,210 @@
+/* Keep the top-layer menu out of clipping and stacking contexts in panels. */
+select.noctChoice {
+  color-scheme: dark;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid #ffffff24;
+  border-radius: 11px;
+  background: linear-gradient(165deg, #ffffff0f, transparent), #161616b8;
+  color: #fafafa;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow:
+    inset 0 1px #ffffff0e,
+    0 2px 6px #0001;
+  text-overflow: ellipsis;
+}
+.preferences .field select.noctChoice {
+  max-width: 57%;
+  min-width: min(145px, 48%);
+}
+select.noctChoice:disabled {
+  color: #bdbdbd;
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+select.noctChoice:enabled:hover,
+select.noctChoice:open {
+  border-color: #ffffff52;
+  background-color: #343434;
+}
+select.noctChoice:focus-visible,
+.preferences details > summary:focus-visible {
+  outline: 2px solid #eee;
+  outline-offset: 2px;
+}
+@supports (appearance: base-select) {
+  select.noctChoice,
+  select.noctChoice::picker(select) {
+    appearance: base-select;
+  }
+  select.noctChoice {
+    gap: 12px;
+    align-items: center;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  select.noctChoice::picker-icon,
+  .preferences details > summary::after {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin: -3px 3px 0 auto;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+    transition: rotate 160ms ease;
+  }
+  select.noctChoice:open::picker-icon,
+  .preferences details[open] > summary::after {
+    rotate: 225deg;
+    margin-block: 3px 0;
+  }
+  select.noctChoice::picker(select) {
+    min-width: min(anchor-size(width), calc(100vw - 24px));
+    max-width: min(420px, calc(100vw - 24px));
+    max-height: min(340px, 46vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-block: 6px;
+    padding: 5px;
+    border: 1px solid #ffffff35;
+    border-radius: 16px;
+    background: linear-gradient(155deg, #373737fa, #181818fa);
+    box-shadow:
+      inset 0 1px #ffffff16,
+      0 15px 40px #0009,
+      0 2px 6px #0004;
+    color: #eee;
+    scrollbar-width: thin;
+    scrollbar-color: #ffffff44 transparent;
+  }
+  select.noctChoice option {
+    cursor: pointer;
+    border-radius: 10px;
+    min-height: 35px;
+    padding: 8px 12px;
+    line-height: 1.4;
+    color: inherit;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: transparent;
+  }
+  select.noctChoice option::checkmark {
+    order: 1;
+    margin-left: auto;
+    padding-left: 12px;
+  }
+  select.noctChoice option:checked {
+    background: #ffffff12;
+    font-weight: 600;
+  }
+  select.noctChoice option:is(:hover, :focus):enabled {
+    background: linear-gradient(140deg, #fafafa, #c8c8c8);
+    color: #111;
+    outline: none;
+  }
+  select.noctChoice option:disabled {
+    color: #aaa;
+    cursor: not-allowed;
+  }
+}
+
+.preferences .prefBody {
+  gap: 10px;
+  padding: clamp(12px, 2vw, 23px);
+}
+.preferences .prefBody .field {
+  min-width: 0;
+  border-radius: 15px;
+  padding: 10px 14px;
+  gap: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  box-shadow: inset 0 1px #ffffff12;
+}
+.preferences .prefBody .field + :is(p, small) {
+  margin: -4px 6px 4px;
+}
+.preferences .personalCloud {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 8px;
+}
+.preferences .personalCloud > :is(button, .hrow) {
+  justify-self: start;
+}
+.preferences .personalCloud > h3 {
+  margin-block: 0 4px;
+}
+.preferences details {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #ffffff16;
+  border-radius: 17px;
+  background: linear-gradient(130deg, #ffffff09, #ffffff02);
+}
+.preferences details[open] {
+  padding-bottom: 12px;
+}
+.preferences details > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 11px 15px;
+  border-radius: 16px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.preferences details > summary:hover {
+  background: #ffffff0a;
+}
+.preferences details[open] > summary {
+  margin-bottom: 12px;
+  border-bottom: 1px solid #ffffff12;
+  border-radius: 16px 16px 0 0;
+  background-color: #ffffff06;
+}
+.preferences .prefBody details > :not(summary) {
+  margin-inline: 12px;
+}
+.preferences .personalCloud details > :not(summary) {
+  max-width: calc(100% - 24px);
+}
+.preferences .personalCloud details > :is(small, input) {
+  display: block;
+}
+.preferences .personalCloud details > :not(summary) + :not(summary) {
+  margin-top: 9px;
+}
+.preferences .personalCloud details .field {
+  flex-wrap: wrap;
+  border-radius: 11px;
+}
+@media (max-width: 730px) {
+  .preferences .field select.noctChoice {
+    max-width: 100%;
+  }
+  .preferences .prefBody .field {
+    flex-wrap: wrap;
+    padding: 9px 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  select.noctChoice::picker-icon,
+  .preferences details > summary::after {
+    transition: none;
+  }
+}
+@supports not (appearance: base-select) {
+  .preferences details > summary {
+    display: list-item;
+  }
+}

@@ -1,14 +1,13 @@
 import { tr } from './uiText.mjs'
-import { ModelManager } from './Models'
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react'
 import { X, ArrowUp, ArrowDown, Trash2, FolderOpen, ImagePlus, RotateCcw, Check } from 'lucide-react'
 import { GlassTabs } from './components/liquid-glass/glass-tabs'
 import { GlassButton } from './components/liquid-glass/glass-button'
 import { call, engine } from './player'
-import { transcribe } from './analysis.mjs'
 import { effects, frequencies, presets, defaultEQ } from './audio'
 import { Spectrum } from './graphics'
 import { ParametricEQ } from './ParametricEQ'
+import { Choice } from './Choice'
 export const PagePills = createContext(false)
 export function Button({ children, icon: Icon, primary = false, ...props }) {
   return (
@@ -93,7 +92,7 @@ export function Equalizer({ player: p }) {
           value={eq.bands + ' полос'}
           onChange={(v) => change({ bands: parseInt(v) })}
         />
-        <select
+        <Choice
           aria-label={tr("Пресет")}
           value={Object.keys(presets).find((k) => presets[k].every((v, i) => v === eq.gains[i])) || ''}
           onChange={(e) => change({ gains: presets[e.target.value] })}
@@ -102,7 +101,7 @@ export function Equalizer({ player: p }) {
           {Object.keys(presets).map((v) => (
             <option key={v} value={v}>{tr(v)}</option>
           ))}
-        </select>
+        </Choice>
         <IconButton
           title={tr("Сбросить")}
           icon={RotateCcw}
@@ -112,33 +111,6 @@ export function Equalizer({ player: p }) {
           }}
         />
       </div>
-      <section className="vocalControl">
-        <div className="section">
-          <strong>{tr("Вокал")}</strong>
-          <Tabs
-            label={tr("Баланс вокала")}
-            values={['Тише', 'Оригинал', 'Выделить']}
-            value={p.center < 0 ? 'Тише' : p.center > 0 ? 'Выделить' : 'Оригинал'}
-            onChange={(v) => p.setCenter(v === 'Тише' ? -85 : v === 'Выделить' ? 85 : 0)}
-          />
-        </div>
-        <div className="hrow">
-          <input
-            aria-label={tr("Баланс центра")}
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value={p.center}
-            onChange={(e) => p.setCenter(+e.target.value)}
-          />
-          <output>
-            {p.center > 0 ? '+' : ''}
-            {p.center}%
-          </output>
-        </div>
-        <small>{tr("Регулирует центр стереозаписи. Вместе с голосом могут измениться ударные и другие инструменты.")}</small>
-      </section>
       {p.direct ? (
         <p role="status">{tr('WASAPI Direct обходит эффекты. Настройки EQ применятся при обычном воспроизведении.')}</p>
       ) : <Spectrum engine={engine} playing={p.playing} />}
@@ -160,11 +132,11 @@ export function Equalizer({ player: p }) {
           ) : null,
         )}
       </div>
-      <label className="field">{tr("Эффект")}<select value={eq.effect} onChange={(e) => change({ effect: e.target.value })}>
+      <label className="field">{tr("Эффект")}<Choice value={eq.effect} onChange={(e) => change({ effect: e.target.value })}>
           {effects.map((v) => (
             <option key={v} value={v}>{tr(v)}</option>
           ))}
-        </select>
+        </Choice>
       </label>
       <ParametricEQ eq={eq} change={change} />
       <Switch label={tr("Автоматическое предусиление")} value={eq.auto} onChange={(auto) => change({ auto })} />
@@ -182,55 +154,7 @@ export function Equalizer({ player: p }) {
     </>
   )
 }
-export function Lyrics({ track, elapsed, seek, karaoke }) {
-  const [phonetic, toggle] = useState(false)
-  const [lines, setLines] = useState({})
-  const [status, showStatus] = useState('')
-  const job = useRef(null)
-  function stop() {
-    if (job.current) {
-      job.current = null
-      call('cancelAI', 'translate').catch(() => {})
-    }
-  }
-  useEffect(() => {
-    setLines({})
-    showStatus('')
-    return stop
-  }, [track.id, track.audio, track.file])
-  async function translate() {
-    if (job.current) {
-      stop()
-      showStatus('')
-      return
-    }
-    if (Object.keys(lines).length) {
-      setLines({})
-      showStatus('')
-      return
-    }
-    const key = Symbol()
-    job.current = key
-    const input = [...new Set(rows.map((r) => r.text.trim()).filter((t) => /[a-z]/i.test(t) && !lines[t]))]
-    if (!input.length) {
-      showStatus('Нет английских строк')
-      job.current = null
-      return
-    }
-    try {
-      for (const [i, t] of input.entries()) {
-        showStatus(tr('Перевод · ') + (i + 1) + ' / ' + input.length)
-        const line = await call('infer', 'translate', t.slice(0, 480))
-        if (job.current !== key) return
-        setLines((s) => ({ ...s, [t]: line }))
-      }
-      showStatus('Перевод готов')
-    } catch {
-      if (job.current === key) showStatus('Не удалось перевести. Повторите после разделения дорожек.')
-    } finally {
-      if (job.current === key) stop()
-    }
-  }
+export function Lyrics({ track, elapsed, seek }) {
   const [text, set] = useState('')
   const line = useRef()
   const [follow, setFollow] = useState(true)
@@ -272,19 +196,6 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
       {!follow && current >= 0 && (
         <button className="returnLine" onClick={() => setFollow(true)}>{tr("К текущей строке")}</button>
       )}
-      {text && /[a-z]/i.test(text) && (
-        <div className="translateBar">
-          <ModelManager kind="translate">
-          <button className="link" onClick={translate}>
-            {job.current ? tr("Остановить") : Object.keys(lines).length ? tr("Скрыть перевод") : tr("Перевести EN → RU")}
-          </button>
-          </ModelManager>
-          <button className="link" onClick={() => toggle(!phonetic)}>
-            {phonetic ? tr("Скрыть чтение") : tr("Чтение EN → РУ")}
-          </button>
-          <small>{tr(status)}</small>
-        </div>
-      )}
       <div className="lyrics">
         {!text
           ? tr("Загрузка…")
@@ -292,8 +203,6 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
               r.time == null ? (
                 <p key={i}>
                   {r.text}
-                  {phonetic && /[a-z]/i.test(r.text) && <small>{transcribe(r.text)}</small>}
-                  {lines[r.text.trim()] && <small>{lines[r.text.trim()]}</small>}
                 </p>
               ) : (
                 <button
@@ -303,8 +212,6 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
                   onClick={() => seek(r.time)}
                 >
                   {r.text}
-                  {phonetic && /[a-z]/i.test(r.text) && <small>{transcribe(r.text)}</small>}
-                  {lines[r.text.trim()] && <small>{lines[r.text.trim()]}</small>}
                 </button>
               ),
             )}

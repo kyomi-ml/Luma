@@ -1,58 +1,29 @@
+import { Choice } from './Choice'
 import { tr } from './uiText.mjs'
 import { useState, useRef, useEffect } from 'react'
-import { ChevronDown, Maximize, FolderOpen, Square, Play } from 'lucide-react'
-import { Button, IconButton, Tabs, Lyrics } from './panels'
-import { Spectrum } from './graphics'
-import { call, clock, engine } from './player'
+import { ChevronDown, FolderOpen, Square, Play } from 'lucide-react'
+import { Button, Tabs, Lyrics } from './panels'
+import { call, clock } from './player'
 import './listening.css'
 import { Turntable, VinylOptions } from './Turntable.jsx'
 import { finishes } from './turntable.mjs'
 
-// The transport lives outside the room. Keep one activity timer while both are on screen.
-function useIdleControls(active) {
-  const [idle, setIdle] = useState(false)
-  useEffect(() => {
-    if (!active) return
-    const listeners = new AbortController()
-    let timer, held = false
-    function reveal(event) {
-      clearTimeout(timer)
-      setIdle(false)
-      if (event?.type?.startsWith('pointer')) held = Boolean(event.buttons)
-      if (held) return
-      timer = setTimeout(() => {
-        if (!document.activeElement?.matches(':focus-visible')) setIdle(true)
-      }, 2800)
-    }
-    const activity = ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'keydown', 'focusin', 'focusout', 'wheel']
-    for (const type of activity) {
-      window.addEventListener(type, reveal, { capture: true, passive: true, signal: listeners.signal })
-    }
-    reveal()
-    return () => {
-      listeners.abort()
-      clearTimeout(timer)
-    }
-  }, [active])
-  return active && idle
-}
-
 export function SilverSettings({ settings, change }) {
   return (
     <>
-      <label className="field">{tr("Палитра")}<select value={settings.silver || 'graphite'} onChange={(e) => change({ silver: e.target.value })}>
+      <label className="field">{tr("Палитра")}<Choice value={settings.silver || 'graphite'} onChange={(e) => change({ silver: e.target.value })}>
           <option value="black">{tr("Чёрный")}</option>
           <option value="graphite">{tr("Графит")}</option>
           <option value="silver">{tr("Серебро")}</option>
-        </select>
+        </Choice>
       </label>
       {!settings.solid && (
-        <label className="field">{tr("Яркость стекла · ")}{settings.glass ?? 50} %
+        <label className="field">{tr("Прозрачность стекла · ")}{settings.glass ?? 100} %
           <input
             type="range"
             min="0"
             max="100"
-            value={settings.glass ?? 50}
+            value={settings.glass ?? 100}
             onChange={(e) => change({ glass: e.target.valueAsNumber })}
           />
         </label>
@@ -61,39 +32,23 @@ export function SilverSettings({ settings, change }) {
   )
 }
 
-export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, configure, close }) {
+export function ListeningRoom({ p, now, settings, change, motion, Cover, close }) {
   const gesture = useRef(null)
-  const mode = settings.stage || 'Обложка'
-  const lyrics = mode === 'Текст' || mode === 'Караоке'
-  const [full, setFull] = useState(false)
+  const mode = ['Винил', 'Текст'].includes(settings.stage) ? settings.stage : 'Обложка'
+  const lyrics = mode === 'Текст'
   const vinyl = mode === 'Винил'
   const material = typeof settings.vinylFinish === 'string' && Object.hasOwn(finishes, settings.vinylFinish)
     ? settings.vinylFinish
     : 'black'
   const artwork = settings.vinylArtwork !== false
-  const idle = useIdleControls(full && vinyl)
   const exit = useRef()
   useEffect(() => {
-    // Both F11 and the window controls report the actual window state here.
-    let active = false
-    const off = window.music.events((event, value) => {
-      if (event !== 'fullscreen') return
-      active = value
-      setFull(value)
-    })
-    return () => {
-      off()
-      if (active) call('window', 'exitFullscreen')
-    }
-  }, [])
-  useEffect(() => {
     exit.current?.focus({ preventScroll: true })
-  }, [full])
+  }, [])
   return (
     <section
-      className={'focus room' + (lyrics ? ' withText' : '') + (full ? ' immersive' : '')}
+      className={'focus room' + (lyrics ? ' withText' : '')}
       data-vinyl={vinyl || undefined}
-      data-idle={idle || undefined}
       aria-label={tr("Экран трека")}
       onPointerDown={(e) => {
         gesture.current = e.target.closest('button,.lyricView,input') ? null : e.clientY
@@ -109,14 +64,9 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
       <div className="roomBar">
         <Tabs
           label={tr("Экран трека")}
-          values={['Обложка', 'Винил', 'Текст', 'Спектр', 'Караоке']}
+          values={['Обложка', 'Винил', 'Текст']}
           value={mode}
           onChange={(stage) => change({ stage })}
-        />
-        <IconButton
-          title={full ? tr("Выйти из полного экрана") : tr("На весь экран")}
-          icon={Maximize}
-          onClick={() => call('window', full ? 'exitFullscreen' : 'fullscreen')}
         />
       </div>
       <div className="roomBody">
@@ -132,17 +82,8 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
             {p.tag || tr(now.file ? 'На устройстве' : 'Яндекс Музыка')} · {clock(now.seconds || p.duration)}
           </small>
           {vinyl && <VinylOptions {...{ material, artwork, change }} />}
-          {mode === 'Спектр' && <Spectrum engine={engine} playing={motion && p.playing} />}
-          {lyrics &&
-            (stems.mix ? (
-              <Button onClick={() => stems.change(stems.mix[3] ? [1, 1, 1, 0] : [1, 1, 1, 1])}>
-                {stems.mix[3] ? tr("Без вокала") : tr("Вернуть голос")}
-              </Button>
-            ) : (
-              <Button onClick={() => configure('vocal')}>{tr("Разделить дорожки")}</Button>
-            ))}
         </div>
-        {lyrics && <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} karaoke={mode === 'Караоке'} />}
+        {lyrics && <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} />}
       </div>
     </section>
   )
@@ -233,7 +174,7 @@ export function Compare({ track, entry, patch, p, settings, save }) {
       </div>
       <label className="field">
         B
-        <select
+        <Choice
           aria-label={tr("Запись B")}
           value={variant}
           onChange={(e) => {
@@ -243,7 +184,7 @@ export function Compare({ track, entry, patch, p, settings, save }) {
         >
           <option value="custom">{other?.filename || other?.title || tr('Выберите свой файл')}</option>
           {entry?.audio && <option value="original">{tr("Другая версия")}</option>}
-        </select>
+        </Choice>
       </label>
       <div className="clipFields" onChange={stop}>
         <label>{tr("Начало, с")}<input
@@ -256,11 +197,11 @@ export function Compare({ track, entry, patch, p, settings, save }) {
         </label>
         <label>{tr("Сдвиг B, с")}<input type="number" step=".1" value={offset} onChange={(e) => setOffset(+e.target.value)} />
         </label>
-        <label>{tr("Длина, с")}<select value={duration} onChange={(e) => setDuration(+e.target.value)}>
+        <label>{tr("Длина, с")}<Choice value={duration} onChange={(e) => setDuration(+e.target.value)}>
             {[5, 10, 15, 30].map((v) => (
               <option key={v}>{v}</option>
             ))}
-          </select>
+          </Choice>
         </label>
       </div>
       <div className="hrow actions">

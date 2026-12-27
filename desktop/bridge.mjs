@@ -1,6 +1,5 @@
 import { wasapi } from './wasapi.mjs'
 import { direct } from './direct.mjs'
-import { join } from 'node:path'
 import { createConnection } from 'node:net'
 import { randomUUID } from 'node:crypto'
 
@@ -100,99 +99,19 @@ export function presence(connect = createConnection) {
   }
 }
 
-export function helpers({ utilityProcess, root, send, files = {} }) {
-  let child, owner, waiting, timer
+export function helpers({ root, send, files = {} }) {
   const audio = wasapi(root, send)
   const native = direct(root, files, send)
   const rpc = presence()
-  const stopped = (code) => Object.assign(Error('Обработка остановлена'), { code })
-  function cancel(reason = 'AI_CANCELLED') {
-    clearTimeout(timer)
-    const job = child
-    child = null
-    owner = null
-    waiting?.reject(stopped(reason))
-    waiting = null
-    try {
-      job?.kill()
-    } catch {
-      // The process may already be gone. The request has been settled.
-    }
-  }
   return {
     stopDirect: native.shutdown,
     cleanup() {
-      cancel()
       native.shutdown()
       audio.stop()
       rpc.close()
     },
     actions: {
       presence: rpc.publish,
-      cancelAI(kind) {
-        if (!kind || kind === owner) cancel()
-      },
-      infer(kind, data) {
-        if (waiting) throw Object.assign(Error('Дождитесь окончания обработки'), { code: 'AI_BUSY' })
-        if (
-          kind === 'split'
-            ? !(data instanceof Float32Array && data.length === 687960)
-            : kind !== 'translate' || typeof data !== 'string' || data.length > 500
-        )
-          throw Error('Недопустимый формат')
-        // An idle process may still hold the previous model during the warm period.
-        // Rotate it before loading a different model. A late exit belongs to the old process.
-        if (child && kind !== owner) cancel()
-        if (!child) {
-          let job
-          try {
-            job = utilityProcess.fork(join(root, 'infer.cjs'), [], {
-              serviceName: 'noctlume audio',
-              stdio: 'ignore',
-            })
-          } catch {
-            return Promise.reject(stopped('AI_EXIT'))
-          }
-          child = job
-          owner = kind
-          const failed = () => {
-            if (child === job) cancel('AI_EXIT')
-          }
-          job.on('error', failed)
-          job.on('exit', failed)
-          job.on('disconnect', failed)
-          job.on('message', (msg) => {
-            if (child !== job || !waiting) return
-            const req = waiting
-            waiting = null
-            clearTimeout(timer)
-            if (msg.error) {
-              cancel()
-              req.reject(Object.assign(Error('Не удалось запустить локальную модель'), { code: 'AI_LOAD' }))
-              return
-            }
-            timer = setTimeout(cancel, 20000)
-            req.resolve(msg.result)
-          })
-        }
-        clearTimeout(timer)
-        timer = setTimeout(() => cancel('AI_TIMEOUT'), 120000)
-        return new Promise((resolve, reject) => {
-          const request = { resolve, reject }
-          waiting = request
-          // A send callback may arrive after the next request has reused this worker.
-          const failed = () => {
-            if (waiting === request) cancel('AI_EXIT')
-          }
-          try {
-            child.postMessage({ kind, data }, (error) => {
-              if (error) failed()
-            })
-          } catch {
-            failed()
-          }
-        })
-      },
       directStart(...args) {
         if (audio.active()) throw Error('Сначала верните обычный вывод.')
         return native.start(...args)

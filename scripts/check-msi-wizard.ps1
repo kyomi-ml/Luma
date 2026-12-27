@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 using namespace System.Windows.Automation
 [CmdletBinding()]
-param([Parameter(Mandatory)] [string] $Path, [switch] $InstallDesktopOnly)
+param([Parameter(Mandatory)] [string] $Path, [switch] $InstallDesktopOnly, [switch] $Repair)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -18,9 +18,61 @@ if ($msi.PSIsContainer -or $msi.Name -cnotmatch '^noctlume-\d+\.\d+\.\d+-x64\.ms
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
+# Capture the installer HWND on the isolated runner. Never read the desktop,
+# other applications or clipboard, even when a dialog is covered.
+Add-Type -AssemblyName System.Drawing
+if (!('Noctlume.MsiFrame' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace Noctlume {
+    public static class MsiFrame {
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint which);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect bounds);
+        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+        [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+        public static IntPtr Root(IntPtr button, uint pid, out int width, out int height) {
+            var h = GetAncestor(button, 2);
+            width = height = 0;
+            if (h == IntPtr.Zero || GetWindowThreadProcessId(h, out var owner) == 0 || owner != pid ||
+                !GetWindowRect(h, out var bounds)) return IntPtr.Zero;
+            width = bounds.right - bounds.left;
+            height = bounds.bottom - bounds.top;
+            return h;
+        }
+        public static bool Capture(IntPtr h, uint pid, IntPtr dc) {
+            return GetWindowThreadProcessId(h, out var owner) != 0 && owner == pid && PrintWindow(h, dc, 2);
+        }
+    }
+}
+'@
+}
+
+function Save-WizardFrame([string] $File, [AutomationElement] $Control) {
+    $width = $height = 0
+    $window = [Noctlume.MsiFrame]::Root($Control.Current.NativeWindowHandle, $wizard.Id, [ref]$width, [ref]$height)
+    if (!$window -or $width -lt 250 -or $height -lt 180 -or $width -gt 3000 -or $height -gt 2400) {
+        Write-Warning "No installer window for $File."
+        return
+    }
+    $folder = Join-Path (Split-Path -Parent $PSScriptRoot) '.cache/msi-dialogs'
+    [void][IO.Directory]::CreateDirectory($folder)
+    $image = [Drawing.Bitmap]::new($width, $height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $canvas = [Drawing.Graphics]::FromImage($image)
+    try {
+        $dc = $canvas.GetHdc()
+        try { $ok = [Noctlume.MsiFrame]::Capture($window, $wizard.Id, $dc) }
+        finally { $canvas.ReleaseHdc($dc) }
+        if ($ok) {
+            $image.Save((Join-Path $folder "$File.png"), [Drawing.Imaging.ImageFormat]::Png)
+        } else { Write-Warning "Windows did not return an installer frame for $File." }
+    } finally { $canvas.Dispose(); $image.Dispose() }
+}
+
 # Use accessible names within the launched process only. Do not send keystrokes or
 # click screen coordinates. The second pass installs with just the desktop shortcut.
-function Find-WizardControl([string] $Label, [ControlType] $Type) {
+function Find-WizardControl([string] $Label, [ControlType] $Type, [bool] $Enabled = $true) {
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     $filter = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, $Type)
     do {
@@ -30,7 +82,7 @@ function Find-WizardControl([string] $Label, [ControlType] $Type) {
             foreach ($window in $windows) {
                 foreach ($item in $window.FindAll([TreeScope]::Descendants, $filter)) {
                     $state = $item.Current
-                    if ($state.IsEnabled -and !$state.IsOffscreen -and $state.Name.Replace('&', '').Trim() -ceq $Label) {
+                    if ($state.IsEnabled -eq $Enabled -and !$state.IsOffscreen -and $state.Name.Replace('&', '').Trim() -ceq $Label) {
                         return $item
                     }
                 }
@@ -43,7 +95,7 @@ function Find-WizardControl([string] $Label, [ControlType] $Type) {
     throw "Wizard control unavailable: $Label"
 }
 
-function Invoke-WizardButton([ValidateSet('Далее','Назад','Отмена','Да','Готово','Установить')] [string] $Name) {
+function Invoke-WizardButton([ValidateSet('Прочитать лицензию','Вернуться к установке','Установить','Готово','Отмена','Да','Назад','Восстановить','Удалить')] [string] $Name) {
     $button = Find-WizardControl $Name ([ControlType]::Button)
     $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 300
@@ -67,31 +119,59 @@ foreach ($arg in @('/i', $msi.FullName, '/norestart')) { $start.ArgumentList.Add
 $wizard = [Diagnostics.Process]::Start($start)
 try {
     $processFilter = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty, [int]$wizard.Id)
-    $menu = 'Создать ярлык в меню «Пуск»'
-    $desktop = 'Создать ярлык на рабочем столе'
-    Invoke-WizardButton 'Далее'
-    Assert-WizardChoice 'Я принимаю условия лицензионного соглашения' $false -Toggle
-    Invoke-WizardButton 'Далее'
-    Assert-WizardChoice $menu $true -Toggle
-    Assert-WizardChoice $desktop $false -Toggle
-    Invoke-WizardButton 'Далее'
-    [void](Find-WizardControl 'Установить' ([ControlType]::Button))
-    Invoke-WizardButton 'Назад'
-    Assert-WizardChoice $menu $false
-    Assert-WizardChoice $desktop $true
-    if ($InstallDesktopOnly) {
-        Invoke-WizardButton 'Далее'
-        Invoke-WizardButton 'Установить'
+    if ($Repair) {
+        $button = Find-WizardControl 'Восстановить' ([ControlType]::Button)
+        Save-WizardFrame '05-maintenance' $button
+        # The first click must lead to confirmation. Back must leave the app installed.
+        Invoke-WizardButton 'Удалить'
+        Invoke-WizardButton 'Назад'
+        Invoke-WizardButton 'Восстановить'
+        [void](Find-WizardControl 'Назад' ([ControlType]::Button))
+        Invoke-WizardButton 'Восстановить'
+        $done = Find-WizardControl 'Готово' ([ControlType]::Button)
+        Save-WizardFrame '06-repaired' $done
         Invoke-WizardButton 'Готово'
-        if (!$wizard.WaitForExit(20000) -or $wizard.ExitCode -ne 0) { throw 'MSI wizard did not complete.' }
-        Write-Output 'PASS interactive installation through the Russian wizard'
+        if (!$wizard.WaitForExit(20000) -or $wizard.ExitCode -ne 0) { throw 'MSI repair failed.' }
+        Write-Output 'PASS maintenance, removal confirmation, Back and repair'
         return
     }
+
+    $menu = 'В меню «Пуск»'
+    $desktop = 'На рабочем столе'
+    $agreement = 'Я принимаю условия GNU GPL v3'
+    $license = Find-WizardControl 'Прочитать лицензию' ([ControlType]::Button)
+    if (!$InstallDesktopOnly) { Save-WizardFrame '01-setup' $license }
+    [void](Find-WizardControl 'Установить' ([ControlType]::Button) $false)
+    Assert-WizardChoice $agreement $false
+    Assert-WizardChoice $menu $true -Toggle
+    Assert-WizardChoice $desktop $false -Toggle
+
+    Invoke-WizardButton 'Прочитать лицензию'
+    $print = Find-WizardControl 'Печать' ([ControlType]::Button)
+    if (!$InstallDesktopOnly) { Save-WizardFrame '02-license' $print }
+    Invoke-WizardButton 'Вернуться к установке'
+    Assert-WizardChoice $menu $false
+    Assert-WizardChoice $desktop $true
+    Assert-WizardChoice $agreement $false -Toggle
+    $install = Find-WizardControl 'Установить' ([ControlType]::Button)
+    if ($InstallDesktopOnly) {
+        Save-WizardFrame '03-selected' $install
+        Invoke-WizardButton 'Установить'
+        $open = Find-WizardControl 'Открыть noctlume' ([ControlType]::Button)
+        Save-WizardFrame '04-finish' $open
+        Invoke-WizardButton 'Готово'
+        if (!$wizard.WaitForExit(20000) -or $wizard.ExitCode -ne 0) { throw 'MSI wizard did not complete.' }
+        if (Get-Process -Name noctlume -ErrorAction Ignore) { throw 'Finish launched the player without consent.' }
+        Write-Output 'PASS interactive installation and explicit launch option, no automatic launch'
+        return
+    }
+    Assert-WizardChoice $agreement $true -Toggle
+    [void](Find-WizardControl 'Установить' ([ControlType]::Button) $false)
     Invoke-WizardButton 'Отмена'
     Invoke-WizardButton 'Да'
     Invoke-WizardButton 'Готово'
     if (!$wizard.WaitForExit(20000) -or $wizard.ExitCode -ne 1602) { throw 'MSI wizard did not report user cancellation.' }
-    Write-Output 'PASS Russian wizard, license, default shortcuts, both toggles, confirmation, Back and cancellation'
+    Write-Output 'PASS single-page wizard, license gate, preserved shortcut choices and cancellation'
 } finally {
     if (!$wizard.HasExited) { [void]$wizard.CloseMainWindow() }
     $wizard.Dispose()

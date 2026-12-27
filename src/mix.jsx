@@ -1,3 +1,4 @@
+import { Choice } from './Choice'
 import { timeInputValue, tr, uiLocale } from './uiText.mjs'
 import { useState, useMemo, useEffect } from 'react'
 import { Play, Library, RefreshCw, Moon } from 'lucide-react'
@@ -120,7 +121,7 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
   const short = mix.seconds + 30 < limit
   return (
     <div className="mixBody">
-      <label className="field">{tr("Источник")}<select
+      <label className="field">{tr("Источник")}<Choice
           value={source}
           onChange={(e) => {
             setSource(+e.target.value)
@@ -132,7 +133,7 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
               {s.title}
             </option>
           ))}
-        </select>
+        </Choice>
       </label>
       <div className="field">{tr("Цель")}<Tabs
           label={tr("Цель микса")}
@@ -169,19 +170,19 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
         </div>
       )}
       <div className="mixFilters">
-        <label>{tr("Настроение")}<select aria-label={tr("Настроение")} {...filter('mood')}>
+        <label>{tr("Настроение")}<Choice aria-label={tr("Настроение")} {...filter('mood')}>
             <option value="">{tr("Любое")}</option>
             {['Спокойное', 'Ровное', 'Бодрое'].map((v) => (
               <option key={v} value={v}>{tr(v)}</option>
             ))}
-          </select>
+          </Choice>
         </label>
-        <label>{tr("Жанр")}<select aria-label={tr("Жанр")} {...filter('genre')} disabled={!styles.length}>
+        <label>{tr("Жанр")}<Choice aria-label={tr("Жанр")} {...filter('genre')} disabled={!styles.length}>
             <option value="">{tr(styles.length ? 'Любой' : 'Нет жанров')}</option>
             {styles.map((v) => (
               <option key={v}>{v}</option>
             ))}
-          </select>
+          </Choice>
         </label>
         <div>{tr("Темп · BPM")}<div className="mixTempo">
             <input
@@ -204,12 +205,12 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
             />
           </div>
         </div>
-        <label>{tr("Один трек")}<select {...filter('maxMinutes')}>
+        <label>{tr("Один трек")}<Choice {...filter('maxMinutes')}>
             <option value="">{tr("Любой длины")}</option>
             {[2, 3, 4, 5, 7, 10].map((v) => (
               <option value={v} key={v}>{tr("До ")}{v}{tr(" мин")}</option>
             ))}
-          </select>
+          </Choice>
         </label>
       </div>
       {(filters.mood || filters.minBpm || filters.maxBpm) && (

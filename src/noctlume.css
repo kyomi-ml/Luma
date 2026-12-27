@@ -1,4 +1,4 @@
-/* macOS-style desktop, shared by the library, settings and mini player. */
+/* macOS-style desktop, shared by the library and settings. */
 :root {
   --ink: #f7f7f7;
   --muted: #bbbbbb;
@@ -14,11 +14,11 @@
   accent-color: silver;
   caret-color: white;
 }
-.shell:not(.theater) .fabric {
+.shell[data-palette] .fabric {
   opacity: 0.33;
   filter: grayscale(1);
 }
-.shell:not(.theater, .mini)::before,
+.shell[data-palette]::before,
 footer.panel,
 .inspector {
   background: linear-gradient(135deg, #f5f5f512, transparent 57%), #1c1c1c94;
@@ -121,7 +121,7 @@ aside .bottom .profile {
 aside .saved button {
   border-radius: 11px;
 }
-.shell:not(.theater, .mini) main {
+.shell[data-palette] main {
   padding-inline: 26px 21px;
   container-type: inline-size;
 }
@@ -198,7 +198,12 @@ main > h2 {
 }
 .returnRow > button.hrow {
   min-width: 0;
+  flex: 1;
+  border-radius: 10px;
   text-align: left;
+}
+.returnRow:hover {
+  background-color: rgb(255 255 255 / 8%);
 }
 .welcomeFoot {
   gap: 16px;
@@ -675,10 +680,6 @@ footer .tools .icon.active {
   color: #ffffff;
   background: #d6d6d619;
 }
-.mini footer.panel {
-  background-color: #1b1b1bce;
-  gap: 8px;
-}
 @media (min-width: 1160px) {
   .shell[data-panel] {
     grid-template-columns: var(--side) minmax(0, 1fr) clamp(326px, 25vw, 390px);
@@ -695,7 +696,7 @@ footer .tools .icon.active {
       var(--rim),
       0 8px 40px #0009;
   }
-  .shell:not(.theater, .mini) main {
+  .shell[data-palette] main {
     padding-inline: 17px 15px;
   }
 }
@@ -752,7 +753,7 @@ footer .tools .icon.active {
   }
 }
 @media (max-width: 940px) {
-  .shell:not(.mini, .theater):not(:has(.prefsNav)) {
+  .shell[data-palette]:not(:has(.prefsNav)) {
     --side: 78px;
   }
   .shell:has(aside:not(.prefsNav)) .brand strong,
@@ -816,7 +817,7 @@ footer .tools .icon.active {
 .shell[data-solid] .ambience {
   display: none;
 }
-.shell[data-solid]:not(.theater, .mini)::before,
+.shell[data-solid][data-palette]::before,
 .shell[data-solid] :is(.panel, .inspector, .toast, dialog) {
   background: #232323;
   backdrop-filter: none;
@@ -829,7 +830,7 @@ footer .tools .icon.active {
   .shell :is(.prefsNav, .prefBody, .libraryTabs, .layoutItem, .touchNav) {
     filter: grayscale(1);
   }
-  .shell:not(.theater, .mini)::before,
+  .shell[data-palette]::before,
   .shell .panel,
   .shell .inspector,
   dialog {
@@ -989,7 +990,7 @@ main > [role='radiogroup'] {
   display: none;
 }
 @media (max-width: 740px) {
-  .shell:not(.theater, .mini) {
+  .shell[data-palette] {
     --side: 0px;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 44px minmax(0, 1fr) 64px 60px;
@@ -997,15 +998,15 @@ main > [role='radiogroup'] {
       calc(env(safe-area-inset-bottom) + 6px) max(env(safe-area-inset-left), 10px);
     gap: 7px;
   }
-  .shell:not(.theater, .mini)::before,
-  .shell:not(.mini) aside.panel:not(.prefsNav),
+  .shell[data-palette]::before,
+  .shell[data-palette] aside.panel:not(.prefsNav),
   .bar .brand,
   .bar .quickLink,
   .bar > .icon,
   .bar .spacer,
-  .shell:not(.theater, .mini) footer .tools,
-  .shell:not(.theater, .mini) footer .controls .icon:not([data-next-track]),
-  .shell:not(.theater, .mini) footer .currentTrack > .icon {
+  .shell[data-palette] footer .tools,
+  .shell[data-palette] footer .controls .icon:not([data-next-track]),
+  .shell[data-palette] footer .currentTrack > .icon {
     display: none;
   }
   .bar .search {
@@ -1024,12 +1025,12 @@ main > [role='radiogroup'] {
     width: 36px;
     height: 40px;
   }
-  .shell:not(.theater, .mini) main {
+  .shell[data-palette] main {
     grid-area: 2/1;
     margin: 0;
     padding: 4px 4px 26px;
   }
-  .shell:not(.theater, .mini) aside.prefsNav {
+  .shell[data-palette] aside.prefsNav {
     grid-area: 1/1;
     display: grid;
     grid-template-columns: 92px minmax(0, 1fr);
@@ -1037,7 +1038,7 @@ main > [role='radiogroup'] {
     padding: 0;
     gap: 4px;
   }
-  .shell:not(.theater, .mini):has(.prefsNav) {
+  .shell[data-palette]:has(.prefsNav) {
     grid-template-rows: 90px minmax(0, 1fr) 64px 60px;
   }
   .shell:has(.prefsNav) .bar,
@@ -1061,31 +1062,25 @@ main > [role='radiogroup'] {
     flex-shrink: 0;
     min-height: 40px;
   }
-  .shell:not(.theater, .mini) footer.panel {
+  .shell[data-palette] footer.panel {
     position: relative;
     grid-area: 3/1;
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 7px 11px 9px;
     border-radius: 18px;
   }
-  .shell:not(.theater, .mini) footer .cover {
+  .shell[data-palette] footer .cover {
     width: 43px;
   }
-  .shell:not(.theater, .mini) .progress {
+  .shell[data-palette] .progress {
     position: absolute;
     pointer-events: none;
     inset: auto 22px 4px;
   }
-  .shell:not(.theater, .mini) .progress button,
-  .shell:not(.theater, .mini) .progress small,
-  .shell:not(.theater, .mini) .waveSeek svg,
-  .shell:not(.theater, .mini) .sourceInfo {
+  .shell[data-palette] .progress button,
+  .shell[data-palette] .progress small,
+  .shell[data-palette] .sourceInfo {
     display: none;
-  }
-  .shell:not(.theater, .mini) .waveSeek input {
-    height: 3px;
-    pointer-events: auto;
-    margin: 0;
   }
   .touchNav {
     display: flex;
@@ -1130,7 +1125,7 @@ main > [role='radiogroup'] {
     justify-content: center;
   }
   main button[data-glass-host],
-  .shell:not(.theater, .mini) footer button.mainPlay {
+  .shell[data-palette] footer button.mainPlay {
     overflow: clip;
   }
   .section h2 {

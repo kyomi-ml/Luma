@@ -19,6 +19,8 @@ function bridge() {
     people: [],
   }
   const state = { settings }
+  const native = mode === 'manual' || mode === 'auto' || mode === 'fail'
+  if (mode === 'auto') Object.assign(settings, { repo: 'kyomi-ml/noctlume', autoInstall: true })
   let emit
   const test = (window.test = {
     online: mode !== 'broken',
@@ -28,7 +30,11 @@ function bridge() {
     retries: 0,
     timers: 0,
     polls: 0,
+    exit: () => emit('request-close'),
+    actions: [],
+    status: { supported: true, phase: 'idle' },
   })
+  window.addEventListener('checkpoint', () => test.actions.push('checkpoint'))
   const interval = window.setInterval.bind(window)
   window.setInterval = (fn, delay, ...args) => {
     if (delay === 86400000) test.timers++
@@ -64,6 +70,7 @@ function bridge() {
           case 'storageRead':
             return structuredClone(state)
           case 'storageWrite':
+            if (test.failSave) throw Error('disk full')
             Object.assign(state, args[0].value)
             return
           case 'account':
@@ -81,11 +88,29 @@ function bridge() {
             return [{ id: 'damaged', damaged: true, bytes: 42 }]
           case 'checkVersion':
             test.checks++
+            if (native) return { update: true, latest: '50.0.1', sha256: 'a'.repeat(64), size: 2 ** 25 }
             if (test.checks === 1) throw Error('Установщик MSI ещё недоступен. Повторите проверку позже.')
             return new Promise((resolve) => {
               test.finish = () =>
                 resolve({ update: true, latest: '50.0.1', sha256: 'a'.repeat(64), size: 2 ** 25 })
             })
+          case 'updateStatus':
+            return native ? structuredClone(test.status) : null
+          case 'updateDownload':
+            test.actions.push([name, ...args])
+            test.status = { supported: true, phase: 'downloading', version: args[0], received: 5, total: 20 }
+            return structuredClone(test.status)
+          case 'updateCancel':
+            test.actions.push(name)
+            test.status = { supported: true, phase: 'cancelled' }
+            return structuredClone(test.status)
+          case 'updateInstall':
+            test.actions.push([name, ...args])
+            return { supported: true, phase: 'installing' }
+          case 'exitAfterSave':
+          case 'showSaveError':
+            test.actions.push(name)
+            return
           case 'open':
             if (test.blocked) throw Error('Не удалось открыть браузер')
             test.links.push(args)
@@ -203,6 +228,52 @@ try {
       language,
       'first launch, MSI metadata and links, backup safeguards, cloud invite and cancel',
     )
+  }
+  for (const language of ['ru', 'en']) {
+    selectLanguage(language)
+    for (const mode of ['manual', 'fail', 'auto']) {
+      await page.goto(origin + '/?' + language + '-' + mode)
+      await button('Настройки', page.locator('aside .bottom')).click()
+      await button('Хранилище', nav).click()
+      const auto = body.getByRole('switch', { name: tr('Загружать автоматически и устанавливать при выходе') })
+      assert.equal(await auto.isChecked(), mode === 'auto')
+      if (mode !== 'auto') {
+        await button('Проверить обновления').click()
+        await button('Скачать обновление').click()
+        await button('Отменить загрузку').click()
+        await body.getByText(tr('Загрузка отменена')).waitFor()
+        await button('Скачать обновление').click()
+        await page.evaluate(() => Object.assign(window.test.status, { phase: 'error', error: 'integrity' }))
+        await body.getByText(tr('Проверка SHA-256 не пройдена. Установка отменена.')).waitFor()
+        assert.equal(await button('Установить и перезапустить').count(), 0)
+        await button('Скачать обновление').click()
+      }
+      const progress = body.getByRole('progressbar', { name: tr('Загрузка MSI') })
+      await progress.waitFor()
+      assert.equal(await progress.getAttribute('value'), '25')
+      await button('Интерфейс', nav).click()
+      await page.evaluate(() => { window.test.status.phase = 'ready' })
+      await button('Хранилище', nav).click()
+      const install = button('Установить и перезапустить')
+      await install.waitFor()
+      assert.deepEqual(await page.evaluate(() => window.test.actions.at(-1)), ['updateDownload', '50.0.1'])
+      if (language === 'en') assert.doesNotMatch(await body.innerText(), /[А-Яа-яЁё]/)
+      if (mode === 'fail') {
+        await page.evaluate(() => { window.test.failSave = true })
+        await body.getByRole('switch', { name: tr('Проверять обновления при запуске и раз в сутки') }).check()
+        await install.click()
+        await page.waitForFunction(() => window.test.actions.includes('showSaveError'))
+        assert.deepEqual(await page.evaluate(() => window.test.actions.slice(-2)), ['checkpoint', 'showSaveError'])
+        continue
+      }
+      if (mode === 'auto') await page.evaluate(() => window.test.exit())
+      else await install.click()
+      await page.waitForFunction(() => window.test.actions.includes('exitAfterSave'))
+      assert.deepEqual(await page.evaluate(() => window.test.actions.slice(-3)), [
+        'checkpoint', ['updateInstall', '50.0.1', mode === 'manual'], 'exitAfterSave',
+      ])
+    }
+    console.log('PASS', language, 'cancel, integrity failure, retry, progress across navigation, save failure, manual restart and unattended exit')
   }
   assert.deepEqual(errors, [])
   console.log('PASS service recovery during startup and no unhandled page errors')

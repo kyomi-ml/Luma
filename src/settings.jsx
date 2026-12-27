@@ -1,5 +1,4 @@
 import { tr, trStatus } from './uiText.mjs'
-import { ModelManager } from './Models'
 import { SignalPath } from './SignalPath'
 import manifest from '../package.json' with { type: 'json' }
 import { useEffect, useState, useRef } from 'react'
@@ -8,7 +7,6 @@ import {
   Headphones,
   SlidersVertical,
   WandSparkles,
-  Mic2,
   Play,
   Paintbrush,
   Activity,
@@ -23,12 +21,14 @@ import {
 } from 'lucide-react'
 import { Button, Equalizer, Switch } from './panels'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
-import { StemControls, PresenceSettings } from './collection'
+import { Choice } from './Choice'
+import { PresenceSettings } from './collection'
 import { call, engine, clock } from './player'
 import { bindNames, defaultKeys, preferences } from './preferences.mjs'
 import { localContinuation } from './queuePlan.mjs'
 import { WidgetManager } from './Widgets'
-import { automaticUpdates, releaseRepo, sound } from './events'
+import { sound } from './events'
+import { ReleaseUpdates } from './Updates'
 import { note } from './analysis.mjs'
 import profiles from './profiles.json'
 const sections = [
@@ -36,7 +36,6 @@ const sections = [
   ['audio', 'Звук', Headphones],
   ['eq', 'Эквалайзер', SlidersVertical],
   ['fx', 'Эффекты', WandSparkles],
-  ['vocal', 'Вокал', Mic2],
   ['play', 'Воспроизведение', Play],
   ['look', 'Интерфейс', Paintbrush],
   ['eco', 'Производительность', Activity],
@@ -44,16 +43,15 @@ const sections = [
   ['data', 'Хранилище', Database],
 ]
 const topic = {
-  account: 'яндекс войти профиль перенос приватный оригиналы',
+  account: 'яндекс войти профиль перенос приватный',
   audio: 'качество выход наушники устройство громкость',
   eq: 'eq частоты калибровка слух полосы',
   fx: '8d тональность усиление баса нормализация эхо',
-  vocal: 'дорожки голос инструментал разделение',
   play: 'очередь позиция переход тишина ритм пауза автосведение автопродолжение свои файлы коллекция каталог',
-  look: 'прозрачность анимация фон обложки осциллограмма трей звуки виджеты расширения главная json язык русский английский',
+  look: 'прозрачность анимация фон обложки трей звуки виджеты расширения главная json язык русский английский',
   eco: 'экономичный режим память',
   connect: 'горячие клавиши управление телефон discord',
-  data: 'модели вокал перевод кэш обновления версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub',
+  data: 'кэш обновления автообновление скачать установить версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub',
 }
 export function SettingsRail({ tab, select, back }) {
   const [query, filter] = useState('')
@@ -236,11 +234,11 @@ function Remote({ notice }) {
         {state.current ? (
           tr('Пульт подключён')
         ) : ip ? (
-          <select value={ip} onChange={(e) => choose(e.target.value)}>
+          <Choice aria-label={tr("Пульт на телефоне")} value={ip} onChange={(e) => choose(e.target.value)}>
             {state.addresses.map((a) => (
               <option key={a}>{a}</option>
             ))}
-          </select>
+          </Choice>
         ) : (
           <button onClick={refresh}>{tr("Проверить сеть")}</button>
         )}
@@ -362,69 +360,6 @@ export function Tools({ p, analysis }) {
     </>
   )
 }
-function ReleaseUpdates({ settings, change }) {
-  const [checking, setChecking] = useState(false)
-  const [release, setRelease] = useState(null)
-  const [error, setError] = useState('')
-  async function check() {
-    if (checking) return
-    setChecking(true)
-    setError('')
-    setRelease(null)
-    try {
-      setRelease(await call('checkVersion'))
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setChecking(false)
-    }
-  }
-  async function open(kind) {
-    setError('')
-    try {
-      if (release?.sha256) await call('open', kind, release.latest)
-      else await call('open', 'releases')
-    } catch (e) {
-      setError(e.message)
-    }
-  }
-  return (
-    <>
-      <h3>{tr('Обновления')}</h3>
-      <Switch
-        label={tr('Проверять обновления при запуске и раз в сутки')}
-        value={automaticUpdates(settings)}
-        onChange={(updates) => change({ updates, repo: releaseRepo })}
-      />
-      <p>{tr('Плеер проверяет версию на GitHub. Загрузка и установка MSI начинаются только по вашему выбору.')}</p>
-      <div className="hrow actions">
-        <Button onClick={check} disabled={checking}>{tr('Проверить обновления')}</Button>
-        <Button onClick={() => open('releases')}>{tr('Релиз на GitHub')}</Button>
-      </div>
-      {checking && <p role="status">{tr('Проверяю обновления…')}</p>}
-      {error && <p role="alert">{trStatus(error)}</p>}
-      {release && (
-        <p role="status">
-          {release.update ? tr('Доступна версия ') + release.latest : tr('Новых версий не найдено')}
-        </p>
-      )}
-      {release?.sha256 && (
-        <>
-          <div className="hrow actions">
-            <Button primary onClick={() => open('msi')}>{tr('Скачать MSI x64')}</Button>
-            <span>noctlume {release.latest} · {Math.ceil(release.size / 1048576)}{tr(' МБ')}</span>
-          </div>
-          <p>{tr('Сверьте SHA-256 файла перед запуском. Для выхода из плеера выберите «Выйти» в меню значка noctlume в трее. Затем запустите скачанный MSI.')}</p>
-          <label className="field">
-            SHA-256
-            <input className="filter grow" readOnly value={release.sha256} onFocus={(e) => e.target.select()} />
-          </label>
-        </>
-      )}
-    </>
-  )
-}
-
 export function Preferences(props) {
   const {
     tab,
@@ -433,7 +368,6 @@ export function Preferences(props) {
     change,
     notice,
     integration,
-    stems,
     go,
     analysis,
     accountView,
@@ -449,15 +383,17 @@ export function Preferences(props) {
   const [, , Icon] = sections.find((o) => o[0] === tab)
   const profilesList = Object.keys(profiles)
   const select = (value, fn) => (
-    <select aria-label={tr("Профиль наушников")} value={value || ''} onChange={(e) => fn(e.target.value)}>
+    <Choice aria-label={tr("Профиль наушников")} value={value || ''} onChange={(e) => fn(e.target.value)}>
       <option value="">{tr("Без коррекции")}</option>
       {profilesList.map((v) => (
         <option key={v}>{v}</option>
       ))}
-    </select>
+    </Choice>
   )
   return (
-    <div className="preferences">
+    <div className="preferences" onKeyDown={(event) => {
+      if (event.code === 'Space' && event.target.closest('summary')) event.stopPropagation()
+    }}>
       <div className="prefHeading">
         <span className="prefGlyph">
           <Icon />
@@ -473,7 +409,6 @@ export function Preferences(props) {
             {accountView}
             {toggle(tr("Приватное прослушивание"), 'privateMode')}
             <p>{tr("В приватном режиме плеер не записывает новую историю, очередь и позицию. Автоматический обмен с облаком и статус Discord приостановлены. Запросы к Яндексу продолжаются.")}</p>
-            {toggle(tr("Подмены и оригиналы"), 'originals')}
           </>
         )}
         {tab === 'audio' && (
@@ -492,7 +427,7 @@ export function Preferences(props) {
                 onChange={p.rememberOutput}
               />
             )}
-            <p>{tr("Профиль запоминает коррекцию, эквалайзер, баланс вокала и громкость. На новом выходе громкость при переключении ограничена 25 %.")}</p>
+            <p>{tr("Профиль запоминает коррекцию, эквалайзер и громкость. На новом выходе громкость при переключении ограничена 25 %.")}</p>
             {toggle(tr("Пауза при отключении или смене устройства"), 'pauseDisconnect')}
             <h3>{tr("Источник")}</h3>
             {quality}
@@ -527,11 +462,11 @@ export function Preferences(props) {
             {toggle('Slowed + Reverb', 'slowed')}
             {toggle(tr("Нормализация громкости"), 'normalize')}
             {s.normalize && (
-              <label className="field">{tr("Режим нормализации")}<select value={s.replayGain || 'adaptive'} onChange={(e) => change({ replayGain: e.target.value })}>
+              <label className="field">{tr("Режим нормализации")}<Choice value={s.replayGain || 'adaptive'} onChange={(e) => change({ replayGain: e.target.value })}>
                   <option value="adaptive">{tr("По уровню записи")}</option>
                   <option value="track">{tr("ReplayGain · трек")}</option>
                   <option value="album">{tr("ReplayGain · альбом")}</option>
-                </select>
+                </Choice>
               </label>
             )}
             <p>{tr("ReplayGain использует теги локальных файлов. Если нет тега альбома, берётся тег трека. Без подходящего тега плеер подстраивается по уровню записи. Усиление ограничено 6 дБ.")}</p>
@@ -557,18 +492,11 @@ export function Preferences(props) {
             {speed}
           </>
         )}
-        {tab === 'vocal' && (
-          <>
-            <StemControls p={p} stems={stems} />
-            <div className="field">{tr("Полноэкранный текст")}<Button onClick={() => go({ kind: 'live', karaoke: true })}>{tr("Караоке")}</Button>
-            </div>
-          </>
-        )}
         {tab === 'play' && (
           <>
             {toggle(tr("Восстанавливать позицию при запуске"), 'resume', true)}
             {toggle(tr("Продолжать музыку после конца очереди"), 'autoplay')}
-            <label className="field">{tr("После локального трека")}<select
+            <label className="field">{tr("После локального трека")}<Choice
                 disabled={!s.autoplay}
                 value={localContinuation(s)}
                 onChange={(e) => change({ localContinuation: e.target.value })}
@@ -576,7 +504,7 @@ export function Preferences(props) {
                 <option value="stop">{tr("Стоп")}</option>
                 <option value="library">{tr("Своя коллекция")}</option>
                 <option value="catalog">{tr("Каталог")}</option>
-              </select>
+              </Choice>
             </label>
             <p>
               {!s.autoplay
@@ -602,7 +530,7 @@ export function Preferences(props) {
             />
             {toggle(tr("Пропускать тишину по краям"), 'skipSilence')}
             {toggle(tr("Сокращать тихие вступления и концовки"), 'trimLong')}
-            <p>{tr("Автопропуск и осциллограмма требуют анализа всей записи. Включайте их при достаточной памяти и трафике.")}</p>
+            <p>{tr("Для пропуска тишины плеер анализирует всю запись. Это требует дополнительной памяти и трафика.")}</p>
             <Tools {...{ p, analysis }} />
           </>
         )}
@@ -610,23 +538,22 @@ export function Preferences(props) {
           <>
             <label className="field">
               {tr('Язык интерфейса')}
-              <select aria-label={tr('Язык интерфейса')} value={s.language === 'en' ? 'en' : 'ru'}
+              <Choice aria-label={tr('Язык интерфейса')} value={s.language === 'en' ? 'en' : 'ru'}
                 onChange={(event) => change({language: event.target.value})}>
                 <option value="ru">Русский</option>
                 <option value="en">English</option>
-              </select>
+              </Choice>
             </label>
             {toggle(tr("Снизить прозрачность"), 'solid', false)}
             {toggle(tr("Анимация серебристого фона"), 'motion')}
             {lookView}
             {toggle(tr("Яркость фона по обложке"), 'tint', true)}
             {toggle(tr("Живые обложки"), 'artMotion', true)}
-            {toggle(tr("Осциллограмма вместо полосы"), 'waveform')}
             {toggle(tr("Сворачивать в трей при закрытии"), 'tray')}
             <WidgetManager records={s.homeWidgets} change={change} />
             <h3>{tr("Звуки noctlume")}</h3>
-            {toggle(tr("Звуки интерфейса"), 'sounds', true)}
-            {s.sounds !== false && (
+            {toggle(tr("Звуки интерфейса"), 'sounds', false)}
+            {s.sounds === true && (
               <>
                 <Level
                   title={tr("Громкость звуков")}
@@ -641,8 +568,8 @@ export function Preferences(props) {
         )}
         {tab === 'eco' && (
           <>
-            {toggle(tr("Экономичный режим"), 'eco', true)}
-            <p>{tr("В экономичном режиме фон и волна замирают через четыре секунды без действий. Свёрнутое окно не рисует анимации. Нейросети запускаются только по запросу.")}</p>
+            {toggle(tr("Экономичный режим"), 'eco', false)}
+            <p>{tr("В экономичном режиме фон и волна на главной замирают через четыре секунды без действий. В свёрнутом окне анимации приостанавливаются.")}</p>
           </>
         )}
         {tab === 'connect' && (
@@ -656,10 +583,7 @@ export function Preferences(props) {
           <>
             <h3>{tr("Приложение · ")}{manifest.version}</h3>
             {cacheView}
-            <ReleaseUpdates settings={s} change={change} />
-            <h3>{tr("Локальные модели")}</h3>
-            <p>{tr("Файлы проверяются по SHA-256 и доступны всем профилям этого пользователя Windows. Обработка выполняется на компьютере.")}</p>
-            <ModelManager />
+            <ReleaseUpdates updates={props.updates} change={change} />
             <h3>{tr("Перенос настроек")}</h3>
             <p>{tr("Эквалайзер, интерфейс и воспроизведение. Данные входа, пути, история и привязки устройств исключены.")}</p>
             <div className="hrow actions">
@@ -669,7 +593,7 @@ export function Preferences(props) {
                     if (
                       await call(
                         'exportPrefs',
-                        JSON.stringify(preferences(s, p.baseEq, p.baseCenter), null, 2),
+                        JSON.stringify(preferences(s, p.baseEq), null, 2),
                       )
                     )
                       notice(tr("Настройки сохранены"))
@@ -684,10 +608,9 @@ export function Preferences(props) {
                     const v = await call('importPrefs')
                     if (!v) return
                     if (v.version !== 1) throw Error('Неверная версия файла')
-                    const ok = preferences(v.settings, v.eq, v.center)
+                    const ok = preferences(v.settings, v.eq)
                     change(ok.settings)
                     p.storeEq(ok.eq)
-                    p.storeCenter(ok.center)
                     notice(tr("Настройки загружены"))
                   } catch (e) {
                     notice(e.message)

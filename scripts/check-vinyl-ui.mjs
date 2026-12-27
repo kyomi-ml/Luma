@@ -122,7 +122,7 @@ await launch(
     assert.equal((await call('storageRead')).volume, 0)
     const room = page.locator('.room')
     const picture = room.getByRole('button', { name: 'Обложка на этикетке', exact: true })
-    const fullscreen = room.getByRole('button', { name: 'На весь экран', exact: true })
+    const fullscreen = page.getByRole('button', { name: 'Во весь экран', exact: true })
     async function shot(name) {
       const text = await page.locator('body').innerText()
       assert(!/[a-z]:[\\/]|https?:\/\/|@/i.test(text), 'Unexpected private data in preview')
@@ -166,22 +166,21 @@ await launch(
     }
 
     await fullscreen.click()
-    await page.locator('.room.immersive').waitFor()
+    await page.locator('.windowBtns .expand[aria-pressed=true]').waitFor()
     await waitForHost(page, () => window.__TAURI__.window.getCurrentWindow().isFullscreen())
-    await page.mouse.click(16, 115)
-    await page.waitForFunction(
-      () => getComputedStyle(document.querySelector('.vinylOptions')).opacity === '0',
-      undefined,
-      { timeout: 15000 },
-    )
-    await page.waitForTimeout(500)
+    await page.waitForTimeout(3100)
+    for (const selector of ['.libraryTabs', '.roomBar', '.vinylOptions', 'footer .mainPlay']) {
+      const control = page.locator(selector)
+      assert(await control.isVisible(), selector)
+      assert.equal(await control.evaluate((el) => getComputedStyle(el).opacity), '1', selector)
+    }
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await shot('vinyl-idle')
     await page.keyboard.press('Escape')
     await room.waitFor({ state: 'detached' })
     await waitForHost(page, async () => !(await window.__TAURI__.window.getCurrentWindow().isFullscreen()))
     await page.waitForTimeout(1050)
-    assert.deepEqual(await page.evaluate(() => window.vinylCommands), ['fullscreen', 'exitFullscreen'])
+    assert.deepEqual(await page.evaluate(() => window.vinylCommands), ['toggleFullscreen', 'exitFullscreen'])
     await page.locator('footer .mainPlay[aria-label="Пауза"]').click()
     const saved = await call('storageRead')
     assert.equal(saved.settings.stage, 'Винил')
@@ -191,7 +190,7 @@ await launch(
     console.log(
       'PASS',
       version,
-      'WebView2, synthetic local WAV, silver finish, label, idle controls, fullscreen, Esc, saved settings',
+      'WebView2, synthetic local WAV, silver finish, label, persistent controls, fullscreen, Esc, saved settings',
     )
   },
   { profile, exe, packaged: true },

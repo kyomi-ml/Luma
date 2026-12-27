@@ -39,7 +39,6 @@ import {
   Shuffle,
   Repeat,
   Repeat1,
-  Mic2,
   SlidersVertical,
   Ellipsis,
   ArrowUp,
@@ -48,7 +47,6 @@ import {
   Sparkles,
   Disc3,
   Check,
-  Star,
   Radio,
   LoaderCircle,
   Timer,
@@ -80,8 +78,8 @@ import { Mix, Sleep } from './mix.jsx'
 import { Sense } from './Sense.jsx'
 import { Replay } from './Replay.jsx'
 import './style.css'
-import { Stats, LibraryTools, Versions, SmartList, LiveView, useIntegrations } from './collection'
-import { useSeparation } from './separate'
+import { Stats, LibraryTools, Versions, SmartList, useIntegrations } from './collection'
+import { Choice } from './Choice'
 import { fresh, selectVersion, discover } from './library.mjs'
 import { catalogRoute, createLocalCatalog, isLocalPage, localSearchTabs, sortCards } from './localCatalog.mjs'
 import './collection.css'
@@ -97,9 +95,10 @@ import { personalLibrary } from './fileTags.mjs'
 import { PlaylistFiles } from './PlaylistFiles'
 import { Backups, FolderTools, ReindexTags, useLibraryScan, ServiceStatus } from './LibraryCare'
 import { WindowButtons } from './WindowButtons'
-import { Island } from './Island'
+import { SeekWave } from './SeekWave'
 import { FooterTools } from './FooterTools'
 import { Preferences, SettingsRail, Tools } from './settings'
+import { useUpdates } from './Updates'
 import { releaseRepo, useExperience } from './events'
 import { CloudPanel, usePersonalCloud } from './CloudPanel'
 import { Ambience } from './ambience'
@@ -118,12 +117,10 @@ const titles = {
   stats: 'Статистика',
   tools: 'Медиатека',
   smart: 'Умные плейлисты',
-  live: 'Визуализатор',
   likes: 'Мне нравится',
   history: 'История',
   files: 'Мои файлы',
   lists: 'Плейлисты',
-  versions: 'Оригиналы',
   queue: 'Очередь',
   chart: 'Чарт Яндекс Музыки',
   search: 'Поиск',
@@ -137,7 +134,6 @@ const nav = [
   ['lists', ListMusic],
   ['history', History],
   ['files', FolderOpen],
-  ['versions', Sparkles],
 ]
 const makeNavigation = () => nav.map(([key, I]) => ({
   value: key,
@@ -146,7 +142,10 @@ const makeNavigation = () => nav.map(([key, I]) => ({
   'aria-label': tr(titles[key]),
 }))
 const defaults = {
-  originals: true,
+  sounds: false,
+  eco: false,
+  glass: 100,
+  autoInstall: false,
   autoplay: true,
   motion: true,
   quality: 'best',
@@ -266,7 +265,6 @@ function App({ warning }) {
   }
   const service = tr('Яндекс Музыка')
   const [chart, setChart] = useState([])
-  const [versionsOffline, setVersionsOffline] = useState(false)
   const [profile, setProfile] = useState(() => storedValue('profile', {}))
   const [account, setUser] = useState(profile.account)
   const [layout, storeLayout] = saved('homeLayout', defaultLayout)
@@ -328,8 +326,6 @@ function App({ warning }) {
     writer.put({ files: filesNext })
   }
   const [modal, show] = useState(() => (pending(profile, files) ? { kind: 'transfer' } : null))
-  const [mini, setMini] = useState(false)
-  const beforeIsland = useRef(null)
   const [focus, storeFocus] = useState(false)
   const beforeRoom = useRef(null)
   function setFocus(show) {
@@ -389,15 +385,19 @@ function App({ warning }) {
       const current = localIndex.get(t.id)
       if (current !== t && current.file === t.file) t = { ...t, ...current }
     }
-    if (t.pinned || (!settings.originals && !choices[t.id])) return t
+    if (t.pinned) return t
     return selectVersion(t, choices[t.id], db.tracks[t.id], custom[t.id], merge)
   }
   const p = usePlayer({ resolve, notice, settings, chart, files, change })
   const now = p.selected
   const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile })
-  const stems = useSeparation(p, notice)
   const integration = useIntegrations(p, settings, notice)
   const experience = useExperience(settings, p, notice)
+  const updates = useUpdates(settings, notice, closePlayer)
+  useLayoutEffect(() => {
+    installOnExit = updates.onExit
+    return () => { installOnExit = null }
+  }, [updates.onExit])
   const analysis = useAnalysis(p, settings, notice, resolve)
   p.analysis.current = analysis.info
   const motion = movement && !experience.hidden
@@ -452,9 +452,7 @@ function App({ warning }) {
       drawer === 'home' ||
       window.innerWidth < 1160 ||
       next === 'settings' ||
-      next?.kind === 'settings' ||
-      next === 'live' ||
-      next?.kind === 'live'
+      next?.kind === 'settings'
     ) {
       setDrawer('')
       setDraft(null)
@@ -530,20 +528,9 @@ function App({ warning }) {
         search.current?.focus()
         return
       }
-      if (e.code === 'Escape' && events.current.mini) {
-        e.preventDefault()
-        if (!e.repeat) call('window', 'restore').catch(failed)
-        return
-      }
       if (e.code === 'F11') {
         e.preventDefault()
-        if (!e.repeat && !events.current.theater) {
-          if (events.current.mini)
-            call('window', 'restore')
-              .then(() => call('window', 'fullscreen'))
-              .catch(failed)
-          else call('window', 'toggleFullscreen')
-        }
+        if (!e.repeat) call('window', 'toggleFullscreen').catch(failed)
         return
       }
       if (e.target.closest('dialog') || document.querySelector('dialog[open]')) return
@@ -558,8 +545,7 @@ function App({ warning }) {
           setDraft(null)
           return
         }
-        // An immersive track screen exits fullscreen when it unmounts.
-        if (!events.current.theater && !document.querySelector('.room.immersive')) call('window', 'exitFullscreen')
+        call('window', 'exitFullscreen').catch(failed)
         setFocus(false)
         events.current.leave()
       }
@@ -574,12 +560,10 @@ function App({ warning }) {
     }
   }, [])
   events.current = {
-    theater: page === 'live',
     drawer,
-    mini,
     p,
     leave() {
-      if (!focus && (page === 'live' || page === 'settings')) back()
+      if (!focus && page === 'settings') back()
     },
     handle(event, data) {
       if (event === 'account') {
@@ -610,19 +594,13 @@ function App({ warning }) {
         if (modal?.kind !== 'login') notice(data)
       }
       if (event === 'notice') notice(data)
-      if (event === 'mini') {
-        if (data && !mini) beforeIsland.current = { route, top: main.current?.scrollTop || 0 }
-        setMini(data)
-      }
       if (event === 'format') p.reportFormat(data)
       if (event === 'versions') setDB(data)
       if (event === 'control') {
         if (data === 'mute') p.toggleMute()
-        if (data === 'mini') call('window', 'mini')
         if (data === 'toggle') p.toggle()
         if (data === 'prev') p.step(-1)
         if (data === 'next') p.step()
-        if (data === 'originals') change({ originals: !settings.originals })
       }
     },
   }
@@ -630,15 +608,12 @@ function App({ warning }) {
     call('tray', settings.tray)
   }, [settings.tray])
   useEffect(() => {
-    if (!settings.originals) return
-    const sync = () =>
-      call('refresh')
-        .then(() => setVersionsOffline(false))
-        .catch(() => setVersionsOffline(true))
+    // Keep the last known catalogue when the service is unreachable.
+    const sync = () => call('refresh').catch(() => {})
     sync()
     const timer = setInterval(sync, 600000)
     return () => clearInterval(timer)
-  }, [settings.originals])
+  }, [])
   useEffect(() => {
     if (!account?.uid) return
     let live = true
@@ -709,7 +684,7 @@ function App({ warning }) {
       setQuery(route.text)
       if (!localOnly) request = call('search', route.text, route.number)
     } else if (['artist', 'album', 'playlist'].includes(page)) {
-      request = call(page, route.id, page === 'playlist' ? route.uid : settings.originals)
+      request = call(page, route.id, page === 'playlist' ? route.uid : true)
     }
     if (request) {
       setBusy(true)
@@ -727,7 +702,7 @@ function App({ warning }) {
     return () => {
       live = false
     }
-  }, [route, settings.originals, retry, searchRetry, localOnly])
+  }, [route, retry, searchRetry, localOnly])
   const favorites = useMemo(() => unique([...cloud.tracks, ...likes]), [cloud.tracks, likes])
   const library = useMemo(
     () => unique([...favorites, ...files, ...lists.flatMap((l) => l.tracks)]),
@@ -809,15 +784,6 @@ function App({ warning }) {
     setModalText('')
     show({ kind: 'create', item: t })
   }
-  function versionsList(name, rows) {
-    const title = name + ' (*)'
-    const list = saveList(
-      title,
-      rows.map((t) => ({ ...resolve(t), pinned: true })),
-      lists.find((l) => l.title === title),
-    )
-    go(list)
-  }
   async function startWave(seed) {
     if (p.wave && !seed) return p.toggle()
     const stillCurrent = p.watchSelection()
@@ -859,7 +825,7 @@ function App({ warning }) {
       ? sharedList
       : page === 'list'
         ? localList
-        : page === 'album' && settings.originals && albums[route.id]
+        : page === 'album' && albums[route.id]
           ? albums[route.id]
           : content
   const restored = useMemo(() => Object.values(db.albums).filter((x) => x.title), [db.albums])
@@ -920,7 +886,7 @@ function App({ warning }) {
     if (page !== 'search' || localOnly) return localMatches
     if (source === 'Яндекс') return found
     const extras =
-      settings.originals && !route.number
+      !route.number
         ? (category === 'albums'
             ? restored
             : category === 'tracks'
@@ -929,7 +895,7 @@ function App({ warning }) {
           ).filter((t) => match(t, route.text))
         : []
     return unique([...localMatches, ...extras, ...found])
-  }, [route, source, category, localMatches, found, restored, settings.originals, db.tracks])
+  }, [route, source, category, localMatches, found, restored, db.tracks])
   const gridSearch = page === 'search' && !['tracks', 'episodes'].includes(category)
   const rows =
     {
@@ -939,7 +905,6 @@ function App({ warning }) {
       queue: p.queue,
       chart,
       search: results,
-      versions: Object.values(custom),
     }[page] ||
     details?.tracks ||
     []
@@ -947,7 +912,7 @@ function App({ warning }) {
   // a long scan when the user types again, navigates or changes metadata.
   const scanFilter = useMemo(() =>
     page === 'files' && filter && rows.length >= 10000 ? { rows, filter, resolve } : null,
-    [page, rows, filter, settings.originals, choices, db.tracks, custom, localIndex],
+    [page, rows, filter, choices, db.tracks, custom, localIndex],
   )
   const [filtered, setFiltered] = useState(null)
   const filtering = !!scanFilter && filtered?.request !== scanFilter
@@ -990,7 +955,7 @@ function App({ warning }) {
       return true
     })
     return { visible, slots }
-  }, [page, rows, filter, gridSearch, settings.originals, choices, db.tracks, custom, localIndex, filtered, scanFilter, filtering])
+  }, [page, rows, filter, gridSearch, choices, db.tracks, custom, localIndex, filtered, scanFilter, filtering])
   const heading = page === 'shared' ? sharedList?.title : tr(titles[page]) || details?.title || route.title
   const isQueue = page === 'queue'
   const { playable, positions } = useMemo(() => {
@@ -1278,7 +1243,7 @@ function App({ warning }) {
             <div className="section">
               <h2>{libTab} · {libraryCards.length}</h2>
               {libTab === 'Альбомы' && libraryCards.length > 1 && (
-                <select
+                <Choice
                   aria-label={tr("Сортировка альбомов")}
                   value={albumOrder}
                   onChange={(e) => setAlbumOrder(e.target.value)}
@@ -1286,7 +1251,7 @@ function App({ warning }) {
                   <option value="title">{tr("По названию")}</option>
                   <option value="artist">{tr("По исполнителю")}</option>
                   <option value="year">{tr("Сначала новые")}</option>
-                </select>
+                </Choice>
               )}
             </div>
             {Grid({ items: libraryCards.slice(0, pageSize) })}
@@ -1305,7 +1270,7 @@ function App({ warning }) {
   function settingsPage() {
     return (
       <Preferences
-        {...{ tab: section, settings, p, change, notice, go, integration, stems, analysis }}
+        {...{ tab: section, settings, p, change, notice, go, integration, analysis, updates }}
         lookView={<SilverSettings {...{ settings, change }} />}
         accountView={
           <>
@@ -1337,7 +1302,7 @@ function App({ warning }) {
         }
         quality={
           <>
-            <label className="field">{tr("Качество Яндекс Музыки")}<select
+            <label className="field">{tr("Качество Яндекс Музыки")}<Choice
                 aria-label={tr("Качество Яндекс Музыки")}
                 value={settings.quality}
                 onChange={(e) => change({ quality: e.target.value === 'best' ? 'best' : +e.target.value })}
@@ -1346,15 +1311,15 @@ function App({ warning }) {
                 <option value="128">{tr("128 кбит/с")}</option>
                 <option value="192">{tr("192 кбит/с")}</option>
                 <option value="320">{tr("320 кбит/с")}</option>
-              </select>
+              </Choice>
             </label>
-            <small className="muted">{tr("Качество меняется со следующей записи. Нажмите на формат под исполнителем, чтобы узнать подробности. ")}{settings.originals && tr("Свои файлы и подмены имеют приоритет.")}
+            <small className="muted">{tr("Качество меняется со следующей записи. Нажмите на формат под исполнителем, чтобы узнать подробности. ")}{tr("Свои файлы и подмены имеют приоритет.")}
             </small>
           </>
         }
         speed={
           <>
-            <label className="field">{tr("Скорость")}<select
+            <label className="field">{tr("Скорость")}<Choice
                 aria-label={tr("Скорость")}
                 value={settings.rate}
                 onChange={(e) => change({ rate: +e.target.value })}
@@ -1364,7 +1329,7 @@ function App({ warning }) {
                     {n}×
                   </option>
                 ))}
-              </select>
+              </Choice>
             </label>
           </>
         }
@@ -1388,14 +1353,12 @@ function App({ warning }) {
   function body() {
     const shared = {
       open: (kind) => show({ kind }),
-      karaoke: route.karaoke,
       p,
       go,
       account,
       settings,
       change,
       notice,
-      stems,
       integration,
       now,
       motion,
@@ -1416,7 +1379,6 @@ function App({ warning }) {
     if (page === 'smart') return <SmartList {...shared} />
     if (page === 'stats') return <Stats {...shared} show={show} />
     if (page === 'tools') return <LibraryTools {...shared} />
-    if (page === 'live') return <LiveView {...shared} />
     if (page === 'home') return home()
     if (page === 'library') return libraryView()
     if (page === 'browse')
@@ -1505,12 +1467,12 @@ function App({ warning }) {
           </div>
           <PlaylistFiles {...{ files, lists, saveList, notice }} />
           <div className="hrow actions folders">
-            <select aria-label={tr("Папка")} value={folder} onChange={(e) => chooseFolder(e.target.value)}>
+            <Choice aria-label={tr("Папка")} value={folder} onChange={(e) => chooseFolder(e.target.value)}>
               <option value="">{tr("Все папки")}</option>
               {folders.map((f) => (
                 <option key={f}>{f}</option>
               ))}
-            </select>
+            </Choice>
             <Button
               icon={Plus}
               onClick={() => {
@@ -1532,55 +1494,6 @@ function App({ warning }) {
             Grid({ items: lists.filter((l) => !folder || l.folder === folder) })
           ) : (
             <p className="muted">{tr("Создайте плейлист из своих файлов и треков из каталога.")}</p>
-          )}
-        </>
-      )
-    if (page === 'versions')
-      return (
-        <>
-          <div className="section">
-            <h1>{tr("Оригиналы")}</h1>
-            <Button
-              icon={RefreshCw}
-              onClick={() =>
-                call('refresh')
-                  .then(() => {
-                    setVersionsOffline(false)
-                    notice(tr("База обновлена"))
-                  })
-                  .catch(failed)
-              }
-            >{tr("Обновить")}</Button>
-          </div>
-          {versionsOffline && (
-            <p role="status" className="muted">{tr("Обновить список не удалось. Доступны последние сохранённые версии.")}</p>
-          )}
-          <div className="panel settings">
-            <Switch
-              label={tr("Подмены · ") + db.count.toLocaleString(uiLocale()) + tr(" записей")}
-              value={settings.originals}
-              onChange={(originals) => change({ originals })}
-            />
-          </div>
-          {!!rows.length && (
-            <>
-              <h2>{tr("Мои подмены")}</h2>
-              {TrackRows({ items: rows })}
-            </>
-          )}
-          {!!Object.keys(albums).length && (
-            <>
-              <h2>{tr("Мои альбомы")}</h2>
-              {Grid({ items: Object.values(albums) })}
-            </>
-          )}
-          {settings.originals && (
-            <>
-              <div className="section">
-                <h2>{tr("Восстановленные альбомы")}</h2>
-              </div>
-              {Grid({ items: restored })}
-            </>
           )}
         </>
       )
@@ -1676,7 +1589,7 @@ function App({ warning }) {
           </p>
         )}
         {page === 'list' && localList && (
-          <label className="field">{tr("Папка")}<select
+          <label className="field">{tr("Папка")}<Choice
               value={localList.folder || ''}
               onChange={(e) =>
                 setLists(lists.map((l) => (l === localList ? { ...l, folder: e.target.value } : l)))
@@ -1686,7 +1599,7 @@ function App({ warning }) {
               {folders.map((f) => (
                 <option key={f}>{f}</option>
               ))}
-            </select>
+            </Choice>
           </label>
         )}
         {page === 'artist' && details && (
@@ -1773,9 +1686,6 @@ function App({ warning }) {
                 <Button primary icon={Play} disabled={!playable.length} onClick={playRows}>{tr("Слушать")}</Button>
                 <Icon icon={Shuffle} title={tr("Перемешать")} disabled={!playable.length} onClick={() => p.play(shuffleRows(playable))} />
                 {!isQueue && <Icon icon={Timer} title={tr("Микс на время")} onClick={openMix} />}
-                {['list', 'likes', 'album', 'playlist'].includes(page) && (
-                  <Icon title={tr("Собрать без цензуры")} icon={Star} onClick={() => versionsList(heading, rows)} />
-                )}
                 {page === 'album' && (
                   <Icon
                     title={tr("Подменить альбом")}
@@ -1967,7 +1877,6 @@ function App({ warning }) {
         <>
           <Tools {...{ p, analysis }} />
           <div className="actions hrow">
-            <Button onClick={() => configure('vocal')}>{tr("Вокал")}</Button>
             <Button onClick={() => configure('fx')}>{tr("Эффекты")}</Button>
             <Button onClick={experience.toggleOverlay}>
               {experience.overlay ? tr("Убрать текст") : tr("Текст поверх окон")}
@@ -2066,7 +1975,6 @@ function App({ warning }) {
               <Button onClick={experience.toggleOverlay}>
                 {experience.overlay ? tr("Убрать текст") : tr("Текст поверх окон")}
               </Button>
-              <Button onClick={() => configure('vocal')}>{tr("Вокал")}</Button>
             </div>
             <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} />
           </>
@@ -2105,12 +2013,12 @@ function App({ warning }) {
             <Search />
             {finding ? tr("Подбираю…") : tr("Собрать по описанию")}
           </button>
-          <label className="field">{tr("Без повторов")}<select value={settings.noRepeat || 0} onChange={(e) => change({ noRepeat: +e.target.value })}>
+          <label className="field">{tr("Без повторов")}<Choice value={settings.noRepeat || 0} onChange={(e) => change({ noRepeat: +e.target.value })}>
               <option value="0">{tr("Выкл.")}</option>
               <option value="1">{tr("Сутки")}</option>
               <option value="7">{tr("Неделя")}</option>
               <option value="30">{tr("Месяц")}</option>
-            </select>
+            </Choice>
           </label>
           <button
             onClick={() => {
@@ -2311,7 +2219,6 @@ function App({ warning }) {
           notice={notice}
           save={(v) => {
             update((prev) => ({ ...prev, [item.id]: v }))
-            change({ originals: true })
             close()
             notice(tr("Подмена сохранена"))
           }}
@@ -2458,11 +2365,8 @@ function App({ warning }) {
         )}
       </form>
       <div className="spacer" />
-      <button className="quickLink" onClick={() => go({ kind: 'live', karaoke: true })}>
-        <Mic2 />{tr("Караоке")}</button>
       <Icon title={tr("Качество и дубли")} icon={ScanLine} onClick={() => go('tools')} />
       <Icon title={tr("Статистика")} icon={History} onClick={() => go('stats')} />
-      <Icon title={tr("Визуализатор")} icon={Disc3} onClick={() => go('live')} />
     </div>
   )
   const sidebar =
@@ -2536,24 +2440,7 @@ function App({ warning }) {
         </div>
       </aside>
     )
-  useLayoutEffect(() => {
-    if (mini || !beforeIsland.current) return
-    const saved = beforeIsland.current
-    beforeIsland.current = null
-    const restoreView = () => {
-      if (saved.route === route && main.current) main.current.scrollTop = saved.top
-      document.querySelector('[data-mini-button]')?.focus({ preventScroll: true })
-    }
-    restoreView()
-    // The mini event and the native resize can reach WebView2 in either order.
-    if (!document.querySelector('[data-mini-button]')?.getClientRects().length) {
-      window.addEventListener('resize', restoreView, { once: true })
-      return () => window.removeEventListener('resize', restoreView)
-    }
-  }, [mini, route])
-  const player = mini ? (
-    <Island {...{ p, Cover, optics, notice }} motion={motion && settings.eco === false} />
-  ) : (
+  const player = (
     <footer className="panel">
       <div className="currentTrack hrow">
         <button
@@ -2610,7 +2497,7 @@ function App({ warning }) {
             disabled={!now}
             onClick={p.toggle}
           >
-            <GlassLayer material="tinted" pulse={motion && settings.eco === false && p.playing ? 1 : 0} />
+            <GlassLayer material="tinted" pulse={motion && settings.eco !== true && p.playing ? 1 : 0} />
             {p.loading ? (
               <LoaderCircle className="spin" />
             ) : p.playing ? (
@@ -2631,17 +2518,7 @@ function App({ warning }) {
           <button title={tr("Управление треком")} onClick={() => show({ kind: 'listen' })}>
             {p.loop.b ? 'A–B' : clock(p.elapsed)}
           </button>
-          <div className={'waveSeek ' + (settings.waveform && analysis.info ? 'peaks' : '')}>
-            {settings.waveform && analysis.info && (
-              <svg viewBox="0 0 220 100" preserveAspectRatio="none">
-                <path
-                  stroke="currentColor"
-                  d={analysis.info.peaks
-                    .map((v, i) => 'M' + i + ' ' + (50 - v * 0.45) + 'v' + Math.max(1, v * 0.9))
-                    .join('')}
-                />
-              </svg>
-            )}
+          <SeekWave elapsed={p.elapsed} duration={p.duration || now?.seconds} motion={motion}>
             <input
               type="range"
               disabled={!p.duration || p.loading}
@@ -2651,15 +2528,13 @@ function App({ warning }) {
               step=".1"
               value={p.elapsed}
               onChange={(e) => p.seek(+e.target.value)}
-              style={{ '--fill': (p.elapsed / (p.duration || 1)) * 100 + '%' }}
             />
-          </div>
+          </SeekWave>
           <small>{clock(p.duration || now?.seconds)}</small>
         </div>
       </div>
       <FooterTools
         {...{ p, now, drawer, inspect, show, configure }}
-        onMini={() => call('window', 'mini').catch(failed)}
       />
     </footer>
   )
@@ -2669,73 +2544,68 @@ function App({ warning }) {
       style={{
         '--silver-light':
           ((settings.silver === 'black' ? 0.15 : settings.silver === 'silver' ? 0.46 : 0.33) *
-            (settings.glass ?? 50)) /
+            (settings.glass ?? 100)) /
           50,
-        '--silver-shine': 0.018 + 0.00105 * (settings.glass ?? 50),
+        '--pane-strength': (60 + (settings.glass ?? 100) * 0.4) + '%',
+        '--silver-shine': 0.018 + 0.00105 * (settings.glass ?? 100),
       }}
-      data-panel={(!mini && page !== 'live' && drawer) || undefined}
+      data-panel={drawer || undefined}
       data-solid={settings.solid || undefined}
       data-still={!movement || undefined}
-      className={mini ? 'shell mini' : page === 'live' ? 'shell theater' : 'shell'}
+      className="shell"
     >
-      <Fabric motion={movement && !settings.solid && !mini && page !== 'live'} eco={settings.eco !== false} />
+      <Fabric motion={movement && !settings.solid} eco={settings.eco === true} />
       <Ambience enabled={settings.tint !== false} cover={now?.cover} />
       <Surface motion={motion && !settings.solid} />
-      {!mini && (
-        <>
-          {page !== 'live' && titlebar}
-          {page !== 'live' && sidebar}
-          <main ref={main} onFocusCapture={focusIn} key={page + focus + (page === 'settings' ? section : '')}>
-            {focus && now ? (
-              <ListeningRoom
-                {...{ p, now, settings, change, motion, Cover, stems, configure }}
-                close={() => setFocus(false)}
-              />
-            ) : (
-              <PagePills value={nav.some(([key]) => key === page && key !== 'home')}>{body()}</PagePills>
-            )}
-          </main>
-          {page !== 'live' && drawer && (
-            <Inspector
-              view={drawer}
-              close={() => inspect(drawer)}
-              focus={() => {
-                setFocus(true)
-                setDrawer('')
-              }}
-              {...{ p, resolve, Cover, settings, change, experience, configure, show }}
-              custom={
-                <Customize
-                  value={surface}
-                  change={setDraft}
-                  save={saveLayout}
-                  cancel={() => inspect('home')}
-                />
-              }
+      {titlebar}
+      {sidebar}
+      <main ref={main} onFocusCapture={focusIn} key={page + focus + (page === 'settings' ? section : '')}>
+        {focus && now ? (
+          <ListeningRoom
+            {...{ p, now, settings, change, motion, Cover }}
+            close={() => setFocus(false)}
+          />
+        ) : (
+          <PagePills value={page === 'settings' || nav.some(([key]) => key === page && key !== 'home')}>{body()}</PagePills>
+        )}
+      </main>
+      {drawer && (
+        <Inspector
+          view={drawer}
+          close={() => inspect(drawer)}
+          focus={() => {
+            setFocus(true)
+            setDrawer('')
+          }}
+          {...{ p, resolve, Cover, settings, change, experience, configure, show }}
+          custom={
+            <Customize
+              value={surface}
+              change={setDraft}
+              save={saveLayout}
+              cancel={() => inspect('home')}
             />
-          )}
-        </>
+          }
+        />
       )}
       {player}
-      {!mini && page !== 'live' && (
-        <nav aria-label={tr("Быстрый доступ")} className="touchNav panel">
-          {nav.slice(0, 3).map(([key, I]) => (
-            <button
-              key={key}
-              aria-current={
-                (page === key || (page === 'search' && key === 'browse')) && !focus ? 'page' : undefined
-              }
-              onClick={() => go(key)}
-            >
-              <I />
-              {tr(titles[key])}
-            </button>
-          ))}
-          <button aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
-            <Settings2 />{tr("Настройки")}</button>
-        </nav>
-      )}
-      {!mini && modal && modalBody()}
+      <nav aria-label={tr("Быстрый доступ")} className="touchNav panel">
+        {nav.slice(0, 3).map(([key, I]) => (
+          <button
+            key={key}
+            aria-current={
+              (page === key || (page === 'search' && key === 'browse')) && !focus ? 'page' : undefined
+            }
+            onClick={() => go(key)}
+          >
+            <I />
+            {tr(titles[key])}
+          </button>
+        ))}
+        <button aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
+          <Settings2 />{tr("Настройки")}</button>
+      </nav>
+      {modal && modalBody()}
       <ServiceStatus offline={libraryScan.offline} />
       {(toast || progress) && !modal && !libraryScan.offline && (
         <div role="status" className="toast">
@@ -2767,8 +2637,12 @@ function reloadProfile() {
     )
   })
 }
-window.music.events(async (event) => {
-  if (event !== 'request-close' || closing || switching) return
+let installOnExit = null
+window.music.events((event) => {
+  if (event === 'request-close') closePlayer(installOnExit)
+})
+async function closePlayer(install) {
+  if (closing || switching) return
   closing = true
   window.dispatchEvent(new Event('checkpoint'))
   try {
@@ -2783,8 +2657,13 @@ window.music.events(async (event) => {
     )
     return
   }
+  if (install && !(await install())) {
+    closing = false
+    await call('showSaveError')
+    return
+  }
   await call('exitAfterSave')
-})
+}
 async function retryStartupService() {
   let dispose, timer
   const ready = new Promise((resolve) => {

@@ -71,19 +71,6 @@
   accent-color: silver;
   margin: 14px 0;
 }
-.stem span {
-  width: 106px;
-}
-.stem input {
-  flex: 1;
-}
-.stem small {
-  width: 38px;
-  text-align: right;
-}
-.stem:last-of-type {
-  margin-bottom: 14px;
-}
 .presets {
   display: flex;
   flex-wrap: wrap;
@@ -147,91 +134,8 @@
   font-weight: 550;
   color: #ddd;
 }
-.theater {
-  grid-template-rows: minmax(0, 1fr) 98px;
-  grid-template-columns: 1fr;
-  padding-top: 15px;
-}
-.theater main {
-  grid-column: 1/-1;
-  padding-bottom: 0;
-}
-.liveView {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-.stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
-  flex: 1;
-  gap: 5vw;
-}
-.stage .sleeve {
-  width: min(54vh, 45vw);
-  text-align: center;
-  min-width: 0;
-}
-.sleeve img,
-.sleeve > svg {
-  margin: 0 auto 20px;
-  width: min(42vh, 32vw);
-  height: min(42vh, 32vw);
-  object-fit: cover;
-  border-radius: 9%;
-  box-shadow:
-    var(--rim),
-    0 22px 65px #0008;
-}
-.sleeve h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sleeve .field {
-  justify-content: center;
-}
-.sleeve p {
-  margin: 8px 0;
-}
-.rotating {
-  animation: drift 9s ease-in-out infinite alternate;
-}
-@keyframes drift {
-  from {
-    transform: perspective(900px) rotateY(-7deg) rotateX(3deg);
-  }
-  to {
-    transform: perspective(900px) rotateY(8deg) rotateX(-3deg) scale(1.04);
-  }
-}
-.stage.sing .sleeve {
-  width: 33vw;
-}
 .lyricView {
   min-width: 0;
-}
-.stage.sing .lyricView {
-  width: 48vw;
-}
-.stage .lyrics {
-  height: 58vh;
-  font-size: clamp(23px, 2.1vw, 49px);
-  padding-block: 20vh;
-  mask-image: linear-gradient(transparent, black 17%, black 83%, transparent);
-}
-.lyrics small {
-  display: block;
-  font-size: 0.74em;
-  color: #bbb;
-}
-.translateBar {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 12px;
-  align-items: center;
 }
 @media (max-width: 1110px) {
   .workLinks {
@@ -263,10 +167,5 @@
   }
   .bar .quickLink {
     font-size: 12px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rotating {
-    animation: none;
   }
 }

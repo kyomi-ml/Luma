@@ -1,7 +1,7 @@
 name: Проверки noctlume
 on:
   push:
-    branches: [main, 'release/3.0.2']
+    branches: [main, 'release/3.1.0']
   pull_request:
 permissions:
   contents: read
@@ -60,6 +60,10 @@ jobs:
         run: node scripts/check-login-flow.mjs
       - if: matrix.group == 'library'
         run: node scripts/check-updates-web.mjs
+      - if: matrix.group == 'library'
+        run: node scripts/check-settings-web.mjs
+      - if: matrix.group == 'playback'
+        run: node scripts/check-versions-web.mjs
       - if: matrix.group == 'library'
         run: node scripts/check-file-tags-web.mjs
       - if: matrix.group == 'library'

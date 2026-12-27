@@ -1,11 +1,73 @@
 import { tr } from './uiText.mjs'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { call } from './player'
 
-export function WindowButtons({ mini }) {
+export function WindowButtons() {
+  const controls = useRef(null)
   const [active, setActive] = useState(document.hasFocus())
   const [full, setFull] = useState(false)
   const [zoom, setZoom] = useState(false)
+  useEffect(() => {
+    const group = controls.current
+    const buttons = [...group.children]
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+    const radius = 52
+    let bounds, frame, x, y, near = false
+    function clear() {
+      if (!near) return
+      cancelAnimationFrame(frame)
+      frame = null
+      near = false
+      for (const button of buttons) button.style.removeProperty('--dot-scale')
+    }
+    function reset() {
+      bounds = null
+      clear()
+    }
+    function paint() {
+      frame = null
+      // The hit targets stay fixed, so the enlarged discs never feed back into the distance.
+      const { left, top, width, height } = bounds
+      for (const [i, button] of buttons.entries()) {
+        const dx = x - left - ((i + 0.5) * width) / buttons.length
+        const dy = y - top - height / 2
+        const t = Math.max(0, 1 - Math.hypot(dx, dy) / radius)
+        const scale = 1 + 0.4 * t * t * (3 - 2 * t)
+        button.style.setProperty('--dot-scale', scale.toFixed(3))
+      }
+    }
+    function move(event) {
+      if (event.pointerType === 'touch' || reduced.matches || !document.hasFocus()) return
+      x = event.clientX
+      y = event.clientY
+      // Measure just once per layout. Distant movements schedule no work.
+      bounds ??= group.getBoundingClientRect()
+      if (
+        x > bounds.right + radius || y > bounds.bottom + radius ||
+        x < bounds.left - radius || y < bounds.top - radius
+      ) return clear()
+      near = true
+      frame ??= requestAnimationFrame(paint)
+    }
+    const observer = new ResizeObserver(reset)
+    observer.observe(group)
+    reduced.addEventListener('change', reset)
+    window.addEventListener('pointermove', move, { passive: true })
+    window.addEventListener('resize', reset)
+    window.addEventListener('blur', reset)
+    window.addEventListener('pointercancel', reset)
+    document.documentElement.addEventListener('pointerleave', reset)
+    return () => {
+      reset()
+      observer.disconnect()
+      reduced.removeEventListener('change', reset)
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('resize', reset)
+      window.removeEventListener('blur', reset)
+      window.removeEventListener('pointercancel', reset)
+      document.documentElement.removeEventListener('pointerleave', reset)
+    }
+  }, [])
   useEffect(() => {
     const focused = () => {
       setActive(document.hasFocus())
@@ -41,11 +103,10 @@ export function WindowButtons({ mini }) {
   }, [])
   const title = full ? 'Выйти из полноэкранного режима' : zoom ? 'Развернуть' : 'Во весь экран'
   const expand = async (e) => {
-    if (mini) await call('window', 'restore')
-    await call('window', e.altKey && !full ? 'max' : mini ? 'fullscreen' : 'toggleFullscreen')
+    await call('window', e.altKey && !full ? 'max' : 'toggleFullscreen')
   }
   return (
-    <div className="windowBtns" role="group" aria-label={tr("Управление окном")} data-active={active}>
+    <div className="windowBtns" ref={controls} role="group" aria-label={tr("Управление окном")} data-active={active}>
       <button className="stop" aria-label={tr("Закрыть")} title={tr("Закрыть")} onClick={() => call('window', 'close')}>
         <svg viewBox="0 0 12 12" aria-hidden="true">
           <path d="m3.45 3.45 5.1 5.1m0-5.1-5.1 5.1" />

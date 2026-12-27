@@ -27,7 +27,6 @@ function installBridge() {
       lastSoundOutput: 'test',
     },
   }
-  let emit
   window.commands = []
   if (language === 'intro') {
     Object.defineProperty(window, 'speechSynthesis', {
@@ -42,11 +41,7 @@ function installBridge() {
   }
   window.__TAURI__ = {
     window: { getCurrentWindow: () => ({ isFullscreen: async () => false, startDragging() {} }) },
-    event: {
-      listen(_, callback) {
-        emit = (event, data) => callback({ payload: { event, data } })
-      },
-    },
+    event: { listen() {} },
     core: {
       async invoke(method, { name, args }) {
         switch (name) {
@@ -73,7 +68,6 @@ function installBridge() {
             return { url: location.origin + '/fixture.wav', tag: 'Wave' }
           case 'window':
             window.commands.push(args[0])
-            if (['mini', 'restore'].includes(args[0])) emit('mini', args[0] === 'mini')
             return
           default:
             return null
@@ -117,9 +111,9 @@ try {
   for (const w of [870, 980, 1050]) {
     await width(w)
     await more.waitFor()
-    for (const name of ['Ещё', 'Очередь', 'Звук', 'Мини-плеер']) await button(name).waitFor()
+    for (const name of ['Ещё', 'Очередь', 'Звук']) await button(name).waitFor()
     assert.equal(await page.locator('footer .controls button:visible').count(), 5)
-    assert.equal(await tools.getByRole('button').count(), 4)
+    assert.equal(await tools.getByRole('button').count(), 3)
     assert.ok(
       await tools.evaluate((el) => {
         const area = el.getBoundingClientRect()
@@ -210,11 +204,11 @@ try {
   await key('Control+ArrowRight')
   await page.locator('.currentTrack .title').getByText('Fixture 22').waitFor()
   await key('Escape')
-  await button('Мини-плеер').click()
-  await page.locator('footer.island').waitFor()
-  assert.equal(await tools.count(), 0)
-  await key('Escape')
-  await focus('[data-mini-button]')
+  await page.locator('footer').getByRole('button', { name: 'Открыть трек', exact: true }).click()
+  await page.locator('.roomBar').waitFor()
+  assert.ok(await more.isVisible())
+  await page.getByRole('button', { name: 'Вернуться к списку', exact: true }).click()
+  await page.locator('.room').waitFor({ state: 'detached' })
   await more.click()
   await key('End')
   await width(1051)
@@ -233,7 +227,6 @@ try {
       'Очередь',
       'Эквалайзер',
       'Звук',
-      'Мини-плеер',
     ])
   }
   await width(870)
@@ -242,7 +235,7 @@ try {
   await action('eq').click()
   await page.locator('.prefsNav').waitFor()
   console.log(
-    'PASS footer at 870/980/1050/1051/1366, queue, info, lyrics, DJ, sleep, volume, source, Island, EQ and keyboard',
+    'PASS footer at 870/980/1050/1051/1366, queue, info, lyrics, DJ, sleep, volume, source, track page, EQ and keyboard',
   )
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -258,6 +251,9 @@ try {
   assert.equal(await action('eq').evaluate((b) => getComputedStyle(b).transitionDuration), '0s')
   await width(740)
   await tools.waitFor({ state: 'hidden' })
+  // Let the browser dispatch blur from the newly hidden, focused item
+  // before making the tools visible again on a busy machine.
+  await menu.waitFor({ state: 'detached' })
   assert.equal(await page.locator('footer .controls button:visible').count(), 2)
   await page.locator('footer [data-next-track]').waitFor()
   await width(870)

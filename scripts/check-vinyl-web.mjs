@@ -111,13 +111,6 @@ try {
           (s) => getComputedStyle(document.querySelector(s)).opacity === '1',
         ) && document.elementFromPoint(innerWidth / 2, innerHeight - 55)?.closest('footer') !== null,
     )
-  const hidden = () =>
-    page.waitForFunction(
-      () =>
-        ['.roomBar', '.vinylOptions'].every(
-          (s) => getComputedStyle(document.querySelector(s)).opacity === '0',
-        ) && document.elementFromPoint(innerWidth / 2, innerHeight - 55)?.closest('.room') !== null,
-    )
   const assertFits = async () => {
     const rects = await room.evaluate((el) =>
       ['.roomBar', '.discPlatter', 'h1', '.vinylOptions', 'footer'].map((s) =>
@@ -145,6 +138,8 @@ try {
   }
   await page.goto(origin + '/?ru')
   await page.locator('footer .title').click()
+  await room.waitFor()
+  assert.deepEqual(await room.locator('.roomBar [role="radio"]').allTextContents(), ['Обложка', 'Винил', 'Текст'])
   await radio(room, 'Винил').click()
   await coverLoaded()
   assert.equal(await platter.getAttribute('data-finish'), 'black')
@@ -214,33 +209,29 @@ try {
   console.log(
     'PASS Enter, pause, rotation, seek, reduced motion and changing artwork with missing or broken images',
   )
-  await button(room, 'На весь экран').click()
-  await room.locator('.roomBar').waitFor()
-  await hidden()
-  await snapshot('idle')
-  const back = button(room, 'Вернуться к списку')
-  assert.ok(await back.isVisible())
-  await page.mouse.move(400, 370)
-  await visible()
-  await page.keyboard.press('Tab')
+  await button(page, 'Во весь экран').click()
+  await page.locator('.windowBtns .expand[aria-pressed=true]').waitFor()
   await page.waitForTimeout(3100)
-  assert.equal(await room.getAttribute('data-idle'), null, 'Keyboard focus must remain visible')
   await visible()
-  await button(room, 'Выйти из полного экрана').click()
+  await assertFits()
+  await snapshot('idle')
+  assert.ok(await button(room, 'Вернуться к списку').isVisible())
+  assert.ok(await page.locator('.libraryTabs').isVisible())
+  await button(page, 'Выйти из полноэкранного режима').click()
+  await page.locator('.windowBtns .expand[aria-pressed=false]').waitFor()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.keyboard.press('F11')
-  await room.locator('.roomBar').waitFor()
-  await page.mouse.click(400, 370)
-  await hidden()
+  await page.locator('.windowBtns .expand[aria-pressed=true]').waitFor()
+  await page.keyboard.press('Tab')
+  await page.waitForTimeout(3100)
+  await visible()
   await page.keyboard.press('Escape')
   await room.waitFor({ state: 'detached' })
+  await page.locator('.windowBtns .expand[aria-pressed=false]').waitFor()
   assert.deepEqual(await page.evaluate(() => window.windowCalls.filter((s) => /fullscreen/i.test(s))), [
-    'fullscreen',
-    'exitFullscreen',
-    'toggleFullscreen',
-    'exitFullscreen',
+    'toggleFullscreen', 'toggleFullscreen', 'toggleFullscreen', 'exitFullscreen',
   ])
-  console.log('PASS idle controls, mouse wake, persistent keyboard focus, exit and Escape')
+  console.log('PASS persistent controls and sidebar, green window button, F11, keyboard focus and Escape')
   await page.evaluate(() => sessionStorage.clear())
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(origin + '/?en')

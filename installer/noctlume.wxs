@@ -90,7 +90,6 @@
       <ComponentRef Id="DesktopLink" />
     </Feature>
     <UIRef Id="NoctlumeWizard" />
-    <WixVariable Id="WixUILicenseRtf" Value="$(var.Work)\license.rtf" />
     <WixVariable Id="WixUIBannerBmp" Value="$(var.Work)\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(var.Work)\dialog.bmp" />
   </Package>

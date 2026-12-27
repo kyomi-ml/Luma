@@ -104,37 +104,9 @@
 .deckArm { transform-origin: 430px 66px; transition: transform .38s linear; }
 @keyframes platterRotation { to { transform: rotate(1turn); } }
 .turntable[data-static] .deckArm { transition: none; }
-.focus.room.immersive[data-vinyl] .roomBar { opacity: 1; }
-.focus.room.immersive[data-vinyl]::after {
-  content: '';
-  position: absolute;
-  inset: 100% 0 auto;
-  height: var(--vinyl-footer, 106px);
-  background: inherit;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity .22s;
-}
-.focus.room.immersive[data-idle]::after {
-  pointer-events: auto;
-  opacity: 1;
-}
-.room.immersive .vinylOptions { transition: opacity .2s; }
-.focus.room.immersive[data-idle] :is(.roomBar, .vinylOptions) {
-  opacity: 0;
-  pointer-events: none;
-}
-.focus.room.immersive[data-idle] > button:first-child { opacity: .7; }
-@media (max-width: 740px) {
-  .focus.room.immersive[data-vinyl] {
-    --vinyl-footer: calc(144px + env(safe-area-inset-bottom));
-    bottom: var(--vinyl-footer);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .discLabel { animation: none; }
   .deckArm { transition: none; }
-  .focus.room.immersive[data-vinyl]::after, .room.immersive .vinylOptions { transition: none; }
 }
 @container (max-width: 620px) {
   .focus.room .roomBar { gap: 4px; padding: 0 0 0 44px; }

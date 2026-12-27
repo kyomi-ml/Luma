@@ -97,7 +97,6 @@ export function SignalPath({ p, settings, integration }) {
     p.profile ?? eq.profile,
     eq.gains.some((gain, i) => gain && (eq.bands === 12 || i % 2 === 0)) && 'EQ',
     info?.filters > 0 && 'PEQ × ' + info.filters,
-    p.center !== 0 && tr('Центр ') + p.center + ' %',
     !!eq.bass && tr('Бас'),
     eq.level && tr('Компрессор'),
     eq.orbit && '8D',

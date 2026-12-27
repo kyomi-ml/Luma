@@ -33,39 +33,10 @@ function Expand-WixPackage([string]$Id, [string]$Digest) {
     [IO.Compression.ZipFile]::ExtractToDirectory($archive, (Join-Path $work $Id))
 }
 
-function New-InstallerArt([string]$Name, [int]$Height) {
-    $bitmap = [Drawing.Bitmap]::new(493, $Height, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
-    $canvas = [Drawing.Graphics]::FromImage($bitmap)
-    $logo = [Drawing.Image]::FromFile((Join-Path $root 'public/icon.png'))
-    try {
-        $canvas.Clear([Drawing.Color]::White)
-        $canvas.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-        if ($Height -eq 58) {
-            $canvas.DrawImage($logo, 439, 6, 46, 46)
-        } else {
-            $panel = [Drawing.Rectangle]::new(0,0,158,$Height)
-            $brush = [Drawing.Drawing2D.LinearGradientBrush]::new($panel,
-                [Drawing.Color]::FromArgb(52,52,52), [Drawing.Color]::FromArgb(5,5,5), 65.0)
-            $font = [Drawing.Font]::new('Segoe UI', 18, [Drawing.FontStyle]::Bold, [Drawing.GraphicsUnit]::Pixel)
-            $center = [Drawing.StringFormat]::new()
-            try {
-                $center.Alignment = [Drawing.StringAlignment]::Center
-                $canvas.FillRectangle($brush, $panel)
-                $canvas.DrawImage($logo, 36, 90, 86, 86)
-                $canvas.TextRenderingHint = [Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-                $canvas.DrawString('noctlume', $font, [Drawing.Brushes]::White, [Drawing.PointF]::new(79,180), $center)
-            } finally { $font.Dispose(); $brush.Dispose(); $center.Dispose() }
-        }
-        $bitmap.Save((Join-Path $work $Name), [Drawing.Imaging.ImageFormat]::Bmp)
-    } finally { $canvas.Dispose(); $bitmap.Dispose(); $logo.Dispose() }
-}
-
 try {
     Expand-WixPackage 'wix' 'F30EF0C74E2A986126539C5780BE93AC24E8136EAF723B1937B26272703AE173'
     Expand-WixPackage 'wixtoolset.ui.wixext' '5EF2C707614B9F70B6BBADD2D4ABCB4124EFEE215E9B16BFBC80113079A604C7'
-    Add-Type -AssemblyName System.Drawing
-    New-InstallerArt 'banner.bmp' 58
-    New-InstallerArt 'dialog.bmp' 312
+    & (Join-Path $root 'installer/art.ps1') -Work $work -IconPath (Join-Path $root 'public/icon.png')
     $license = [IO.File]::ReadAllText((Join-Path $root 'LICENSE')).Replace('\','\\').Replace('{','\{').Replace('}','\}')
     $rtf = '{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\f0\fs18 ' + ($license -replace '\r?\n','\line ') + '}'
     [IO.File]::WriteAllText((Join-Path $work 'license.rtf'), $rtf, [Text.Encoding]::ASCII)
@@ -88,6 +59,7 @@ try {
     )
     dotnet $wix @arguments
     if ($LASTEXITCODE) { throw 'MSI build failed.' }
+    & (Join-Path $PSScriptRoot 'check-msi-layout.ps1') -Path $msi
     if ((Get-FileHash -LiteralPath $portable).Hash -ne $sha) { throw 'Portable changed during build.' }
     # Check the final cabinet contents without launching Windows Installer.
     $extract = Join-Path $work 'inspection'

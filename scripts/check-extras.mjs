@@ -31,6 +31,30 @@ const merge = (base, patch) => ({ ...base, ...patch })
 assert.equal(selectVersion(a, 'custom', c, b, merge).file, 'local')
 assert.equal(selectVersion(a, 'catalog', c, b, merge), a)
 assert.equal(selectVersion(a, 'original', c, b, merge).title, 'Jazz')
+// Album and artist cards can directly supply a restored row, and playlists
+// may persist it. A saved catalogue override still has to clear its flags.
+const catalog = { id: '52', title: 'Catalog', artist: 'Fixture' }
+const restored = { ...catalog, title: 'Restored', audio: true }
+const local = { ...catalog, id: 'local-unit', file: 'unit', title: 'Local' }
+const custom = { file: 'replacement', title: 'Custom' }
+for (const row of [catalog, restored, { ...restored, changed: true }]) {
+  const ordinary = selectVersion(row, 'catalog', restored, custom, merge)
+  assert(!ordinary.audio && !ordinary.changed && !ordinary.file)
+  assert.equal(selectVersion(row, 'original', restored, custom, merge).audio, true)
+  assert.equal(selectVersion(row, '', restored, undefined, merge).audio, true)
+  for (const choice of ['', 'custom']) {
+    const picked = selectVersion(row, choice, restored, custom, merge)
+    assert.equal(picked.file, custom.file)
+    assert(!picked.audio)
+    assert.equal(picked.id, row.id)
+  }
+}
+assert.deepEqual(selectVersion(local, '', restored, undefined, merge), local)
+assert.deepEqual(selectVersion(local, 'catalog', restored, custom, merge), local)
+assert.equal(selectVersion(local, 'custom', restored, custom, merge).file, custom.file)
+assert.equal(selectVersion(catalog, 'custom', undefined, { ...custom, id: 'wrong' }, merge).id, catalog.id)
+assert.equal(restored.audio, true)
+assert(!('changed' in restored))
 assert.equal(describe('джаз для работы')[0], 'jazz focus')
 assert.deepEqual(
   await discover(
@@ -90,103 +114,10 @@ await rpc.publish(id, null)
 assert.equal(events[2].args.activity, null)
 await rpc.publish(null, c)
 assert.equal(closed, true)
-const workers = []
-let failSpawn = false
-const utilityProcess = {
-  fork() {
-    if (failSpawn) throw Error('synthetic spawn failure')
-    const worker = new EventEmitter()
-    worker.killed = false
-    worker.kill = () => {
-      worker.killed = true
-    }
-    worker.postMessage = (_msg, done) => {
-      worker.sent = done
-      return false // A full Node IPC queue is not a failed send.
-    }
-    workers.push(worker)
-    return worker
-  },
-}
-const bridge = helpers({ utilityProcess, root: '.' })
-const api = bridge.actions
-const split = () => api.infer('split', new Float32Array(687960))
-const translate = () => api.infer('translate', 'hello')
-const current = () => workers.at(-1)
-try {
-  const task = split()
-  const job = current()
-  job.sent(null)
-  assert.throws(translate, { code: 'AI_BUSY' })
-  api.cancelAI('translate')
-  assert.equal(job.killed, false)
-  job.emit('message', { result: 42 })
-  assert.equal(await task, 42)
-  assert.throws(() => api.infer('translate', null))
-  assert.equal(job.killed, false)
-  const nextTask = translate()
-  const second = current()
-  assert.equal(job.killed, true)
-  assert.equal(workers.length, 2)
-  job.emit('message', { result: 'stale' })
-  job.emit('exit')
-  api.cancelAI('split')
-  assert.equal(second.killed, false)
-  second.emit('message', { result: 'ok' })
-  assert.equal(await nextTask, 'ok')
-
-  const returned = split()
-  assert.equal(second.killed, true)
-  second.emit('error', Error('late failure'))
-  second.emit('message', { error: true })
-  current().emit('message', { result: 43 })
-  assert.equal(await returned, 43)
-  api.cancelAI('split')
-  assert.equal(current().killed, true)
-
-  failSpawn = true
-  await assert.rejects(translate(), { code: 'AI_EXIT' })
-  failSpawn = false
-  for (const event of ['error', 'exit', 'disconnect']) {
-    const failed = translate()
-    current().emit(event, event === 'error' ? Error('spawn') : 1)
-    await assert.rejects(failed, { code: 'AI_EXIT' })
-  }
-  const retry = translate()
-  const reused = current()
-  const lateSend = reused.sent
-  reused.emit('message', { result: 'recovered' })
-  assert.equal(await retry, 'recovered')
-  const send = translate()
-  assert.equal(current(), reused)
-  lateSend(Error('stale callback'))
-  assert.equal(reused.killed, false)
-  reused.sent(Error('send failed'))
-  await assert.rejects(send, { code: 'AI_EXIT' })
-  assert.equal(reused.killed, true)
-
-  const warm = translate()
-  const broken = current()
-  broken.emit('message', { result: 'ready' })
-  await warm
-  broken.postMessage = () => {
-    throw Error('channel closed')
-  }
-  await assert.rejects(translate(), { code: 'AI_EXIT' })
-  assert.equal(broken.killed, true)
-  const retrySplit = split()
-  broken.emit('message', { result: 'stale' })
-  broken.emit('error', Error('stale error'))
-  broken.emit('exit')
-  current().emit('message', { result: 44 })
-  assert.equal(await retrySplit, 44)
-  const stopped = split()
-  api.cancelAI('split')
-  await assert.rejects(stopped, { code: 'AI_CANCELLED' })
-  const load = split()
-  current().emit('message', { error: true })
-  await assert.rejects(load, { code: 'AI_LOAD' })
-} finally {
-  bridge.cleanup()
-}
-console.log('PASS smart lists, discovery, versions, stats, Discord mock, model switching, IPC errors and retry')
+const bridge = helpers({ root: '.' })
+assert.deepEqual(Object.keys(bridge.actions).sort(), [
+  'directControl', 'directStart', 'directStop', 'exclusive', 'pcm', 'presence',
+])
+assert.equal(bridge.actions.pcm('idle', new Float32Array(2048)), false)
+bridge.cleanup()
+console.log('PASS smart lists, discovery, versions, stats, Discord mock and audio bridge')

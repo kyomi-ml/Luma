@@ -105,9 +105,6 @@
   z-index: 12;
   bottom: 112px;
 }
-.mini .serviceStatus {
-  bottom: 15px;
-}
 @media (max-width: 680px) {
   .careActions {
     gap: 6px;

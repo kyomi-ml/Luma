@@ -41,7 +41,7 @@ assert.equal(trStatus('Трек · Главная 22'), 'Трек · Главн�
 for (const label of [
   ...Object.values(widgetActions), ...Object.values(labels), ...Object.values(categories), ...Object.values(fields),
   ...Object.values(scenes).flatMap(({ title, hint }) => [title, hint]),
-  'Сохранить PNG', 'Язык интерфейса', 'Доступ к плейлисту', 'Открыть Sense', 'Мини-плеер',
+  'Сохранить PNG', 'Язык интерфейса', 'Доступ к плейлисту', 'Открыть Sense', 'Открыть трек',
 ]) {
   assert.ok(Object.hasOwn(english, label), label)
   assert.doesNotMatch(tr(label), /[а-яё]/i)
@@ -68,30 +68,23 @@ globalThis.window = {
   },
 }
 globalThis.document = { addEventListener() {} }
-let status = 409
+const session = '00000000-0000-4000-8000-000000000001'
+const samples = new Float32Array(2048)
+let status = 204
 globalThis.fetch = async (url, opts) => {
-  assert.equal(url, 'https://player.invalid/split')
+  assert.equal(url, 'https://player.invalid/pcm/' + session)
   assert.equal(opts.method, 'POST')
+  assert.equal(opts.body, samples)
   return new Response(null, { status })
 }
 await import('../src/host.js')
-const split = () => window.music.call('infer', 'split', new Float32Array(2))
-for (const [code, expected] of [
-  [409, /Wait for the current task/],
-  [422, /Check it in Settings/],
-  [503, /Processing stopped/],
-  [504, /Vocal separation timed out/],
-  [502, /Could not process this track/],
-]) {
-  status = code
-  await assert.rejects(split, expected)
-}
+assert.equal(await window.music.call('pcm', session, samples), true)
+status = 429
+assert.equal(await window.music.call('pcm', session, samples), false)
 await assert.rejects(window.music.call('login'), /Request a new code/)
 await assert.rejects(window.music.call('search'), /Yandex Music · 429/)
 selectLanguage('ru')
-status = 409
-await assert.rejects(split, /Дождитесь окончания другой обработки/)
 await assert.rejects(window.music.call('login'), /Запросите новый код/)
 await assert.rejects(window.music.call('search'), /Яндекс Музыка · 429/)
 assert.equal(tr(query), query)
-console.log('PASS RU and EN labels, Sense examples, operation status and mocked sign-in and model errors')
+console.log('PASS RU and EN labels, Sense examples, operation status and mocked sign-in and PCM responses')

@@ -7,7 +7,7 @@
 *.service text eol=lf
 *.ps1 text eol=crlf
 *.py text eol=lf
-models/* -text
+licenses/* -text
 *.png binary
 *.webp binary
 *.ico binary

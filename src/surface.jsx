@@ -1,46 +1,47 @@
 import { memo, useEffect, useRef } from 'react'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
-// One physical lens across unmounted rows and small controls keeps the GL atlas bounded.
+// Only round icon controls need an extra lens. Text and compound rows own their hover.
 export const Surface = memo(function Surface({ motion }) {
   const ref = useRef()
   useEffect(() => {
     if (!motion) return
     const lens = ref.current
-    let current, id, hide
+    let current, id, hide, pulse
     function reset() {
       cancelAnimationFrame(id)
       clearTimeout(hide)
-      if (current) current.removeAttribute('data-lit')
+      pulse?.cancel()
       current = null
+      // Never fade a viewport-fixed rectangle over content that has moved.
+      lens.style.visibility = 'hidden'
       lens.style.opacity = '0'
     }
     function enter(e) {
-      const next = e.target.closest?.(
-        'button,.field,.track,select,input,[role=radio],.panel,.cover,.hero,dialog,.toast',
-      )
+      const next = e.target.closest?.('button.icon')
       if (next === current) return
       reset()
-      if (!next || next.disabled || next.closest('[data-glass-host],.windowBtns')) return
+      if (!next || next.disabled || next.closest('[data-glass-host],.windowBtns,.preferences,.prefsNav,dialog,.returnRow')) return
       current = next
       id = requestAnimationFrame(() => {
         if (!next.isConnected) return
-        next.setAttribute('data-lit', '')
         const rect = next.getBoundingClientRect()
-        if (next.closest('dialog') || rect.width * rect.height > 90000 || rect.width < 10) return
+        if (Math.abs(rect.width - rect.height) > 1 || rect.width < 10) return
         Object.assign(lens.style, {
           left: rect.x + 'px',
           top: rect.y + 'px',
           width: rect.width + 'px',
           height: rect.height + 'px',
-          borderRadius: getComputedStyle(next).borderRadius || '14px',
+          borderRadius: '50%',
+          visibility: 'visible',
           opacity: '.28',
         })
         lens.dispatchEvent(new Event('glass-measure'))
       })
     }
     function press() {
-      if (current)
-        lens.animate(
+      if (current?.isConnected && lens.style.visibility === 'visible') {
+        pulse?.cancel()
+        pulse = lens.animate(
           [
             { scale: '1', opacity: 0.35 },
             { scale: '.91 1.04', opacity: 0.54 },
@@ -49,6 +50,7 @@ export const Surface = memo(function Surface({ motion }) {
           ],
           { duration: 380, easing: 'ease-out' },
         )
+      }
     }
     const listeners = {
       click: () => {

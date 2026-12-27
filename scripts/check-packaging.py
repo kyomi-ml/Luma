@@ -1,4 +1,4 @@
-"""Exercise both editions with tiny local fixtures, never the developer's EXE or models."""
+"""Exercise both editions with tiny local fixtures, never the developer's EXE or profile."""
 import hashlib
 import io
 import os
@@ -33,25 +33,17 @@ class Editions(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.addCleanup(os.chdir, Path.cwd())
         os.chdir(temp.name)
-        self.models = Path("models").resolve()
-        self.weights = {"htdemucs.onnx", "encoder_model_quantized.onnx", "decoder_model_quantized.onnx"}
-        self.assertEqual(self.weights, pack.WEIGHTS)
         self.light = Path("release/noctlume-1.0.1-Portable.exe")
         self.full = Path("release/noctlume-1.0.1-Offline.exe")
         put("package.json", b'{"version":"1.0.1"}')
-        for name in pack.ASSETS:
-            data = name.encode()
-            if name not in self.weights:
-                put(self.models / name, data)
-        pins = {k: (len(k), sha(k.encode())) for k in pack.ASSETS}
-        self.override(patch.dict(pack.ASSETS, pins))
-        # runpy returns a shallow copy of the namespace of the recovery functions.
-        for namespace in (pack.recovery, pack.recovery["verify_local"].__globals__):
-            self.override(patch.dict(namespace, MODELS=self.models))
+        for name in pack.LICENSES:
+            put(Path("licenses") / name, name.encode())
+        self.override(patch.dict(pack.LICENSES, {k: sha(k.encode()) for k in pack.LICENSES}))
         self.override(patch.dict(os.environ, USERPROFILE=str(Path.cwd()), NOCTLUME_VARIANT="both"))
         self.override(patch.object(pack, "urlopen", side_effect=AssertionError("unexpected network request")))
         put("LICENSE", b"GNU GENERAL PUBLIC LICENSE\nTest fixture for v3")
-        put(pack.ROOT / "THIRD-PARTY-NOTICES.txt", b"noctlume GPL-3.0-only\n" + Path("LICENSE").read_bytes())
+        notices = [b"noctlume GPL-3.0-only", Path("LICENSE").read_bytes(), *(k.encode() for k in pack.LICENSES)]
+        put(pack.ROOT / "THIRD-PARTY-NOTICES.txt", b"\n".join(notices))
         for name in pack.PROGRAMS:
             put(pack.ROOT / name, name.encode())
         # Synthetic icon directory with nine distinct layers for the existing EXE checks.
@@ -65,11 +57,6 @@ class Editions(unittest.TestCase):
         put("public/icon.ico", ico)
         put(pack.LAUNCHER, b"MZ" + ico)
         put(pack.ROOT / "noctlume.exe", b"MZ" + ico)
-        for name in ("node/dist/index.js", "common/dist/cjs/index.js", "node/package.json", "common/package.json",
-                     "node/bin/napi-v6/win32/x64/onnxruntime_binding.node", "node/bin/napi-v6/win32/x64/onnxruntime.dll"):
-            path = Path("node_modules/onnxruntime-" + name)
-            put(path, b"runtime")
-            put(pack.ROOT / path, b"runtime")
         with ZipFile(pack.CRT, "w") as archive:
             for dll in pack.CRT_DLLS:
                 archive.writestr(pack.CRT_DIR + dll, dll.encode())
@@ -81,23 +68,22 @@ class Editions(unittest.TestCase):
         self.addCleanup(change.stop)
 
     def supply_offline_files(self):
-        for name in self.weights:
-            put(self.models / name, name.encode())
         put(pack.CAB, b"cab")
 
-    def test_light_without_models_webview_or_previous_exe(self):
-        put(pack.ROOT / "models/htdemucs.onnx", b"stale")
+    def test_stale_workers_and_assets_do_not_enter_payload(self):
+        for name in ("infer.cjs", "models/old.onnx", "models/tokenizer.json", "node_modules/unused/worker.node"):
+            put(pack.ROOT / name, b"stale")
         pack.build("light")
         verify(self.light, False)
         self.assertFalse(self.full.exists())
         self.assertFalse(pack.CAB.exists())
         with ZipFile(self.light) as z:
-            self.assertIn("models/tokenizer.json", z.namelist())
-            self.assertIn("models/tokenizer_config.json", z.namelist())
+            self.assertEqual(set(z.namelist()), set(pack.PROGRAMS) | set(pack.CRT_DLLS) | {"THIRD-PARTY-NOTICES.txt"})
             self.assertNotIn("webview.cab", z.namelist())
+            self.assertNotIn("infer.cjs", z.namelist())
             self.assertFalse(any(n.endswith(".onnx") for n in z.namelist()))
 
-    def test_default_both_differ_only_in_four_offline_files(self):
+    def test_default_both_differ_only_in_webview(self):
         self.supply_offline_files()
         with patch.object(sys, "argv", ["portable.py"]):
             del os.environ["NOCTLUME_VARIANT"]
@@ -105,7 +91,7 @@ class Editions(unittest.TestCase):
         verify(self.light, False)
         verify(self.full, True)
         with ZipFile(self.light) as light, ZipFile(self.full) as full:
-            extra = {"models/" + name for name in self.weights} | {"webview.cab"}
+            extra = {"webview.cab"}
             self.assertEqual(set(full.namelist()), set(light.namelist()) | extra)
             for name in light.namelist():
                 self.assertEqual(full.read(name), light.read(name))
@@ -115,13 +101,14 @@ class Editions(unittest.TestCase):
     def test_failed_build_preserves_existing_artifacts(self):
         put(self.light, b"previous")
         put(self.full, b"previous")
-        with self.assertRaisesRegex(ValueError, "variant light"):
+        put(pack.CAB, b"wrong")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
             pack.build("both")
         self.supply_offline_files()
-        put(self.models / "htdemucs.onnx", b"broken")
-        with self.assertRaisesRegex(ValueError, "htdemucs"):
+        put("licenses/AutoEq-LICENSE.txt", b"broken")
+        with self.assertRaisesRegex(ValueError, "license"):
             pack.build("both")
-        self.supply_offline_files()
+        put("licenses/AutoEq-LICENSE.txt", b"AutoEq-LICENSE.txt")
         put(pack.ROOT / "THIRD-PARTY-NOTICES.txt", b"GPL-3.0-only")
         with self.assertRaisesRegex(ValueError, "license"):
             pack.build("both")

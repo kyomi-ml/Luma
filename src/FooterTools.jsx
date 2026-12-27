@@ -7,7 +7,6 @@ import {
   ListMusic,
   Mic2,
   Moon,
-  PictureInPicture2,
   SkipForward,
   SlidersVertical,
   Volume2,
@@ -117,7 +116,7 @@ function MoreTools({ actions }) {
   )
 }
 
-export function FooterTools({ p, now, drawer, inspect, show, configure, onMini }) {
+export function FooterTools({ p, now, drawer, inspect, show, configure }) {
   const tools = useRef(null)
   const restore = useRef(null)
   const [compact, setCompact] = useState(narrow.matches)
@@ -200,7 +199,6 @@ export function FooterTools({ p, now, drawer, inspect, show, configure, onMini }
         onChange={(e) => p.setVolume(+e.target.value)}
         style={{ '--fill': p.volume * 100 + '%' }}
       />
-      <Icon title={tr('Мини-плеер')} icon={PictureInPicture2} data-mini-button="" onClick={onMini} />
     </div>
   )
 }

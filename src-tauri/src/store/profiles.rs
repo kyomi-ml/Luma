@@ -50,6 +50,7 @@ const COMMON: &[&str] = &[
     "tray",
     "eco",
     "updates",
+    "autoInstall",
     "repo",
     "exclusive",
 ];

@@ -3,7 +3,7 @@ import { createFabricRenderer } from './fabric-renderer'
 import { createRibbon } from './ribbon'
 import { proceduralCanvases } from './components/liquid-glass/dom-snapshot'
 // Stop requesting frames when a canvas is hidden. Resume from the last phase.
-function animate(canvas, create, step, motion, scale, eco = true) {
+function animate(canvas, create, step, motion, scale, eco = false) {
   let activity = performance.now()
   function wake() {
     activity = performance.now()
@@ -19,6 +19,10 @@ function animate(canvas, create, step, motion, scale, eco = true) {
     width = 0,
     height = 0
   function draw(now) {
+    if (document.documentElement.hasAttribute('data-window-zoom')) {
+      frame = null
+      return
+    }
     const dt = last ? Math.min(0.12, (now - last) / 1000) : 0
     last = now
     step(renderer, dt)
@@ -40,13 +44,17 @@ function animate(canvas, create, step, motion, scale, eco = true) {
     last = 0
     if (renderer && visible && !document.hidden && width && height) frame = requestAnimationFrame(draw)
   }
+  function resize() {
+    if (document.documentElement.hasAttribute('data-window-zoom')) return
+    renderer?.resize(width, height)
+    resume()
+  }
   const size = new ResizeObserver(([entry]) => {
     const rect = entry.contentRect
     const ratio = Math.min(scale, Math.sqrt(680000 / Math.max(1, rect.width * rect.height)))
     width = Math.round(rect.width * ratio)
     height = Math.round(rect.height * ratio)
-    renderer?.resize(width, height)
-    resume()
+    resize()
   })
   const view = new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting
@@ -71,6 +79,7 @@ function animate(canvas, create, step, motion, scale, eco = true) {
   size.observe(canvas)
   view.observe(canvas)
   document.addEventListener('visibilitychange', resume)
+  window.addEventListener('window-zoom-end', resize)
   canvas.addEventListener('webglcontextlost', lost)
   canvas.addEventListener('webglcontextrestored', restore)
   return () => {
@@ -82,6 +91,7 @@ function animate(canvas, create, step, motion, scale, eco = true) {
     clearTimeout(delay)
     cancelAnimationFrame(frame)
     document.removeEventListener('visibilitychange', resume)
+    window.removeEventListener('window-zoom-end', resize)
     canvas.removeEventListener('webglcontextlost', lost)
     canvas.removeEventListener('webglcontextrestored', restore)
     proceduralCanvases.delete(canvas)

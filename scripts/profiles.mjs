@@ -33,15 +33,6 @@ for (const name of [
 }
 console.log(Object.keys(profiles))
 if (Object.keys(profiles).length > 3) writeFileSync('src/profiles.json', JSON.stringify(profiles))
-for (const [url, file] of [
-  [root + 'LICENSE', 'models/AutoEq-LICENSE.txt'],
-  ['https://raw.githubusercontent.com/facebookresearch/demucs/main/LICENSE', 'models/Demucs-LICENSE.txt'],
-  [
-    'https://raw.githubusercontent.com/microsoft/onnxruntime/main/ThirdPartyNotices.txt',
-    'models/ORT-NOTICES.txt',
-  ],
-]) {
-  const r = await fetch(url)
-  console.log(file, r.status)
-  if (r.ok) writeFileSync(file, await r.text())
-}
+const license = await fetch(root + 'LICENSE')
+if (!license.ok) throw Error('Cannot fetch AutoEq license')
+writeFileSync('licenses/AutoEq-LICENSE.txt', await license.text())

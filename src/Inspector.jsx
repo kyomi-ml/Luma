@@ -191,7 +191,6 @@ export function Inspector({
               <button className="link" onClick={experience.toggleOverlay}>
                 {experience.overlay ? tr("Убрать текст") : tr("Текст поверх окон")}
               </button>
-              <button className="link" onClick={() => configure('vocal')}>{tr("Вокал")}</button>
             </div>
             <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} />
           </>

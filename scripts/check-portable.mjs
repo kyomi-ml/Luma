@@ -31,7 +31,7 @@ for (const pass of [0, 1])
         'node.exe',
         'noctlume-output.exe',
         'service.cjs',
-        'infer.cjs',
+        'THIRD-PARTY-NOTICES.txt',
         'dpapi.node',
       ]) {
         assert.equal(digest(join(data, 'runtime', dirs[0], f)), digest(join('release/noctlume-x64', f)))

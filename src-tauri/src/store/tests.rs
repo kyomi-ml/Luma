@@ -259,7 +259,7 @@ fn separate_profiles_share_files_and_only_published_lists() -> Result<()> {
     let one = hub.run(&v5, "profileOpen", a.clone())?;
     assert_eq!(one["groups"]["queue"], 3);
     let req = |p: &Value, v: Value| json!({"epoch":p["epoch"],"value":v});
-    hub.run(&v5,"storageWrite",req(&one,json!({"settings":{"updates":false,"privateMode":true},"homeLayout":{"start":"files"},"queue":[{"id":"new"}],"position":0})))?;
+    hub.run(&v5,"storageWrite",req(&one,json!({"settings":{"updates":false,"autoInstall":false,"privateMode":true},"homeLayout":{"start":"files"},"queue":[{"id":"new"}],"position":0})))?;
     assert!(
         hub.run(
             &v5,
@@ -296,7 +296,10 @@ fn separate_profiles_share_files_and_only_published_lists() -> Result<()> {
     assert!(hub.run(&v5, "chooseLocal", req(&two, json!(1))).is_err());
     let other = hub.run(&v5, "storageRead", Value::Null)?;
     assert_eq!(other["files"], source["files"]);
-    assert_eq!(other["settings"], json!({"updates":false}));
+    assert_eq!(
+        other["settings"],
+        json!({"updates":false,"autoInstall":false})
+    );
     for key in ["queue", "history", "lists"] {
         assert_eq!(other[key], json!([]));
     }

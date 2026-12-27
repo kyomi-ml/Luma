@@ -1,6 +1,6 @@
 {
   "name": "noctlume",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "license": "GPL-3.0-only",
   "private": true,
   "description": "Серебристо-чёрный музыкальный плеер для Windows",
@@ -12,18 +12,16 @@
     "package:msi": "pwsh -NoProfile -File scripts/build.ps1",
     "package:payload": "npm run package:win && node scripts/launcher.mjs && python -B scripts/portable.py --variant light",
     "package:win": "npm run build && node scripts/build-native.mjs && node scripts/package-windows.mjs",
-    "test": "node scripts/check-home130.mjs && node scripts/check-audio150.mjs && node scripts/check-replay.mjs && node scripts/check-sense.mjs && node scripts/check-locale-text.mjs && node scripts/check-turntable.mjs && node scripts/check-direct.mjs && node scripts/check-cloud180.mjs && node scripts/check-widgets190.mjs && node scripts/check-local-catalog.mjs && node scripts/check-track-window.mjs && node scripts/check-models.mjs && node scripts/check-mix.mjs && node scripts/check-library.mjs && node scripts/check-auth.mjs && node scripts/check-extras.mjs && node scripts/check-features.mjs && node scripts/check-storage.mjs && node scripts/check-health070.mjs && node scripts/check-folders070.mjs && node scripts/check-sound-next.mjs && node scripts/check-home-listening.mjs && node scripts/check-large-filter.mjs && node scripts/check-peq.mjs && node scripts/check-file-tags.mjs && node --test cloud/test.mjs cloud/test-operations.mjs scripts/check-cloud-client.mjs scripts/check-widget-cli.mjs",
+    "test": "node scripts/check-home130.mjs && node scripts/check-audio150.mjs && node scripts/check-replay.mjs && node scripts/check-sense.mjs && node scripts/check-locale-text.mjs && node scripts/check-turntable.mjs && node scripts/check-direct.mjs && node scripts/check-cloud180.mjs && node scripts/check-widgets190.mjs && node scripts/check-local-catalog.mjs && node scripts/check-track-window.mjs && node scripts/check-audio-service.mjs && node scripts/check-mix.mjs && node scripts/check-library.mjs && node scripts/check-auth.mjs && node scripts/check-extras.mjs && node scripts/check-features.mjs && node scripts/check-storage.mjs && node scripts/check-health070.mjs && node scripts/check-folders070.mjs && node scripts/check-sound-next.mjs && node scripts/check-home-listening.mjs && node scripts/check-large-filter.mjs && node scripts/check-peq.mjs && node scripts/check-file-tags.mjs && node --test cloud/test.mjs cloud/test-operations.mjs scripts/check-cloud-client.mjs scripts/check-widget-cli.mjs",
     "test:ui":"node scripts/check-tauri.mjs"
   },
   "dependencies": {
     "@dvxch/yandex-music": "0.4.3",
-    "@huggingface/tokenizers": "0.3.0",
     "@primno/dpapi": "2.0.1",
     "@ui-sdk/core": "0.1.0-beta.13",
     "@ui-sdk/react": "0.1.0-beta.13",
     "lucide-react": "1.95.0",
     "music-metadata": "13.6.4",
-    "onnxruntime-node": "1.24.3",
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1"

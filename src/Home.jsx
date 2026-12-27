@@ -1,3 +1,4 @@
+import { Choice } from './Choice'
 import { tr } from './uiText.mjs'
 import { useMemo, useState, useRef, useLayoutEffect } from 'react'
 import {
@@ -46,7 +47,7 @@ export function Customize({ value, change, save, cancel }) {
   return (
     <div className="customize">
       <label className="field">{tr("При запуске")}{' '}
-        <select
+        <Choice
           autoFocus
           aria-label={tr("Стартовый раздел")}
           value={value.start}
@@ -57,7 +58,7 @@ export function Customize({ value, change, save, cancel }) {
               {tr(label)}
             </option>
           ))}
-        </select>
+        </Choice>
       </label>
       <LayoutTransfer value={value} change={change} />
       <p className="muted">{tr("Перетащите блок или используйте стрелки.")}</p>
@@ -240,7 +241,7 @@ export function Home({
       <section className="hero nocturne">
         <div className="stardust" />
         <div className="eclipse" />
-        <Wave playing={p.playing} motion={movement} engine={engine} eco={settings.eco !== false} />
+        <Wave playing={p.playing} motion={movement} engine={engine} eco={settings.eco === true} />
         <div className="heroText">
           <div className="eyebrow">
             <AudioLines />

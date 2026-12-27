@@ -1,26 +1,18 @@
+import { Choice } from './Choice'
 import { tr, uiLocale } from './uiText.mjs'
-import { ModelManager } from './Models'
 import { useEffect, useRef, useState, useMemo } from 'react'
 import {
-  AudioLines,
-  Disc3,
   ChevronLeft,
   ChevronRight,
-  Headphones,
   ListMusic,
-  Mic2,
   Play,
-  Square,
   Shuffle,
   ChartNoAxesColumn,
   ScanLine,
-  Radio,
-  Check,
-  X,
   Music2,
+  Check,
 } from 'lucide-react'
-import { Button, IconButton, Switch, Tabs, Lyrics } from './panels'
-import { Spectrum } from './graphics'
+import { Button, IconButton, Switch, Tabs } from './panels'
 import { engine, call, clock } from './player'
 import { duplicates, smart, summary, normalize } from './library.mjs'
 import { coverUrl } from './host'
@@ -113,66 +105,6 @@ export function PresenceSettings({ settings, change, integration }) {
     </>
   )
 }
-export function StemControls({ stems, p }) {
-  const { mix, progress, split, release, change } = stems
-  const labels = ['Ударные', 'Бас', 'Инструменты', 'Вокал']
-  return (
-    <section className="panel deck">
-      <h2>
-        <AudioLines />{tr(" Разделение дорожек")}</h2>
-      {mix ? (
-        <>
-          <div className="hrow presets">
-            {Object.entries({
-              Оригинал: [1, 1, 1, 1],
-              'Без вокала': [1, 1, 1, 0],
-              'Только голос': [0, 0, 0, 1],
-            }).map(([label, v]) => (
-              <button
-                key={label}
-                className={v.join() === mix.join() ? 'picked' : ''}
-                onClick={() => change(v)}
-              >
-                {tr(label)}
-              </button>
-            ))}
-          </div>
-          {labels.map((label, i) => (
-            <label className="field stem" key={label}>
-              <span>{tr(label)}</span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step=".01"
-                value={mix[i]}
-                onChange={(e) => change(mix.map((n, j) => (i === j ? +e.target.value : n)))}
-              />
-              <small>{Math.round(mix[i] * 100)}%</small>
-            </label>
-          ))}
-          <Button onClick={release}>{tr("Освободить память")}</Button>
-        </>
-      ) : progress !== null ? (
-        <>
-          <p role="status">{tr("Разделение · ")}{progress}%</p>
-          <progress value={progress} max="100" />
-          <Button onClick={release}>{tr("Отменить")}</Button>
-        </>
-      ) : (
-        <>
-          <p>{tr("Голос, ударные, бас и остальные инструменты. До 6 минут на трек. Расчёт на этом компьютере займёт время и увеличит расход памяти.")}</p>
-          <ModelManager kind="split">
-          <Button icon={AudioLines} primary disabled={!p.active || !p.duration || p.loading} onClick={split}>
-            {p.active ? tr("Разделить трек") : tr("Сначала включите трек")}
-          </Button>
-          </ModelManager>
-        </>
-      )}
-    </section>
-  )
-}
-
 export function Versions({ track, entry, patch, selected, choose }) {
   return (
     <div className="menu">
@@ -314,11 +246,11 @@ export function Stats({ p, settings, show }) {
       <div className="section" style={{ flexWrap: 'wrap' }}>
         <h1>{tr("Статистика")}</h1>
         {selected === null && period === 'Год' && (
-          <select aria-label={tr("Год статистики")} value={year} onChange={(e) => choose(+e.target.value)}>
+          <Choice aria-label={tr("Год статистики")} value={year} onChange={(e) => choose(+e.target.value)}>
             {years.map((n) => (
               <option key={n}>{n}</option>
             ))}
-          </select>
+          </Choice>
         )}
         <Button onClick={() => show({ kind: 'replay', period, year, selected })}>{tr("Открыть Replay")}</Button>
       </div>
@@ -585,7 +517,7 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
             value={rule.term}
             onChange={(e) => set({ ...rule, term: e.target.value })}
           />
-          <select
+          <Choice
             aria-label={tr("Условие")}
             value={rule.mode}
             onChange={(e) => set({ ...rule, mode: e.target.value })}
@@ -595,8 +527,8 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
             <option value="explicit">Explicit</option>
             <option value="clean">{tr("Без пометки E")}</option>
             <option value="lossless">{tr("Без потерь")}</option>
-          </select>
-          <select
+          </Choice>
+          <Choice
             aria-label={tr("Длительность")}
             value={rule.duration}
             onChange={(e) => set({ ...rule, duration: +e.target.value })}
@@ -606,7 +538,7 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
                 {n ? tr('До ') + n + tr(' мин') : tr('Любая длина')}
               </option>
             ))}
-          </select>
+          </Choice>
         </div>
         {rule.mode === 'lossless' && (
           <button className="link" onClick={() => go('tools')}>{tr("Проверить форматы Яндекса →")}</button>
@@ -641,66 +573,6 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
         <Button disabled={!rows.length} onClick={() => save(name || tr('Подборка'), rows)}>{tr("Сохранить копию")}</Button>
       </div>
       {renderRows(rows)}
-    </div>
-  )
-}
-export function LiveView({ now, p, motion, karaoke, go, stems, settings, change }) {
-  const [lyrics, set] = useState(!!karaoke),
-    [mode, choose] = useState('Спектр')
-  useEffect(() => {
-    call('window', 'fullscreen')
-    return () => {
-      call('window', 'exitFullscreen')
-    }
-  }, [])
-  const moving = motion && p.playing && settings.artMotion !== false
-  return (
-    <div className={'liveView ' + (!lyrics && mode === 'ТВ' ? 'tv' : '')}>
-      {mode === 'ТВ' && !lyrics && now?.cover && (
-        <img className="tvBackdrop" src={coverUrl(now.cover)} alt="" />
-      )}
-      <div className="section">
-        <Tabs
-          label={tr("Вид")}
-          values={['Спектр', 'Обложка', 'Караоке', 'ТВ']}
-          value={lyrics ? 'Караоке' : mode}
-          onChange={(v) => {
-            set(v === 'Караоке')
-            if (v !== 'Караоке') choose(v)
-          }}
-        />
-        <IconButton title={tr("Выйти из просмотра")} icon={X} onClick={() => go('home')} />
-      </div>
-      {now && (
-        <div className={'stage ' + (lyrics ? 'sing' : '')}>
-          <div className="sleeve">
-            {now.cover ? (
-              <img className={moving ? 'rotating' : ''} key={now.cover} src={coverUrl(now.cover)} alt="" />
-            ) : (
-              <Disc3 />
-            )}
-            <h2>{now.title}</h2>
-            <p>{now.artist}</p>
-            {!lyrics && ['Спектр', 'ТВ'].includes(mode) && <Spectrum engine={engine} playing={p.playing} />}
-            {!lyrics && mode !== 'ТВ' && (
-              <Switch
-                label={tr("Живая обложка")}
-                value={settings.artMotion !== false}
-                onChange={(artMotion) => change({ artMotion })}
-              />
-            )}
-            {lyrics &&
-              (stems.mix ? (
-                <Button onClick={() => stems.change(stems.mix[3] ? [1, 1, 1, 0] : [1, 1, 1, 1])}>
-                  {stems.mix[3] ? tr("Без вокала") : tr("Вернуть голос")}
-                </Button>
-              ) : (
-                <Button onClick={() => go({ kind: 'settings', tab: 'vocal' })}>{tr("Разделить дорожки")}</Button>
-              ))}
-          </div>
-          {lyrics && <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} karaoke />}
-        </div>
-      )}
     </div>
   )
 }

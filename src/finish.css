@@ -42,13 +42,6 @@
     translate 0.23s,
     color 0.17s;
 }
-:is(button, select, .field, .track, .cover, .panel, dialog, .hero)[data-lit] {
-  background-color: #ffffff0b;
-  box-shadow:
-    inset 0 1px 0 #ffffff35,
-    inset 0 -1px 0 #ffffff15,
-    0 5px 16px #0001;
-}
 :is(button, select, input:not([type='range'])):enabled:active {
   scale: 0.963;
 }
@@ -213,9 +206,6 @@ dialog[open],
 .prefBody .level input {
   width: clamp(80px, 15vw, 260px);
 }
-.prefBody .vocalControl {
-  margin: 8px 0;
-}
 .prefBody .spectrum {
   margin-top: 0;
 }
@@ -279,30 +269,6 @@ aside.prefsNav {
 .prefsNav .selectedGlass canvas {
   opacity: 0.55;
 }
-.waveSeek {
-  display: grid;
-  position: relative;
-  align-items: center;
-  flex: 1;
-}
-.waveSeek input {
-  width: 100%;
-  margin-inline: 0;
-  position: relative;
-  z-index: 1;
-}
-.waveSeek svg {
-  width: 100%;
-  height: 28px;
-  position: absolute;
-  color: #eee;
-  opacity: 0.65;
-}
-.waveSeek.peaks input {
-  background: linear-gradient(90deg, #ffffff5a var(--fill), #1414145a var(--fill));
-  height: 24px;
-  margin-block: 0;
-}
 .progress button {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -340,34 +306,7 @@ aside.prefsNav {
   background: #ffffff0d;
   box-shadow: var(--rim);
 }
-.tvBackdrop {
-  position: fixed;
-  inset: 0;
-  object-fit: cover;
-  filter: grayscale(1) blur(75px) brightness(0.42);
-  z-index: -1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.liveView.tv .sleeve {
-  width: 80vw;
-  text-align: center;
-}
-.liveView.tv .sleeve img {
-  width: min(43vh, 46vw);
-  border-radius: 28px;
-  margin: auto;
-}
-.liveView.tv .sleeve h2 {
-  font-size: clamp(32px, 4vw, 70px);
-}
-.liveView.tv .spectrum {
-  height: 9vh;
-  width: 65vw;
-}
 .actions,
-.translateBar,
 .folders {
   flex-wrap: wrap;
 }

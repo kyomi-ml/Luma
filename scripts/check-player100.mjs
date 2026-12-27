@@ -74,12 +74,13 @@ await launch(
         return n.scrollTop
       })
       assert(top > 0)
-      await p.locator('footer .title').first().click()
+      await button(p.locator('footer'), 'Открыть трек').click()
       const room = p.locator('.room')
-      for (const name of ['Спектр', 'Винил', 'Текст', 'Караоке', 'Обложка']) {
+      await room.waitFor()
+      assert.deepEqual(await room.locator('.roomBar [role="radio"]').allTextContents(), ['Обложка', 'Винил', 'Текст'])
+      for (const name of ['Винил', 'Текст', 'Обложка']) {
         await room.getByRole('radio', { name, exact: true }).click()
-        if (name === 'Спектр') await room.locator('canvas').first().waitFor()
-        if (name === 'Караоке') await room.locator('.lyricView').waitFor()
+        if (name === 'Текст') await room.locator('.lyricView').getByText('Строка для проверки').waitFor()
         if (name === 'Винил') {
           const deck = room.locator('button.turntable')
           await room.locator('.turntable[data-spin=on]').waitFor()
@@ -108,9 +109,15 @@ await launch(
           console.log('PASS vinyl playback, keyboard, pause, persistence and reduced motion')
         }
       }
-      await button(room, 'На весь экран').click()
-      await p.locator('.room.immersive').waitFor()
-      await p.waitForTimeout(500)
+      await p.keyboard.press('F11')
+      await p.locator('.windowBtns .expand[aria-pressed=true]').waitFor()
+      await p.waitForTimeout(3100)
+      for (const control of ['.libraryTabs', '.roomBar', 'footer .mainPlay']) {
+        assert(await p.locator(control).isVisible(), control)
+        assert.equal(await p.locator(control).evaluate((el) => getComputedStyle(el).opacity), '1')
+      }
+      await button(p, 'Выйти из полноэкранного режима').click()
+      await p.locator('.windowBtns .expand[aria-pressed=false]').waitFor()
       await p.keyboard.press('Escape')
       await room.waitFor({ state: 'detached' })
       await p.waitForTimeout(1050)
@@ -121,7 +128,7 @@ await launch(
       await p.getByText('Облако noctlume', { exact: true }).waitFor()
       await p.getByText('Интерфейс', { exact: true }).first().click()
       await p.getByLabel('Палитра').selectOption('silver')
-      await p.getByLabel(/Яркость стекла/).fill('37')
+      await p.getByLabel(/Прозрачность стекла/).fill('37')
       await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.glass === 37)
       await p.reload()
       await p.locator('.shell[data-palette="silver"]').waitFor()
