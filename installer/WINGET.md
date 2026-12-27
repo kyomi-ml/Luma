@@ -20,10 +20,10 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 
 ## Сгенерировать набор из MSI
 
-Нужны PowerShell 7, установленный WinGet и исходники с [генератором](../scripts/build-winget.ps1). В корне проекта положите скачанный MSI с исходным именем в папку `release`. В примере используется опубликованный выпуск 2.1.1. Замените значение `$Version` на точную версию своего MSI. Скрипт читает свойства Windows Installer без запуска установки. Следующая команда получает с GitHub только таблицу контрольных сумм.
+Нужны PowerShell 7, установленный WinGet и исходники с [генератором](../scripts/build-winget.ps1). В корне проекта положите скачанный MSI с исходным именем в папку `release`. В примере используется опубликованный выпуск 3.0.0. Замените значение `$Version` на точную версию своего MSI. Скрипт читает свойства Windows Installer без запуска установки. Следующая команда получает с GitHub только таблицу контрольных сумм.
 
 ```powershell
-$Version = '2.1.1'
+$Version = '3.0.0'
 $Asset = "noctlume-$Version-x64.msi"
 $Base = "https://github.com/kyomi-ml/noctlume/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content

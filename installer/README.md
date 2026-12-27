@@ -4,7 +4,7 @@
 
 ## MSI для текущего пользователя
 
-[Скачайте noctlume 2.1.1 для Windows x64 в формате MSI](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-x64.msi). Закройте плеер, в том числе в трее. Сверьте SHA-256 с [контрольными суммами выпуска](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/SHA256SUMS.txt). Пакет без подписи издателя.
+[Скачайте noctlume 3.0.0 для Windows x64 в формате MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-x64.msi). Закройте плеер, в том числе в трее. Сверьте SHA-256 с [контрольными суммами выпуска](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt). Пакет без подписи издателя.
 
 1. Запустите MSI и следуйте инструкциям мастера. Плеер уже внутри. Для запуска нужен установленный Microsoft Edge WebView2 Runtime. Модели обработки звука и перевода можно скачать в самом плеере.
 2. Запустите **noctlume (MSI)** из меню «Пуск». Путь к файлу — `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Установка действует для текущей учётной записи Windows.
@@ -16,14 +16,14 @@
 
 Для MSI версии 2.1.0 используйте [отдельный архив исходников](https://github.com/kyomi-ml/noctlume/archive/cca3c937212c02af4c43fc231e06d0182445a130.zip). Инструменты сборки этого установщика добавлены после тега v2.1.0.
 
-Для проверки опубликованного выпуска запустите в GitHub Actions **Проверка опубликованной версии Windows** из ветки с нужной версией в `package.json`. Укажите SHA-256 MSI. На чистом Windows x64 проверяются скачанные файлы, установка, запуск, сохранение раскладки, восстановление и удаление. В версиях после 2.1.0 сначала устанавливается исходный MSI 2.1.0 для проверки обновления. Вход в аккаунт выполняется отдельно, в CI проверяется только доступность кнопки входа.
+Для проверки опубликованного выпуска запустите в GitHub Actions **Проверка опубликованной версии Windows** из ветки с нужной версией в `package.json`. Укажите SHA-256 MSI. На чистом Windows x64 проверяются скачанные файлы, установка, запуск, сохранение раскладки, восстановление и удаление. Для 3.0.0 на отдельных машинах проверяются установка с нуля, повторная установка после удаления и обновления с 2.1.0 и 2.1.1. Проверка повторной установки снова открывает тот же изолированный профиль и сверяет настройку главной. Вход в аккаунт выполняется отдельно, в CI проверяется только доступность кнопки входа.
 
 После сборки Portable выполните из корня проекта в PowerShell 7 на Windows x64 со средой .NET 8 или новее.
 
 ```powershell
 pwsh -NoProfile -File ./scripts/build-msi.ps1
 if ($LASTEXITCODE) { throw 'Сборка MSI остановлена' }
-Get-FileHash -LiteralPath './release/noctlume-2.1.1-x64.msi' -Algorithm SHA256
+Get-FileHash -LiteralPath './release/noctlume-3.0.0-x64.msi' -Algorithm SHA256
 ```
 
 [Скрипт](../scripts/build-msi.ps1) использует [проект WiX](noctlume.wxs). Для сборки официального пакета передайте `-ExpectedSha256` с проверенным хешем Portable. В `.cache` сохраняются неизменённые пакеты [WiX Toolset](https://www.nuget.org/packages/wix/5.0.2) и [расширения UI](https://www.nuget.org/packages/WixToolset.UI.wixext/5.0.2) версии 5.0.2, © .NET Foundation and contributors, [MS-RL](https://licenses.nuget.org/MS-RL). Системная установка WiX не требуется.

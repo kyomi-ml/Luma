@@ -75,7 +75,7 @@ cargo test --release --locked --manifest-path src-tauri/Cargo.toml -- --include-
 | `python scripts/verify-release.py` | Архив, перечень файлов, CRC, вложенные бинарники и слои значка |
 | `node scripts/check-portable.mjs` | Два запуска итогового EXE, распаковка, сохранение настроек и повторное использование runtime |
 
-Для проверки пользовательского EXE у поддерживающих сценариев задайте `$env:TEST_EXE = (Resolve-Path .\release\noctlume-2.1.0-Portable.exe).Path`. После проверки удалите только эту временную переменную текущей консоли.
+Для проверки пользовательского EXE у поддерживающих сценариев задайте `$env:TEST_EXE = (Resolve-Path .\release\noctlume-3.0.0-Portable.exe).Path`. После проверки удалите только эту временную переменную текущей консоли.
 
 ## Границы проверки
 

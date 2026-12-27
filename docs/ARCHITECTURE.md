@@ -1,11 +1,11 @@
-# Карта кода noctlume 2.1.1
+# Карта кода noctlume 3.0.0
 
 [Руководство](../README.md) · [Сборка](DEVELOPMENT.md) · [Проверки](TESTING.md)
 
 ## Как устроен запуск
 
 ```text
-noctlume-2.1.1-Portable.exe     native/src/bin/portable.rs
+noctlume-3.0.0-Portable.exe     native/src/bin/portable.rs
   └─ runtime/<версия>-<идентификатор>/noctlume.exe
       ├─ Rust → SQLite → device.sqlite3 + profile-N.sqlite3
       ├─ Tauri 2 → основное окно WebView2 → React + Web Audio

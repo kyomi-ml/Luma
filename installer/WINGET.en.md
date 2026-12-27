@@ -20,10 +20,10 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 
 ## Generate a set from an MSI
 
-Use PowerShell 7, an existing WinGet installation and the source tree containing the [generator](../scripts/build-winget.ps1). Place the downloaded MSI in the repository's `release` directory and keep its original name. Open PowerShell in the repository root. This example uses the published 2.1.1 release. Change `$Version` to the exact version of your MSI. The generator reads Windows Installer metadata without running the installer. The following commands fetch only the checksum list from GitHub.
+Use PowerShell 7, an existing WinGet installation and the source tree containing the [generator](../scripts/build-winget.ps1). Place the downloaded MSI in the repository's `release` directory and keep its original name. Open PowerShell in the repository root. This example uses the published 3.0.0 release. Change `$Version` to the exact version of your MSI. The generator reads Windows Installer metadata without running the installer. The following commands fetch only the checksum list from GitHub.
 
 ```powershell
-$Version = '2.1.1'
+$Version = '3.0.0'
 $Asset = "noctlume-$Version-x64.msi"
 $Base = "https://github.com/kyomi-ml/noctlume/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content
