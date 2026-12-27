@@ -213,6 +213,36 @@ fn separate_starts_and_intervals() -> Result<()> {
 }
 
 #[test]
+fn file_tags_stay_with_the_current_profile() -> Result<()> {
+    let v5 = fixture().join("v5");
+    fs::create_dir(&v5)?;
+    let mut hub = profiles::Hub::default();
+    let a = json!({"account":{"uid":71},"snapshot":{}});
+    let first = hub.run(&v5, "profileOpen", a.clone())?;
+    let tracks = json!([{"id":"local-a","file":"a","album":"Base"}]);
+    let tags = json!({"a":{"patch":{"album":"Personal","discNumber":2}}});
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":first["epoch"],"value":{"files":tracks}}),
+    )?;
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":first["epoch"],"value":{"fileTags":tags}}),
+    )?;
+    hub.run(&v5, "profileOpen", json!({"account":{"uid":72}}))?;
+    let other = hub.run(&v5, "storageRead", Value::Null)?;
+    assert!(other["fileTags"].is_null());
+    assert_eq!(other["files"], tracks);
+    hub.run(&v5, "profileOpen", a)?;
+    let initial = hub.run(&v5, "storageRead", Value::Null)?;
+    assert_eq!(initial["fileTags"], tags);
+    assert_eq!(initial["files"], tracks);
+    Ok(())
+}
+
+#[test]
 fn separate_profiles_share_files_and_only_published_lists() -> Result<()> {
     let v5 = fixture().join("v5");
     fs::create_dir(&v5)?;

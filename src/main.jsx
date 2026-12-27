@@ -97,6 +97,7 @@ import { Home, Customize, defaultLayout, layoutOf } from './Home'
 import { Inspector } from './Inspector'
 import { Profiles, Sharing, Transfer, pending, transition } from './Profiles'
 import { LibraryHealth } from './LibraryHealth'
+import { personalLibrary } from './fileTags.mjs'
 import { PlaylistFiles } from './PlaylistFiles'
 import { Backups, FolderTools, ReindexTags, useLibraryScan, ServiceStatus } from './LibraryCare'
 import { WindowButtons } from './WindowButtons'
@@ -308,8 +309,22 @@ function App({ warning }) {
   const [files, replaceFiles] = useState(() => storedValue('files', []))
   const [fileRules, replaceRules] = useState(() => storedValue('fileRules', []))
   const libraryScan = useLibraryScan({ setFiles: replaceFiles, notice })
-  const localIndex = useMemo(() => new Map(files.map((t) => [t.id, t])), [files])
-  const localCatalog = useMemo(() => createLocalCatalog(files), [files])
+  const [fileTags, setFileTags] = useState(() => storedValue('fileTags', {}))
+  const tagged = useMemo(() => personalLibrary(files, fileTags), [files, fileTags])
+  const localIndex = useMemo(() => new Map(tagged.files.map((t) => [t.id, t])), [tagged])
+  const localCatalog = useMemo(() => createLocalCatalog(tagged.files), [tagged])
+  const savingTags = useRef(false)
+  async function commitTags(next) {
+    if (savingTags.current) throw Error(tr('Сохранение…'))
+    savingTags.current = true
+    try {
+      await writer.flush()
+      await call('storageWrite', { fileTags: next })
+      setFileTags(next)
+    } finally {
+      savingTags.current = false
+    }
+  }
   function setFiles(update) {
     const filesNext = update(files)
     replaceFiles(filesNext)
@@ -336,7 +351,11 @@ function App({ warning }) {
   const source = page === 'search' ? route.searchSource : defaultSource
   const localOnly = source === 'На устройстве'
   const localPage = isLocalPage(page)
-  const localDetails = useMemo(() => localCatalog.page(route), [localCatalog, route])
+  const localDetails = useMemo(() => {
+    const details = localCatalog.page(route)
+    if (details) details.tracks = details.tracks.map(tagged.source)
+    return details
+  }, [localCatalog, tagged, route])
   const [content, setContent] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -416,6 +435,7 @@ function App({ warning }) {
     if (key === scanKey.current) setScan(null)
   }
   const close = () => {
+    if (modal?.kind === 'health' && savingTags.current) return
     if (modal?.kind === 'login') call('stopLogin').catch(failed)
     show(null)
     setModalText('')
@@ -875,21 +895,21 @@ function App({ warning }) {
         const rows = await call('searchLocal', { text: localQuery.normalize('NFKC') })
         if (!live) return
         if (!Array.isArray(rows) || rows.some(i => !Number.isSafeInteger(i) || !files[i])) throw Error()
-        items = rows.map(i => files[i])
+        items = tagged.reconcile(rows, localQuery)
       } catch {
         if (!live) return
-        items = localCatalog.search('tracks', localQuery)
+        items = localCatalog.search('tracks', localQuery).map(tagged.source)
       }
-      if (live) setHit({ files, text: localQuery, items })
+      if (live) setHit({ tagged, text: localQuery, items })
     }
     lookup()
     return () => { live = false }
-  }, [files, localCatalog, indexed, localQuery])
-  const indexPending = indexed && (hit?.files !== files || hit.text !== localQuery)
+  }, [files, tagged, localCatalog, indexed, localQuery])
+  const indexPending = indexed && (hit?.tagged !== tagged || hit.text !== localQuery)
   const localMatches = useMemo(() => {
     if (localQuery === null || indexPending) return []
-    return indexed ? hit.items : localCatalog.search(category, localQuery)
-  }, [localCatalog, localQuery, category, indexPending, indexed, hit])
+    return indexed ? hit.items : localCatalog.search(category, localQuery).map(tagged.source)
+  }, [localCatalog, tagged, localQuery, category, indexPending, indexed, hit])
   const suggestion = useMemo(() => {
     if (!localOnly || !localQuery || indexPending || localMatches.length) return ''
     const alternative = otherLayout(localQuery)
@@ -1030,10 +1050,10 @@ function App({ warning }) {
               }}
             >
               {numbered && <span className="rank">{i + 1 + offset}</span>}
-              {page === 'localAlbum' && (raw.trackNumber || raw.discNumber) && (
+              {page === 'localAlbum' && (t.trackNumber || t.discNumber) && (
                 <small className="rank" style={{ width: '5ch' }}>
-                  {raw.discNumber ? raw.discNumber + '·' : ''}
-                  {raw.trackNumber || '–'}
+                  {t.discNumber ? t.discNumber + '·' : ''}
+                  {t.trackNumber || '–'}
                 </small>
               )}
               <button className="artButton" aria-label={tr("Слушать ") + t.title} onClick={start}>
@@ -1862,7 +1882,13 @@ function App({ warning }) {
       return wrap(
         tr("Проверка медиатеки"),
         <LibraryHealth
-          {...{ files, close }}
+          files={tagged.files}
+          source={tagged.source}
+          close={close}
+          saveTags={async (preview) => {
+            await commitTags(tagged.save(preview))
+            return () => commitTags(fileTags)
+          }}
           rules={fileRules}
           saveRules={async (next) => {
             replaceRules(next)
@@ -1873,7 +1899,7 @@ function App({ warning }) {
             setFiles((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)))
             await writer.flush()
           }}
-          play={(track, rows) => p.play(rows, rows.indexOf(track))}
+          play={(track, rows) => p.play(rows.map(tagged.source), rows.indexOf(track))}
         />,
         true,
       )

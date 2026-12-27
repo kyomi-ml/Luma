@@ -1,0 +1,72 @@
+.batchTags,
+.tagFields,
+.tagFields label,
+.tagChanges > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.tagFields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+.tagFields label,
+.tagChanges > div {
+  gap: 6px;
+}
+.tagFields input {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--control);
+}
+.batchTags .healthBar:has(> .round),
+.fileHealth .healthBar:has(> .round) {
+  padding-inline: 10px;
+}
+.batchTags > .healthBar:last-child {
+  justify-content: flex-end;
+}
+.tagChanges {
+  max-height: min(390px, 42vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  border-radius: var(--control);
+  background: #0002;
+  box-shadow: var(--rim);
+}
+.tagChanges > div {
+  padding: 12px 16px;
+}
+.tagChanges > div + div {
+  border-top: 1px solid var(--hair);
+}
+.tagDifference {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(92px, 30%) minmax(0, 1fr);
+  gap: 10px;
+}
+.tagDifference span {
+  color: var(--muted);
+}
+.tagDifference b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.healthRow > button[aria-checked='true'] {
+  box-shadow: var(--rim);
+  background: #ffffff10;
+}
+.healthRow > button[aria-checked='true'] svg {
+  color: var(--ink);
+}
+@media (max-width: 600px) {
+  .tagDifference {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .batchTags .round,
+  .fileHealth .healthBar > .round {
+    padding-inline: 12px;
+  }
+}

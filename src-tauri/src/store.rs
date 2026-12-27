@@ -18,6 +18,7 @@ const COLLECTIONS: [&str; 4] = ["queue", "files", "likes", "history"];
 const VALUES: &[&str] = &[
     "homeLayout",
     "fileRules",
+    "fileTags",
     "settings",
     "choices",
     "edits",

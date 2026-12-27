@@ -18,7 +18,7 @@ function artistCard(name) {
   return { kind: 'localArtist', id: 'artist:' + key(name), title: name }
 }
 
-function albumCard(track) {
+export function albumCard(track) {
   const title = clean(track.album)
   if (!title) return null
   const credit = clean(track.albumArtist)
