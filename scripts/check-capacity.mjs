@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import assert from 'node:assert/strict'
 
 const count = process.argv.includes('--large') ? 200000 : 100000
@@ -56,7 +56,7 @@ await launch(
     const source = p.getByRole('radio', { name: 'На устройстве', exact: true })
     await source.click()
     assert.equal(await source.getAttribute('aria-checked'), 'true')
-    await p.waitForFunction(async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве')
+    await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве')
     await p.locator('form.search input').fill(last + ' трек')
     await p.locator('form.search input').press('Enter')
     await p.locator('main .searchOptions').waitFor()

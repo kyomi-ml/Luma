@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import { resolve, join } from 'node:path'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -50,7 +50,7 @@ for (const pass of [0, 1])
       await p.locator('.customButton').click()
       await p.getByTitle('Скрыть · Моя волна').click()
       await p.locator('.customize').getByText('Готово').click()
-      await p.waitForFunction(async () =>
+      await waitForHost(p, async () =>
         (await window.music.call('storageRead')).homeLayout?.hidden.includes('wave'),
       )
       console.log('PASS portable', version, 'clean profile, files and', sounds.length, 'sounds')

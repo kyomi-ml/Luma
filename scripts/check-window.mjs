@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 
@@ -33,17 +33,17 @@ await launch(
     )
     await p.screenshot({ path: output + '/hover.png', clip: { x: 0, y: 0, width: 300, height: 78 } })
     await bar.locator('.expand').click()
-    await p.waitForFunction(() => window.__TAURI__.window.getCurrentWindow().isFullscreen())
+    await waitForHost(p, () => window.__TAURI__.window.getCurrentWindow().isFullscreen())
     await p.waitForSelector('.expand[aria-pressed=true]')
     await bar.locator('.expand').click()
-    await p.waitForFunction(async () => !(await window.__TAURI__.window.getCurrentWindow().isFullscreen()))
+    await waitForHost(p, async () => !(await window.__TAURI__.window.getCurrentWindow().isFullscreen()))
     await p.waitForSelector('.expand[aria-pressed=false]')
     await p.keyboard.down('Alt')
     await bar.locator('.expand').click({ modifiers: ['Alt'] })
     await p.keyboard.up('Alt')
-    await p.waitForFunction(() => window.__TAURI__.window.getCurrentWindow().isMaximized())
+    await waitForHost(p, () => window.__TAURI__.window.getCurrentWindow().isMaximized())
     await bar.locator('.expand').click({ modifiers: ['Alt'] })
-    await p.waitForFunction(async () => !(await window.__TAURI__.window.getCurrentWindow().isMaximized()))
+    await waitForHost(p, async () => !(await window.__TAURI__.window.getCurrentWindow().isMaximized()))
     await p.locator('form.search input').focus()
     await p.keyboard.press('F11')
     await p.waitForSelector('.expand[aria-pressed=true]')
@@ -97,9 +97,7 @@ await launch(
     }
     await session.send('Emulation.clearDeviceMetricsOverride')
     await bar.locator('.hide').click()
-    await p.waitForFunction(() => window.__TAURI__.window.getCurrentWindow().isMinimized(), null, {
-      polling: 100,
-    })
+    await waitForHost(p, () => window.__TAURI__.window.getCurrentWindow().isMinimized())
     const closed = p.waitForEvent('close', { timeout: 8000 })
     await bar
       .locator('.stop')

@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import { silentWave } from './fixture.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -53,11 +53,11 @@ await launch(async (p) => {
   assert.deepEqual(await p.evaluate(() => window.senseCalls), [])
   await p.getByLabel('Название сценария').fill('Jazz • QA')
   await action('Сохранить сценарий').click()
-  await p.waitForFunction(async () => (await window.music.call('storageRead')).settings?.sensePresets?.length === 1)
+  await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.sensePresets?.length === 1)
   await p.reload()
   await p.locator('.senseStrip').getByRole('button', { name: 'Jazz • QA' }).click()
   await p.locator('.mainPlay[aria-label="Пауза"]').waitFor()
-  await p.waitForFunction(async () => (await window.music.call('storageRead')).queue?.length === 9)
+  await waitForHost(p, async () => (await window.music.call('storageRead')).queue?.length === 9)
   await p.locator('.mainPlay[aria-label="Пауза"]').click()
   assert.deepEqual(await p.evaluate(() => window.senseCalls), [])
   await action('Открыть Sense').click()

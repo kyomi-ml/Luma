@@ -1,5 +1,5 @@
 import manifest from '../package.json' with { type: 'json' }
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import { silentWave } from './fixture.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -83,7 +83,7 @@ await launch(
         if (name === 'Винил') {
           const deck = room.locator('button.turntable')
           await room.locator('.turntable[data-spin=on]').waitFor()
-          await p.waitForFunction(async () => (await window.music.call('storageRead')).settings?.stage === 'Винил')
+          await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.stage === 'Винил')
           const disc = await deck.locator('.discPlatter').boundingBox()
           const trackTitle = await room.locator('.roomInfo h1').boundingBox()
           assert(disc.width >= 160 && Math.abs(disc.width - disc.height) < 1, 'Visible circular record')
@@ -122,7 +122,7 @@ await launch(
       await p.getByText('Интерфейс', { exact: true }).first().click()
       await p.getByLabel('Палитра').selectOption('silver')
       await p.getByLabel(/Яркость стекла/).fill('37')
-      await p.waitForFunction(async () => (await window.music.call('storageRead')).settings?.glass === 37)
+      await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.glass === 37)
       await p.reload()
       await p.locator('.shell[data-palette="silver"]').waitFor()
       assert.equal((await read(p)).settings?.glass, 37)

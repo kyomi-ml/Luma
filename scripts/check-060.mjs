@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 
@@ -79,7 +79,7 @@ await launch(async (p) => {
   await p.locator('nav.saved button').first().click()
   await button(p, 'Доступ к плейлисту').click()
   await button(p, 'Открыть доступ').click()
-  await p.waitForFunction(async () => (await window.music.call('storageRead')).lists[0].shared)
+  await waitForHost(p, async () => (await window.music.call('storageRead')).lists[0].shared)
   await button(p, 'Сменить профиль').click()
   await shot(p, 'profiles')
   await p.keyboard.press('Escape')
@@ -96,7 +96,7 @@ await launch(async (p) => {
   assert.equal(await p.locator('.track').count(), 3)
   await button(p, 'Сохранить копию').click()
   await button(p, 'Изменить плейлист').waitFor()
-  await p.waitForFunction(async () => (await window.music.call('storageRead')).lists.length === 1)
+  await waitForHost(p, async () => (await window.music.call('storageRead')).lists.length === 1)
   const copied = (await read(p)).lists[0]
   assert.notEqual(copied.id, list.id)
   assert.deepEqual(copied.tracks, list.tracks)

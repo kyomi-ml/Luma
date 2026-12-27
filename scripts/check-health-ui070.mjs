@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
 
@@ -95,7 +95,7 @@ await launch(async (p) => {
   assert(await form.locator('button[type=submit]').isDisabled())
   await form.getByLabel('Название подборки').fill(namedRule.name)
   await form.locator('button[type=submit]').click()
-  await p.waitForFunction(async () => (await window.music.call('storageRead')).fileRules?.length === 1)
+  await waitForHost(p, async () => (await window.music.call('storageRead')).fileRules?.length === 1)
   await p.getByLabel('Мои подборки', { exact: true }).selectOption('')
   await results(p, a, b, c)
   await p.getByTitle('Сохранить подборку', { exact: true }).click()
@@ -112,7 +112,7 @@ await launch(async (p) => {
   await editor.getByLabel('Исполнитель').fill('Луна')
   await editor.getByLabel('Альбом').fill('Ночь')
   await editor.locator('button[type=submit]').click()
-  await p.waitForFunction(async () => (await window.music.call('storageRead')).files[1]?.title === 'Север')
+  await waitForHost(p, async () => (await window.music.call('storageRead')).files[1]?.title === 'Север')
   await p.getByLabel('Мои подборки', { exact: true }).selectOption(namedRule.name)
   await results(p, a, b)
   await p.getByTitle('Удалить подборку', { exact: true }).click()

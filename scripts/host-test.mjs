@@ -95,10 +95,10 @@ export async function launch(test, opts = {}) {
 }
 
 // Await the resolved boolean from IPC instead of testing a Promise for truthiness.
-export async function waitForHost(page, predicate, timeout = 9000) {
+export async function waitForHost(page, predicate, arg, { timeout = 9000 } = {}) {
   const end = Date.now() + timeout
   do {
-    if ((await page.evaluate(predicate)) === true) return
+    if ((await page.evaluate(predicate, arg)) === true) return
     await page.waitForTimeout(100)
   } while (Date.now() < end)
   throw new Error('Host state did not reach the expected value')

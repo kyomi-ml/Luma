@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { silentWave } from './fixture.mjs'
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 
 const profile = 'window-' + randomUUID()
 const root = resolve('.cache/v05/qa-' + profile, 'nosociety-music/profile/v5')
@@ -119,7 +119,7 @@ await launch(
     await checkFocus(deep)
     await track(deep).locator('.artButton').click()
     await p.locator('.mainPlay[aria-label="Пауза"]').waitFor()
-    await p.waitForFunction(async (n) => {
+    await waitForHost(p, async (n) => {
       const s = await window.music.call('storageRead')
       return s.position === n && s.queue?.[n]?.id === 'local-' + n && s.queue.length === s.files.length
     }, deep)
@@ -131,7 +131,7 @@ await launch(
     await p.keyboard.press('End')
     await checkFocus(99)
     await p.keyboard.press('Enter')
-    await p.waitForFunction(async () => {
+    await waitForHost(p, async () => {
       const s = await window.music.call('storageRead')
       return s.position === 99 && s.queue?.[99]?.id === 'local-1799' && s.queue.length === 100
     })
@@ -146,7 +146,7 @@ await launch(
     const source = p.getByRole('radio', { name: 'На устройстве', exact: true })
     await source.click()
     assert.equal(await source.getAttribute('aria-checked'), 'true')
-    await p.waitForFunction(async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве')
+    await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве')
     const search = p.getByPlaceholder('Поиск музыки')
     await search.fill('Sample')
     await search.press('Enter')

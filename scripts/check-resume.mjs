@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import { silentWave } from './fixture.mjs'
 import { join, resolve } from 'node:path'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -37,7 +37,7 @@ await launch(async (p) => {
   await p.waitForFunction(() => Number(document.querySelector('[aria-label="Позиция"]').value) > 80)
   await p.locator('.mainPlay').click()
   await p.waitForSelector('.mainPlay[aria-label="Играть"]')
-  await p.waitForFunction(async () => (await window.music.call('storageRead')).resume?.time >= 80)
+  await waitForHost(p, async () => (await window.music.call('storageRead')).resume?.time >= 80)
   stopped = (await p.evaluate(() => window.music.call('storageRead'))).resume.time
   assert(stopped < 85)
 }, opts)

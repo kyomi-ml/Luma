@@ -1,3 +1,4 @@
+import { waitForHost } from './host-test.mjs'
 // Offline test of the release probe with the built UI. No executable or provider.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
@@ -103,6 +104,12 @@ try {
   })
   await assert.rejects(account(cached, true, 250), /Session status mismatch/)
   await assert.rejects(account(cached, false, 250), /Session status mismatch/)
+  await assert.rejects(waitForHost(cached, async () => false, null, { timeout: 250 }), /Host state/)
+  await waitForHost(cached, async (goal) => {
+    window.count = (window.count ?? 0) + 1
+    return window.count === goal
+  }, 3)
+  assert.equal(await cached.evaluate(() => window.count), 3)
   await cached.close()
   console.log('PASS cached offline identity counts as neither verified online nor signed out')
   for (const language of ['ru', 'en'])

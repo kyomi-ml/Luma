@@ -1,4 +1,4 @@
-import { launch } from './host-test.mjs'
+import { launch, waitForHost } from './host-test.mjs'
 import { chooseFolder } from './choose-folder070.mjs'
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
@@ -39,7 +39,7 @@ await launch(async (p, ctx, root, pid) => {
   await hz.focus()
   await p.keyboard.press('ArrowRight')
   assert.equal(await hz.inputValue(),'1001')
-  await p.waitForFunction(async()=> (await window.music.call('storageRead')).eq?.peq?.[0]?.hz===1001)
+  await waitForHost(p, async()=> (await window.music.call('storageRead')).eq?.peq?.[0]?.hz===1001)
   console.log('PASS guest start, native layout export and import, signal path and PEQ write')
 },opts)
 await launch(async p=>{
