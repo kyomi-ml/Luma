@@ -103,13 +103,19 @@ export function helpers({ utilityProcess, root, send }) {
   let child, owner, waiting, timer
   const audio = wasapi(root, send)
   const rpc = presence()
-  function cancel() {
+  const stopped = (code) => Object.assign(Error('Обработка остановлена'), { code })
+  function cancel(reason = 'AI_CANCELLED') {
     clearTimeout(timer)
     const job = child
     child = null
-    job?.kill()
-    waiting?.reject(Error('Обработка остановлена'))
+    owner = null
+    waiting?.reject(stopped(reason))
     waiting = null
+    try {
+      job?.kill()
+    } catch {
+      // The process may already be gone. The request has been settled.
+    }
   }
   return {
     cleanup() {
@@ -123,23 +129,34 @@ export function helpers({ utilityProcess, root, send }) {
         if (!kind || kind === owner) cancel()
       },
       infer(kind, data) {
-        if (waiting || (child && kind !== owner)) throw Error('Дождитесь окончания обработки')
+        if (waiting) throw Object.assign(Error('Дождитесь окончания обработки'), { code: 'AI_BUSY' })
         if (
           kind === 'split'
             ? !(data instanceof Float32Array && data.length === 687960)
             : kind !== 'translate' || typeof data !== 'string' || data.length > 500
         )
           throw Error('Недопустимый формат')
+        // An idle process may still hold the previous model during the warm period.
+        // Rotate it before loading a different model. A late exit belongs to the old process.
+        if (child && kind !== owner) cancel()
         if (!child) {
-          const job = utilityProcess.fork(join(root, 'infer.cjs'), [], {
-            serviceName: 'noctlume audio',
-            stdio: 'ignore',
-          })
+          let job
+          try {
+            job = utilityProcess.fork(join(root, 'infer.cjs'), [], {
+              serviceName: 'noctlume audio',
+              stdio: 'ignore',
+            })
+          } catch {
+            return Promise.reject(stopped('AI_EXIT'))
+          }
           child = job
           owner = kind
-          job.on('exit', () => {
-            if (child === job) cancel()
-          })
+          const failed = () => {
+            if (child === job) cancel('AI_EXIT')
+          }
+          job.on('error', failed)
+          job.on('exit', failed)
+          job.on('disconnect', failed)
           job.on('message', (msg) => {
             if (child !== job || !waiting) return
             const req = waiting
@@ -147,7 +164,7 @@ export function helpers({ utilityProcess, root, send }) {
             clearTimeout(timer)
             if (msg.error) {
               cancel()
-              req.reject(Error('Не удалось запустить локальную модель'))
+              req.reject(Object.assign(Error('Не удалось запустить локальную модель'), { code: 'AI_LOAD' }))
               return
             }
             timer = setTimeout(cancel, 20000)
@@ -155,10 +172,21 @@ export function helpers({ utilityProcess, root, send }) {
           })
         }
         clearTimeout(timer)
-        timer = setTimeout(cancel, 120000)
+        timer = setTimeout(() => cancel('AI_TIMEOUT'), 120000)
         return new Promise((resolve, reject) => {
-          waiting = { resolve, reject }
-          child.postMessage({ kind, data })
+          const request = { resolve, reject }
+          waiting = request
+          // A send callback may arrive after the next request has reused this worker.
+          const failed = () => {
+            if (waiting === request) cancel('AI_EXIT')
+          }
+          try {
+            child.postMessage({ kind, data }, (error) => {
+              if (error) failed()
+            })
+          } catch {
+            failed()
+          }
         })
       },
       exclusive: audio.exclusive,

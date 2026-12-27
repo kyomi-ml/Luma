@@ -1,5 +1,25 @@
 # История выпусков
 
+## 2.0.0 · Своя медиатека, персональная главная и английский интерфейс
+
+[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Offline.exe)
+
+Добавьте папку в **Мои файлы** и запустите любой трек. Для локальной музыки регистрация не нужна. Файлы остаются на вашем компьютере, пока вы сами не включите передачу в облако.
+
+### Что попробовать после обновления
+
+- На **Главной** расставьте разделы, сохраните раскладку и добавьте [виджет из JSON](https://github.com/kyomi-ml/noctlume/blob/v2.0.0/docs/WIDGETS.md). Перед добавлением можно проверить доступные ему действия.
+- Откройте **Sense**, чтобы собрать очередь на время из своих записей. Сценарий можно сохранить. Фразы обрабатываются локально на русском языке.
+- Нажмите **Мини-плеер**, чтобы оставить **Island** поверх других окон. В настройках звука доступны путь сигнала, ReplayGain и до шести дополнительных полос параметрического эквалайзера.
+- В **Статистика → Открыть Replay** выберите период и сохраните карточку PNG. Имена исполнителей и названия треков на неё не попадают.
+- Для приглашённых пользователей облака доступен обмен личными плейлистами. Включите его отдельно на каждом ПК. Отправка своих аудиофайлов управляется другим переключателем. Очередь и позицию по-прежнему можно перенести вручную.
+- В **Настройки → Интерфейс → Язык интерфейса** выберите **English**. Язык меняется сразу и сохраняется после перезапуска. В бета-переводе часть сообщений остаётся на русском.
+- Исправлено переключение между переводом текста и разделением вокала после завершения предыдущей задачи.
+
+### English
+
+Open **Настройки → Интерфейс → Язык интерфейса → English** to switch languages. Add your own files for offline listening, open **Sense** to build a mix and use **Mini player** to keep playback controls on top. English is in beta. Some messages are still in Russian. [English guide and downloads](https://github.com/kyomi-ml/noctlume/blob/v2.0.0/README.en.md).
+
 ## 1.7.0 · Island, Sense и Replay
 
 [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.7.0/noctlume-1.7.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v1.7.0/noctlume-1.7.0-Setup.exe)

@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useRef, useState } from 'react'
 import { FileInput, FileOutput } from 'lucide-react'
 import { Button, Modal } from './panels'
@@ -27,7 +28,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
       await writer.flush()
       if (exporting) {
         const keys = list.tracks.map((t) => t.file).filter((key) => known.has(key))
-        if (!keys.length) return fail('В плейлисте нет записей из раздела «Мои файлы».')
+        if (!keys.length) return fail(tr("В плейлисте нет записей из раздела «Мои файлы»."))
         const result = await call('playlistExport', { format, keys })
         if (!result) return
         open(false)
@@ -37,7 +38,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
         if (!result) return
         const rows = result.keys.map((key) => known.get(key)).filter(Boolean)
         if (!rows.length)
-          return fail('Совпадений нет. Добавьте исходные записи в «Мои файлы» и повторите импорт.')
+          return fail(tr("Совпадений нет. Добавьте исходные записи в «Мои файлы» и повторите импорт."))
         saveList(result.title, rows)
         notice(
           'Добавлено в «' +
@@ -57,9 +58,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
   return (
     <>
       <div className="hrow actions">
-        <Button icon={FileInput} disabled={busy} onClick={() => perform(false)}>
-          Импорт плейлиста
-        </Button>
+        <Button icon={FileInput} disabled={busy} onClick={() => perform(false)}>{tr("Импорт плейлиста")}</Button>
         <Button
           icon={FileOutput}
           disabled={busy || !lists.length}
@@ -67,9 +66,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
             fail('')
             open(true)
           }}
-        >
-          Экспорт плейлиста
-        </Button>
+        >{tr("Экспорт плейлиста")}</Button>
       </div>
       {!dialog &&
         (error ? (
@@ -77,13 +74,13 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
         ) : (
           <p className="muted" role="status">
             {busy
-              ? 'Читаем плейлист…'
-              : 'M3U, M3U8 и XSPF · Только записи из «Моих файлов». Ссылки на музыку из сети пропускаются.'}
+              ? tr("Читаем плейлист…")
+              : tr("M3U, M3U8 и XSPF · Только записи из «Моих файлов». Ссылки на музыку из сети пропускаются.")}
           </p>
         ))}
       {dialog && (
         <Modal
-          title="Экспорт плейлиста"
+          title={tr("Экспорт плейлиста")}
           close={() => {
             if (!pending.current) {
               fail('')
@@ -91,9 +88,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
             }
           }}
         >
-          <label className="field">
-            Плейлист
-            <select
+          <label className="field">{tr("Плейлист")}<select
               value={list?.id || ''}
               disabled={busy}
               onChange={(e) => {
@@ -109,20 +104,16 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
               ))}
             </select>
           </label>
-          <label className="field">
-            Формат
-            <select value={format} disabled={busy} onChange={(e) => choose(e.target.value)}>
+          <label className="field">{tr("Формат")}<select value={format} disabled={busy} onChange={(e) => choose(e.target.value)}>
               <option value="m3u8">M3U8 · UTF-8</option>
               <option value="m3u">M3U · UTF-8</option>
               <option value="xspf">XSPF</option>
             </select>
           </label>
-          <p>
-            Плейлист сохранит пути к локальным файлам. Для записей на другом диске в нём будет полный путь.
-          </p>
+          <p>{tr("Плейлист сохранит пути к локальным файлам. Для записей на другом диске в нём будет полный путь.")}</p>
           {error && <p role="alert">{error}</p>}
           <Button primary disabled={busy || !list?.tracks.length} onClick={() => perform(true)}>
-            {busy ? 'Сохраняем…' : 'Сохранить как…'}
+            {busy ? tr("Сохраняем…") : tr("Сохранить как…")}
           </Button>
         </Modal>
       )}

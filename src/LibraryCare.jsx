@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useState, useEffect, useRef } from 'react'
 import {
   Archive,
@@ -65,7 +66,7 @@ export function Backups({ close, name }) {
   }, [])
   return (
     <Modal
-      title="Резервные копии"
+      title={tr("Резервные копии")}
       wide
       close={() => {
         if (!busy) {
@@ -78,23 +79,21 @@ export function Backups({ close, name }) {
         {confirm ? (
           <>
             <h3>
-              {confirm.action === 'restore' ? 'Восстановить профиль «' + name + '»?' : 'Удалить эту копию?'}
+              {confirm.action === 'restore' ? tr("Восстановить профиль «") + name + '»?' : tr("Удалить эту копию?")}
             </h3>
             <p>
-              {confirm.row.damaged ? 'Повреждённая копия' : when(confirm.row.createdAt)} ·{' '}
+              {confirm.row.damaged ? tr("Повреждённая копия") : when(confirm.row.createdAt)} ·{' '}
               {bytes(confirm.row.bytes)}
             </p>
             <p>
               {confirm.action === 'restore'
-                ? 'Сначала сохраним текущее состояние. Плеер перезапустит интерфейс, вернёт личные настройки, историю, очередь и плейлисты. Доступ к плейлистам нужно будет открыть заново. Текущие пути к музыке сохранятся.'
-                : 'Восстановить удалённую копию будет нельзя. Текущая медиатека и файлы останутся на месте.'}
+                ? tr("Сначала сохраним текущее состояние. Плеер перезапустит интерфейс, вернёт личные настройки, историю, очередь и плейлисты. Доступ к плейлистам нужно будет открыть заново. Текущие пути к музыке сохранятся.")
+                : tr("Восстановить удалённую копию будет нельзя. Текущая медиатека и файлы останутся на месте.")}
             </p>
             <div className="careActions">
-              <Button disabled={busy} onClick={() => ask(null)}>
-                Отмена
-              </Button>
+              <Button disabled={busy} onClick={() => ask(null)}>{tr("Отмена")}</Button>
               <Button primary disabled={busy} onClick={() => act(confirm.action, confirm.row.id)}>
-                {confirm.action === 'restore' ? 'Восстановить' : 'Удалить'}
+                {confirm.action === 'restore' ? tr("Восстановить") : tr("Удалить")}
               </Button>
             </div>
           </>
@@ -102,43 +101,38 @@ export function Backups({ close, name }) {
           <>
             <div className="backupHead">
               <div className="grow">
-                <h3>Профиль «{name}»</h3>
-                <p>
-                  Копии хранятся на этом компьютере. В них входят списки, очередь, история, настройки и ссылки
-                  на ваши файлы. Аудиофайлы и данные входа в копию не входят.
-                </p>
+                <h3>{tr("Профиль «")}{name}»</h3>
+                <p>{tr("Копии хранятся на этом компьютере. В них входят списки, очередь, история, настройки и ссылки на ваши файлы. Аудиофайлы и данные входа в копию не входят.")}</p>
               </div>
-              <Button icon={Archive} primary disabled={busy} onClick={() => act('create')}>
-                Создать копию
-              </Button>
+              <Button icon={Archive} primary disabled={busy} onClick={() => act('create')}>{tr("Создать копию")}</Button>
             </div>
-            {rows?.length === 0 && <p>Пока нет сохранённых копий.</p>}
+            {rows?.length === 0 && <p>{tr("Пока нет сохранённых копий.")}</p>}
             {rows?.map((row) => (
               <div key={row.id} className="backupRow">
                 <ArchiveRestore size={19} />
                 <div className="grow">
-                  <strong>{row.damaged ? 'Повреждённая копия' : when(row.createdAt)}</strong>
+                  <strong>{row.damaged ? tr("Повреждённая копия") : when(row.createdAt)}</strong>
                   <small>
                     {row.damaged
-                      ? 'Проверка не пройдена'
+                      ? tr("Проверка не пройдена")
                       : (row.automatic ? 'До восстановления' : 'Вручную') +
-                        ' · Плейлисты ' +
+                        tr(" · Плейлисты ") +
                         row.lists +
-                        ' · Файлы ' +
+                        tr(" · Файлы ") +
                         row.files +
-                        ' · В очереди ' +
+                        tr(" · В очереди ") +
                         row.queue}{' '}
                     · {bytes(row.bytes)}
                   </small>
                 </div>
                 <IconButton
-                  title="Восстановить копию"
+                  title={tr("Восстановить копию")}
                   icon={RotateCcw}
                   disabled={busy || row.damaged}
                   onClick={() => ask({ action: 'restore', row })}
                 />
                 <IconButton
-                  title="Удалить копию"
+                  title={tr("Удалить копию")}
                   icon={Trash2}
                   disabled={busy}
                   onClick={() => ask({ action: 'delete', row })}
@@ -147,10 +141,10 @@ export function Backups({ close, name }) {
             ))}
           </>
         )}
-        {busy && <p role="status">Работаем с копиями…</p>}
+        {busy && <p role="status">{tr("Работаем с копиями…")}</p>}
         {error && (
           <div role="alert">
-            {error} {!confirm && <Button onClick={() => act('list')}>Обновить</Button>}
+            {error} {!confirm && <Button onClick={() => act('list')}>{tr("Обновить")}</Button>}
           </div>
         )}
       </div>
@@ -190,7 +184,7 @@ export function useLibraryScan({ setFiles, notice }) {
       if (event === 'service-ready') {
         down(null)
         load()
-        notice('Фоновая служба восстановлена')
+        notice(tr("Фоновая служба восстановлена"))
       }
     })
   }, [])
@@ -202,7 +196,7 @@ export function useLibraryScan({ setFiles, notice }) {
         const next = await call('libraryStep', { id: job.id })
         if (seq.current !== n) return
         save(next)
-        if (next?.stage === 'review') notice('Проверка папки завершена. Результат в разделе «Мои файлы».')
+        if (next?.stage === 'review') notice(tr("Проверка папки завершена. Результат в разделе «Мои файлы»."))
       } catch (e) {
         if (seq.current === n) fail(e.message)
       }
@@ -302,37 +296,33 @@ export function ReindexTags({ files, replaceFiles, close, notice }) {
     close()
   }
   return (
-    <Modal title="Обновить теги альбомов" close={cancel}>
-      <p>
-        Прочитаем недостающие номера дисков и треков, исполнителей альбомов, годы и сведения о сборниках.
-        Изменения увидят все профили на этом ПК. Ваши правки и файлы останутся без изменений.
-      </p>
+    <Modal title={tr("Обновить теги альбомов")} close={cancel}>
+      <p>{tr("Прочитаем недостающие номера дисков и треков, исполнителей альбомов, годы и сведения о сборниках. Изменения увидят все профили на этом ПК. Ваши правки и файлы останутся без изменений.")}</p>
       {progress !== null && (
-        <div role="status">
-          Прочитано · {progress} из {files.length}
-          <progress aria-label="Чтение тегов" value={progress} max={files.length} />
+        <div role="status">{tr("Прочитано · ")}{progress}{tr(" из ")}{files.length}
+          <progress aria-label={tr("Чтение тегов")} value={progress} max={files.length} />
         </div>
       )}
       {preview && (
         <>
-          <h3>Записей к обновлению · {preview.patches.size}</h3>
+          <h3>{tr("Записей к обновлению · ")}{preview.patches.size}</h3>
           {Object.entries(preview.counts).map(([field, count]) => (
             <div className="field" key={field}>{labels[field]}<strong>{count}</strong></div>
           ))}
-          {!!preview.skipped && <p>Не удалось прочитать · {preview.skipped}. Эти записи пропустим.</p>}
-          {!preview.patches.size && <p>Новых тегов нет.</p>}
+          {!!preview.skipped && <p>{tr("Не удалось прочитать · ")}{preview.skipped}{tr(". Эти записи пропустим.")}</p>}
+          {!preview.patches.size && <p>{tr("Новых тегов нет.")}</p>}
         </>
       )}
       {error && <p role="alert">{error}</p>}
       <div className="careActions">
-        <Button disabled={saving} onClick={cancel}>{progress === null ? 'Закрыть' : 'Отменить'}</Button>
+        <Button disabled={saving} onClick={cancel}>{progress === null ? tr("Закрыть") : tr("Отменить")}</Button>
         {progress === null && (
           <Button primary={!preview?.patches.size} disabled={saving} onClick={check}>
-            {preview || error ? 'Проверить снова' : 'Проверить'}
+            {preview || error ? tr("Проверить снова") : tr("Проверить")}
           </Button>
         )}
         {!!preview?.patches.size && (
-          <Button primary disabled={saving} onClick={apply}>{saving ? 'Сохранение…' : 'Применить'}</Button>
+          <Button primary disabled={saving} onClick={apply}>{saving ? tr("Сохранение…") : tr("Применить")}</Button>
         )}
       </div>
     </Modal>
@@ -359,50 +349,42 @@ export function FolderTools({ scan, health, owner, reindex }) {
           icon={FolderPlus}
           disabled={!!job || busy || !!offline}
           onClick={() => action('libraryChoose', { mode: 'add' })}
-        >
-          Добавить папку
-        </Button>
+        >{tr("Добавить папку")}</Button>
         <Button
           icon={FolderSearch}
           disabled={!!job || busy || !!offline}
           onClick={() => action('libraryChoose', { mode: 'repair' })}
-        >
-          Найти перемещённые
-        </Button>
-        <Button icon={LibraryBig} disabled={busy} onClick={health}>
-          Проверка медиатеки
-        </Button>
+        >{tr("Найти перемещённые")}</Button>
+        <Button icon={LibraryBig} disabled={busy} onClick={health}>{tr("Проверка медиатеки")}</Button>
         {reindex && (
-          <Button icon={RotateCcw} disabled={!!job || busy || !!offline} onClick={reindex}>
-            Обновить теги альбомов
-          </Button>
+          <Button icon={RotateCcw} disabled={!!job || busy || !!offline} onClick={reindex}>{tr("Обновить теги альбомов")}</Button>
         )}
       </div>
       {job && (
-        <section className="scanCard panel" aria-label="Проверка папки">
+        <section className="scanCard panel" aria-label={tr("Проверка папки")}>
           <div className="scanLine">
             <div className="grow">
               <strong>
-                {repair ? 'Поиск файлов' : 'Добавление папки'} · {job.folder}
+                {repair ? tr("Поиск файлов") : tr("Добавление папки")} · {job.folder}
               </strong>
               <small role="status">
                 {offline
-                  ? 'Ждём фоновую службу'
+                  ? tr("Ждём фоновую службу")
                   : job.paused
-                    ? 'Приостановлено'
+                    ? tr("Приостановлено")
                     : review
-                      ? 'Проверка завершена'
+                      ? tr("Проверка завершена")
                       : job.stage === 'list'
-                        ? 'Ищем музыку во вложенных папках'
+                        ? tr("Ищем музыку во вложенных папках")
                         : job.stage === 'compare'
-                          ? 'Сверяем медиатеку'
-                          : 'Читаем файлы'}
-                {job.total > 0 ? ' · ' + job.done + ' из ' + job.total : ''}
+                          ? tr("Сверяем медиатеку")
+                          : tr("Читаем файлы")}
+                {job.total > 0 ? ' · ' + job.done + tr(" из ") + job.total : ''}
               </small>
             </div>
             {!review && !error && (
               <IconButton
-                title={job.paused ? 'Продолжить проверку' : 'Приостановить проверку'}
+                title={job.paused ? tr("Продолжить проверку") : tr("Приостановить проверку")}
                 disabled={busy || !!offline}
                 icon={job.paused ? Play : Pause}
                 onClick={() => action('libraryPause', { paused: !job.paused })}
@@ -411,47 +393,41 @@ export function FolderTools({ scan, health, owner, reindex }) {
           </div>
           {!review && (
             <progress
-              aria-label="Ход проверки"
+              aria-label={tr("Ход проверки")}
               value={job.total ? job.done : undefined}
               max={job.total || 1}
             />
           )}
           {scan.checking && (
-            <p role="status">
-              Сверяем файлы · {scan.checking.done} из {scan.checking.total}
+            <p role="status">{tr("Сверяем файлы · ")}{scan.checking.done}{tr(" из ")}{scan.checking.total}
             </p>
           )}
           {review && (
             <>
               <p>
                 {repair
-                  ? 'Недоступно в медиатеке · ' + job.missing + ' · Совпадает содержимое · ' + verified
-                  : 'Новых треков · ' + job.matched + ' · Уже добавлено · ' + job.duplicates}
-                {job.skipped > 0 && ' · Пропущено · ' + job.skipped}
+                  ? tr("Недоступно в медиатеке · ") + job.missing + tr(" · Совпадает содержимое · ") + verified
+                  : tr("Новых треков · ") + job.matched + tr(" · Уже добавлено · ") + job.duplicates}
+                {job.skipped > 0 && tr(" · Пропущено · ") + job.skipped}
               </p>
               {job.ambiguous > 0 && (
                 <p>
                   {repair
-                    ? 'Неоднозначные совпадения оставим без изменений'
-                    : 'Возможные перемещения пропущены. Для них используйте «Найти перемещённые»'}{' '}
+                    ? tr("Неоднозначные совпадения оставим без изменений")
+                    : tr("Возможные перемещения пропущены. Для них используйте «Найти перемещённые»")}{' '}
                   · {job.ambiguous}
                 </p>
               )}
               {!repair && job.matched > 0 && (
                 <p>
                   {job.inherited
-                    ? 'Владелец подключённой папки останется прежним.'
-                    : 'Новые файлы закрепятся за профилем «' +
+                    ? tr("Владелец подключённой папки останется прежним.")
+                    : tr("Новые файлы закрепятся за профилем «") +
                       owner +
-                      '». У ранее подключённых папок сохранится владелец.'}{' '}
-                  Файлы доступны всем локальным профилям.
-                </p>
+                      tr("». У ранее подключённых папок сохранится владелец.")}{' '}{tr("Файлы доступны всем локальным профилям.")}</p>
               )}
               {repair && matches.length > verified && (
-                <p>
-                  Для старых записей без контрольной суммы проверьте название и отметьте нужные совпадения
-                  вручную.
-                </p>
+                <p>{tr("Для старых записей без контрольной суммы проверьте название и отметьте нужные совпадения вручную.")}</p>
               )}
               {matches.slice(0, limit).map((m) => (
                 <label key={m.key} className="scanMatch">
@@ -470,10 +446,10 @@ export function FolderTools({ scan, health, owner, reindex }) {
                     {m.from}
                     {m.from !== m.to && ' → ' + m.to}
                   </span>
-                  <small>{m.verified ? 'По содержимому' : 'Только имя'}</small>
+                  <small>{m.verified ? tr("По содержимому") : tr("Только имя")}</small>
                 </label>
               ))}
-              {matches.length > limit && <Button onClick={() => more(limit + 50)}>Показать ещё</Button>}
+              {matches.length > limit && <Button onClick={() => more(limit + 50)}>{tr("Показать ещё")}</Button>}
             </>
           )}
           <div className="careActions">
@@ -483,11 +459,11 @@ export function FolderTools({ scan, health, owner, reindex }) {
                 disabled={busy || !!offline || !changes}
                 onClick={() => action('libraryApply', { allow: checked })}
               >
-                {repair ? 'Обновить пути' : 'Добавить в медиатеку'} · {changes}
+                {repair ? tr("Обновить пути") : tr("Добавить в медиатеку")} · {changes}
               </Button>
             )}
             <Button disabled={busy} onClick={() => action('libraryCancel')}>
-              {review && !job.matched ? 'Готово' : 'Отменить проверку'}
+              {review && !job.matched ? tr("Готово") : tr("Отменить проверку")}
             </Button>
           </div>
         </section>
@@ -495,9 +471,7 @@ export function FolderTools({ scan, health, owner, reindex }) {
       {error && (
         <p role="alert">
           {error}{' '}
-          <button className="link" onClick={load}>
-            Повторить
-          </button>
+          <button className="link" onClick={load}>{tr("Повторить")}</button>
         </p>
       )}
     </div>
@@ -509,9 +483,9 @@ export function ServiceStatus({ offline }) {
   return (
     <div className="toast serviceStatus" role="status">
       {offline.retrying
-        ? 'Восстанавливаем фоновую службу · ' + offline.attempt + ' из 5'
-        : 'Фоновая служба остановлена'}
-      {!offline.retrying && <Button onClick={() => call('serviceRetry')}>Запустить снова</Button>}
+        ? tr("Восстанавливаем фоновую службу · ") + offline.attempt + tr(" из 5")
+        : tr("Фоновая служба остановлена")}
+      {!offline.retrying && <Button onClick={() => call('serviceRetry')}>{tr("Запустить снова")}</Button>}
     </div>
   )
 }

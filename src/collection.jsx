@@ -1,3 +1,4 @@
+import { tr, uiLocale } from './uiText.mjs'
 import { ModelManager } from './Models'
 import { useEffect, useRef, useState, useMemo } from 'react'
 import {
@@ -39,8 +40,8 @@ export function useIntegrations(p, settings, notice) {
       await engine.exclusive(value, (restored) => {
         setExclusive(false)
         notice(restored
-          ? 'WASAPI отключён. Восстановлен обычный звук.'
-          : 'Не удалось вернуть обычный вывод. Проверьте устройство Windows и перезапустите плеер.')
+          ? tr('WASAPI отключён. Восстановлен обычный звук.')
+          : tr('Не удалось вернуть обычный вывод. Проверьте устройство Windows и перезапустите плеер.'))
       })
       setExclusive(value)
     } catch (e) {
@@ -95,19 +96,19 @@ export function PresenceSettings({ settings, change, integration }) {
         <input
           className="filter"
           inputMode="numeric"
-          placeholder="ID приложения Discord"
+          placeholder={tr("ID приложения Discord")}
           value={settings.clientId || ''}
           maxLength={20}
           onChange={(e) => change({ clientId: e.target.value.replace(/\D/g, '') })}
         />
       </label>
       <Switch
-        label="Показывать трек и исполнителя в Discord"
+        label={tr("Показывать трек и исполнителя в Discord")}
         value={settings.discord}
         onChange={(discord) => change({ discord })}
       />
       <small className="muted">
-        {integration.status || 'Для подключения нужен запущенный Discord и ID вашего приложения Discord.'}
+        {tr(integration.status) || tr("Для подключения нужен запущенный Discord и ID вашего приложения Discord.")}
       </small>
     </>
   )
@@ -118,8 +119,7 @@ export function StemControls({ stems, p }) {
   return (
     <section className="panel deck">
       <h2>
-        <AudioLines /> Разделение дорожек
-      </h2>
+        <AudioLines />{tr(" Разделение дорожек")}</h2>
       {mix ? (
         <>
           <div className="hrow presets">
@@ -133,13 +133,13 @@ export function StemControls({ stems, p }) {
                 className={v.join() === mix.join() ? 'picked' : ''}
                 onClick={() => change(v)}
               >
-                {label}
+                {tr(label)}
               </button>
             ))}
           </div>
           {labels.map((label, i) => (
             <label className="field stem" key={label}>
-              <span>{label}</span>
+              <span>{tr(label)}</span>
               <input
                 type="range"
                 min="0"
@@ -151,23 +151,20 @@ export function StemControls({ stems, p }) {
               <small>{Math.round(mix[i] * 100)}%</small>
             </label>
           ))}
-          <Button onClick={release}>Освободить память</Button>
+          <Button onClick={release}>{tr("Освободить память")}</Button>
         </>
       ) : progress !== null ? (
         <>
-          <p role="status">Разделение · {progress}%</p>
+          <p role="status">{tr("Разделение · ")}{progress}%</p>
           <progress value={progress} max="100" />
-          <Button onClick={release}>Отменить</Button>
+          <Button onClick={release}>{tr("Отменить")}</Button>
         </>
       ) : (
         <>
-          <p>
-            Голос, ударные, бас и остальные инструменты. До 6 минут на трек. Расчёт на этом компьютере займёт
-            время и увеличит расход памяти.
-          </p>
+          <p>{tr("Голос, ударные, бас и остальные инструменты. До 6 минут на трек. Расчёт на этом компьютере займёт время и увеличит расход памяти.")}</p>
           <ModelManager kind="split">
           <Button icon={AudioLines} primary disabled={!p.active || !p.duration || p.loading} onClick={split}>
-            {p.active ? 'Разделить трек' : 'Сначала включите трек'}
+            {p.active ? tr("Разделить трек") : tr("Сначала включите трек")}
           </Button>
           </ModelManager>
         </>
@@ -190,15 +187,15 @@ export function Versions({ track, entry, patch, selected, choose }) {
       ].map(([id, title, ok]) => (
         <button key={id} disabled={!ok} onClick={() => choose(id)}>
           <Music2 />
-          {title}
-          {(selected || '') === id ? <Check /> : !ok ? <small>Нет записи</small> : null}
+          {tr(title)}
+          {(selected || '') === id ? <Check /> : !ok ? <small>{tr("Нет записи")}</small> : null}
         </button>
       ))}
-      <small>Для своей версии укажите аудиофайл через «Подменить».</small>
+      <small>{tr("Для своей версии укажите аудиофайл через «Подменить».")}</small>
     </div>
   )
 }
-function ListeningCalendar({ journal, today, selected, pick }) {
+function ListeningCalendar({ journal, today, selected, pick, locale }) {
   const [month, setMonth] = useState(() => monthAt(today))
   const days = useMemo(() => startsInMonth(journal, month), [journal, month])
   const first = (new Date(month).getDay() + 6) % 7
@@ -208,14 +205,14 @@ function ListeningCalendar({ journal, today, selected, pick }) {
     pick(null)
   }
   return (
-    <section className="panel listeningCalendar" aria-label="Музыкальный календарь">
+    <section className="panel listeningCalendar" aria-label={tr("Музыкальный календарь")}>
       <div className="section">
-        <h2>Календарь</h2>
+        <h2>{tr("Календарь")}</h2>
         <div className="hrow">
-          <IconButton title="Предыдущий месяц" icon={ChevronLeft} onClick={() => shift(-1)} />
-          <strong>{new Date(month).toLocaleDateString('ru', { month: 'long', year: 'numeric' })}</strong>
+          <IconButton title={tr("Предыдущий месяц")} icon={ChevronLeft} onClick={() => shift(-1)} />
+          <strong>{new Date(month).toLocaleDateString(locale, { month: 'long', year: 'numeric' })}</strong>
           <IconButton
-            title="Следующий месяц"
+            title={tr("Следующий месяц")}
             icon={ChevronRight}
             disabled={month >= monthAt(today)}
             onClick={() => shift(1)}
@@ -224,10 +221,10 @@ function ListeningCalendar({ journal, today, selected, pick }) {
       </div>
       <div className="listeningDays">
         {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d) => (
-          <small key={d}>{d}</small>
+          <small key={d}>{tr(d)}</small>
         ))}
         {days.map(({ at, count }, i) => {
-          const label = new Date(at).toLocaleDateString('ru') + ' · запусков ' + count
+          const label = new Date(at).toLocaleDateString(locale) + tr(' · запусков ') + count
           return (
             <button
               key={at}
@@ -248,12 +245,13 @@ function ListeningCalendar({ journal, today, selected, pick }) {
           )
         })}
       </div>
-      <small>Число запусков по дням. Выберите дату для подробностей.</small>
+      <small>{tr("Число запусков по дням. Выберите дату для подробностей.")}</small>
     </section>
   )
 }
 
 export function Stats({ p, settings, show }) {
+  const locale = uiLocale()
   const [time, report] = useState(null)
   const [period, set] = useState('Год'),
     [year, choose] = useState(new Date().getFullYear()),
@@ -302,7 +300,7 @@ export function Stats({ p, settings, show }) {
     [today, p.journal],
   )
   const heading =
-    selected !== null ? new Date(selected).toLocaleDateString('ru') : period === 'Год' ? year : period
+    selected !== null ? new Date(selected).toLocaleDateString(locale) : period === 'Год' ? year : tr(period)
   const cards = [
     [result.total, 'запусков треков'],
     [result.artists[0]?.[0], 'исполнитель периода'],
@@ -314,66 +312,64 @@ export function Stats({ p, settings, show }) {
   return (
     <div className="workshop">
       <div className="section" style={{ flexWrap: 'wrap' }}>
-        <h1>Статистика</h1>
+        <h1>{tr("Статистика")}</h1>
         {selected === null && period === 'Год' && (
-          <select aria-label="Год статистики" value={year} onChange={(e) => choose(+e.target.value)}>
+          <select aria-label={tr("Год статистики")} value={year} onChange={(e) => choose(+e.target.value)}>
             {years.map((n) => (
               <option key={n}>{n}</option>
             ))}
           </select>
         )}
-        <Button onClick={() => show({ kind: 'replay', period, year, selected })}>Открыть Replay</Button>
+        <Button onClick={() => show({ kind: 'replay', period, year, selected })}>{tr("Открыть Replay")}</Button>
       </div>
       {selected === null ? (
         <Tabs
           values={periods}
-          label="Период"
+          label={tr("Период")}
           value={period}
           onChange={set}
         />
       ) : (
         <div className="section">
           <strong>{heading}</strong>
-          <button className="link" onClick={() => pick(null)}>
-            Вернуться к периодам
-          </button>
+          <button className="link" onClick={() => pick(null)}>{tr("Вернуться к периодам")}</button>
         </div>
       )}
-      {settings.privateMode && <p>Приватный режим включён. Новые прослушивания не учитываются.</p>}
+      {settings.privateMode && <p>{tr("Приватный режим включён. Новые прослушивания не учитываются.")}</p>}
       <div className="listeningSummary listeningTotals">
         <div>
-          <strong>{result.total.toLocaleString('ru')}</strong>
-          <small>Запуски за период</small>
+          <strong>{result.total.toLocaleString(locale)}</strong>
+          <small>{tr("Запуски за период")}</small>
         </div>
         <div>
           <strong>
             {time?.error
-              ? 'Ошибка'
+              ? tr("Ошибка")
               : time
                 ? !time.ms && result.total
                   ? '—'
                   : time.ms >= 60000
-                    ? Math.floor(time.ms / 60000).toLocaleString('ru') + ' мин'
-                    : Math.floor(time.ms / 1000) + ' с'
+                    ? Math.floor(time.ms / 60000).toLocaleString(locale) + tr(" мин")
+                    : Math.floor(time.ms / 1000) + tr(" с")
                 : '…'}
           </strong>
           <small>
             {time?.since
-              ? 'Время воспроизведения с ' +
-                new Date(Math.max(time.since, bounds.from)).toLocaleDateString('ru')
-              : 'Время воспроизведения'}
+              ? tr("Время воспроизведения с ") +
+                new Date(Math.max(time.since, bounds.from)).toLocaleDateString(locale)
+              : tr("Время воспроизведения")}
           </small>
         </div>
         <div>
-          <strong>{measured ? skipped.toLocaleString('ru') : '—'}</strong>
+          <strong>{measured ? skipped.toLocaleString(locale) : '—'}</strong>
           <small>
             {measured
-              ? 'Пропуски · из ' + measured.toLocaleString('ru') + ' запусков'
-              : 'Нет данных о пропусках'}
+              ? tr("Пропуски · из ") + measured.toLocaleString(locale) + tr(" запусков")
+              : tr("Нет данных о пропусках")}
           </small>
         </div>
       </div>
-      <ListeningCalendar journal={p.journal} today={today} selected={selected} pick={pick} />
+      <ListeningCalendar journal={p.journal} today={today} selected={selected} pick={pick} locale={locale} />
       {result.total ? (
         <>
           <button className="panel recap" onClick={() => flip((slide + 1) % cards.length)}>
@@ -381,7 +377,7 @@ export function Stats({ p, settings, show }) {
               noctlume / {heading} · {slide + 1} / 6
             </small>
             <strong>{cards[slide][0]}</strong>
-            <span>{cards[slide][1]} →</span>
+            <span>{tr(cards[slide][1])} →</span>
           </button>
           <div className="collectionGrid">
             {[
@@ -389,7 +385,7 @@ export function Stats({ p, settings, show }) {
               ['Исполнители', result.artists],
             ].map(([label, rows]) => (
               <section className="panel deck" key={label}>
-                <h2>{label}</h2>
+                <h2>{tr(label)}</h2>
                 {rows.map(([name, count]) => (
                   <div
                     key={name}
@@ -405,13 +401,10 @@ export function Stats({ p, settings, show }) {
               </section>
             ))}
           </div>
-          <p>
-            По локальной истории, до 12 000 запусков. Пропуск учитывается при переходе вперёд более чем за три
-            секунды до конца. Для старых записей время и пропуски могут быть неизвестны.
-          </p>
+          <p>{tr("По локальной истории, до 12 000 запусков. Пропуск учитывается при переходе вперёд более чем за три секунды до конца. Для старых записей время и пропуски могут быть неизвестны.")}</p>
         </>
       ) : (
-        <div className="empty">В этом периоде нет запусков треков</div>
+        <div className="empty">{tr("В этом периоде нет запусков треков")}</div>
       )}
     </div>
   )
@@ -460,17 +453,17 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
   const lossless = rows.filter((t) => /Lossless|Hi-Res/.test(t.file ? t.format : formats[t.id]))
   return (
     <div className="workshop">
-      <h1>Медиатека</h1>
+      <h1>{tr("Медиатека")}</h1>
       <div className="section">
-        <Tabs label="Анализ" values={['Качество', 'Дубли']} value={tab} onChange={set} />
+        <Tabs label={tr("Анализ")} values={['Качество', 'Дубли']} value={tab} onChange={set} />
         <input
           className="filter"
-          placeholder="Фильтр"
+          placeholder={tr("Фильтр")}
           value={filter}
           onChange={(e) => search(e.target.value)}
         />
       </div>
-      <p>Любимые треки, свои файлы и локальные плейлисты. Проверяется версия из каталога без подмен.</p>
+      <p>{tr("Любимые треки, свои файлы и локальные плейлисты. Проверяется версия из каталога без подмен.")}</p>
       {tab === 'Качество' ? (
         <>
           <div className="hrow presets">
@@ -482,7 +475,7 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
                 else void scanRows(rows)
               }}
             >
-              {scan ? 'Остановить' : 'Проверить качество'}
+              {scan ? tr("Остановить") : tr("Проверить качество")}
             </Button>
             <Button
               disabled={!lossless.length}
@@ -492,12 +485,10 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
                   lossless.map((t) => ({ ...t, pinned: true, quality: 'best' })),
                 )
               }
-            >
-              Сохранить FLAC и Hi-Res
-            </Button>
+            >{tr("Сохранить FLAC и Hi-Res")}</Button>
           </div>
           <div className="scanMeter">
-            <span>Без потерь · {lossless.length}</span>
+            <span>{tr("Без потерь · ")}{lossless.length}</span>
             {scan && (
               <>
                 <progress value={scan[0]} max={scan[1]} />
@@ -505,7 +496,7 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
               </>
             )}
           </div>
-          {!account && <p>Для проверки каталога войдите в Яндекс.</p>}
+          {!account && <p>{tr("Для проверки каталога войдите в Яндекс.")}</p>}
           {rows.slice(0, limit).map((t) => (
             <div key={t.id}>
               <div className="hrow">
@@ -517,17 +508,15 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
                   <span className="grow truncate">
                     {t.title} · {t.artist}
                   </span>
-                  <small>{t.file ? t.format || 'Файл' : formats[t.id] || '—'}</small>
+                  <small>{t.file ? t.format || tr("Файл") : formats[t.id] || '—'}</small>
                 </button>
                 {account && !t.file && formats[t.id] && !formats[t.id].includes('FLAC') && (
-                  <button className="link findFlac" disabled={alt?.busy} onClick={() => find(t)}>
-                    Найти FLAC
-                  </button>
+                  <button className="link findFlac" disabled={alt?.busy} onClick={() => find(t)}>{tr("Найти FLAC")}</button>
                 )}
               </div>
               {alt?.id === t.id &&
                 (alt.busy ? (
-                  <p>Проверяю другие издания…</p>
+                  <p>{tr("Проверяю другие издания…")}</p>
                 ) : alt.tracks?.length ? (
                   <div className="deck panel">
                     {alt.tracks.map((a) => (
@@ -536,19 +525,19 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
                         FLAC · {a.album} · {clock(a.seconds)}
                       </button>
                     ))}
-                    <Button onClick={() => save(t.title + ' · FLAC', alt.tracks)}>Сохранить версии</Button>
+                    <Button onClick={() => save(t.title + ' · FLAC', alt.tracks)}>{tr("Сохранить версии")}</Button>
                   </div>
                 ) : (
-                  <p>{alt.error ? 'Сервис недоступен' : 'Других подходящих изданий в FLAC не найдено'}</p>
+                  <p>{alt.error ? tr("Сервис недоступен") : tr("Других подходящих изданий в FLAC не найдено")}</p>
                 ))}
             </div>
           ))}
-          {rows.length > limit && <Button onClick={() => expand((n) => n + 100)}>Показать ещё</Button>}
+          {rows.length > limit && <Button onClick={() => expand((n) => n + 100)}>{tr("Показать ещё")}</Button>}
         </>
       ) : (
         <>
-          <h2>Похожих групп · {groups.length}</h2>
-          <p>Совпадение по названию и исполнителю. Разные издания могут звучать по-разному.</p>
+          <h2>{tr("Похожих групп · ")}{groups.length}</h2>
+          <p>{tr("Совпадение по названию и исполнителю. Разные издания могут звучать по-разному.")}</p>
           {groups.map((g) => (
             <div className="deck panel" key={g[0].id}>
               <h3>
@@ -557,7 +546,7 @@ export function LibraryTools({ library, p, formats, scan, scanRows, stop, save, 
               {g.map((t) => (
                 <button className="field analysisRow" key={t.id} onClick={() => p.play([t])}>
                   <Play />
-                  {t.album || t.format || 'Без альбома'} · {clock(t.seconds)}
+                  {t.album || t.format || tr("Без альбома")} · {clock(t.seconds)}
                 </button>
               ))}
             </div>
@@ -574,7 +563,7 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
   const rows = useMemo(() => smart(library, rule, formats), [library, rule, formats])
   return (
     <div className="workshop">
-      <h1>Умные плейлисты</h1>
+      <h1>{tr("Умные плейлисты")}</h1>
       <div className="section presets hrow">
         {rules.map((r) => (
           <button
@@ -592,43 +581,41 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
         <div className="fields">
           <input
             className="filter"
-            placeholder="Исполнитель, альбом, трек"
+            placeholder={tr("Исполнитель, альбом, трек")}
             value={rule.term}
             onChange={(e) => set({ ...rule, term: e.target.value })}
           />
           <select
-            aria-label="Условие"
+            aria-label={tr("Условие")}
             value={rule.mode}
             onChange={(e) => set({ ...rule, mode: e.target.value })}
           >
-            <option value="">Вся коллекция</option>
-            <option value="local">Мои файлы</option>
+            <option value="">{tr("Вся коллекция")}</option>
+            <option value="local">{tr("Мои файлы")}</option>
             <option value="explicit">Explicit</option>
-            <option value="clean">Без пометки E</option>
-            <option value="lossless">Без потерь</option>
+            <option value="clean">{tr("Без пометки E")}</option>
+            <option value="lossless">{tr("Без потерь")}</option>
           </select>
           <select
-            aria-label="Длительность"
+            aria-label={tr("Длительность")}
             value={rule.duration}
             onChange={(e) => set({ ...rule, duration: +e.target.value })}
           >
             {[0, 2, 3, 4, 5, 8, 15].map((n) => (
               <option key={n} value={n}>
-                {n ? 'До ' + n + ' мин' : 'Любая длина'}
+                {n ? tr('До ') + n + tr(' мин') : tr('Любая длина')}
               </option>
             ))}
           </select>
         </div>
         {rule.mode === 'lossless' && (
-          <button className="link" onClick={() => go('tools')}>
-            Проверить форматы Яндекса →
-          </button>
+          <button className="link" onClick={() => go('tools')}>{tr("Проверить форматы Яндекса →")}</button>
         )}
-        <p>Состав пересчитывается по любимым трекам, файлам и локальным плейлистам.</p>
+        <p>{tr("Состав пересчитывается по любимым трекам, файлам и локальным плейлистам.")}</p>
         <div className="hrow presets">
           <input
             className="filter"
-            placeholder="Название правила"
+            placeholder={tr("Название правила")}
             value={name}
             onChange={(e) => rename(e.target.value)}
           />
@@ -637,28 +624,21 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
             onClick={() =>
               setRules((prev) => [{ name: name.trim(), rule }, ...prev.filter((r) => r.name !== name.trim())])
             }
-          >
-            Сохранить правило
-          </Button>
+          >{tr("Сохранить правило")}</Button>
           {rules.some((r) => r.name === name) && (
             <Button
               onClick={() => {
                 setRules((prev) => prev.filter((r) => r.name !== name))
                 rename('')
               }}
-            >
-              Удалить правило
-            </Button>
+            >{tr("Удалить правило")}</Button>
           )}
         </div>
       </div>
       <div className="section">
-        <Button primary disabled={!rows.length} onClick={() => p.play(rows)}>
-          Слушать · {rows.length}
+        <Button primary disabled={!rows.length} onClick={() => p.play(rows)}>{tr("Слушать · ")}{rows.length}
         </Button>
-        <Button disabled={!rows.length} onClick={() => save(name || 'Подборка', rows)}>
-          Сохранить копию
-        </Button>
+        <Button disabled={!rows.length} onClick={() => save(name || 'Подборка', rows)}>{tr("Сохранить копию")}</Button>
       </div>
       {renderRows(rows)}
     </div>
@@ -681,7 +661,7 @@ export function LiveView({ now, p, motion, karaoke, go, stems, settings, change 
       )}
       <div className="section">
         <Tabs
-          label="Вид"
+          label={tr("Вид")}
           values={['Спектр', 'Обложка', 'Караоке', 'ТВ']}
           value={lyrics ? 'Караоке' : mode}
           onChange={(v) => {
@@ -689,7 +669,7 @@ export function LiveView({ now, p, motion, karaoke, go, stems, settings, change 
             if (v !== 'Караоке') choose(v)
           }}
         />
-        <IconButton title="Выйти из просмотра" icon={X} onClick={() => go('home')} />
+        <IconButton title={tr("Выйти из просмотра")} icon={X} onClick={() => go('home')} />
       </div>
       {now && (
         <div className={'stage ' + (lyrics ? 'sing' : '')}>
@@ -704,7 +684,7 @@ export function LiveView({ now, p, motion, karaoke, go, stems, settings, change 
             {!lyrics && ['Спектр', 'ТВ'].includes(mode) && <Spectrum engine={engine} playing={p.playing} />}
             {!lyrics && mode !== 'ТВ' && (
               <Switch
-                label="Живая обложка"
+                label={tr("Живая обложка")}
                 value={settings.artMotion !== false}
                 onChange={(artMotion) => change({ artMotion })}
               />
@@ -712,10 +692,10 @@ export function LiveView({ now, p, motion, karaoke, go, stems, settings, change 
             {lyrics &&
               (stems.mix ? (
                 <Button onClick={() => stems.change(stems.mix[3] ? [1, 1, 1, 0] : [1, 1, 1, 1])}>
-                  {stems.mix[3] ? 'Без вокала' : 'Вернуть голос'}
+                  {stems.mix[3] ? tr("Без вокала") : tr("Вернуть голос")}
                 </Button>
               ) : (
-                <Button onClick={() => go({ kind: 'settings', tab: 'vocal' })}>Разделить дорожки</Button>
+                <Button onClick={() => go({ kind: 'settings', tab: 'vocal' })}>{tr("Разделить дорожки")}</Button>
               ))}
           </div>
           {lyrics && <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} karaoke />}

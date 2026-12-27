@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { LoaderCircle, Maximize2, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { WindowButtons } from './WindowButtons'
@@ -17,12 +18,12 @@ export function Island({ p, Cover, optics, motion, notice }) {
   const elapsed = Number.isFinite(p.elapsed) ? Math.min(duration || Infinity, Math.max(0, p.elapsed)) : 0
   const timing = timestamp(elapsed) + (duration ? ' / ' + timestamp(duration) : '')
   const status = !track ? 'Нет трека' : p.loading ? 'Загрузка' : p.playing ? 'Играет' : 'Пауза'
-  const restore = () => call('window', 'restore').catch(() => notice('Не удалось развернуть плеер'))
+  const restore = () => call('window', 'restore').catch(() => notice(tr("Не удалось развернуть плеер")))
   return (
-    <footer className="island panel" aria-label="Мини-плеер Island" data-glass-host="">
+    <footer className="island panel" aria-label={tr("Мини-плеер Island")} data-glass-host="">
       <GlassLayer material="clear" tint={0.45} blur={3} optics={optics} swell={false} pull={false} />
       <WindowButtons mini />
-      <button className="islandArt" aria-label="Вернуться к плееру" onClick={restore}>
+      <button className="islandArt" aria-label={tr("Вернуться к плееру")} onClick={restore}>
         <Cover item={track} />
       </button>
       <div className="islandTrack">
@@ -30,10 +31,10 @@ export function Island({ p, Cover, optics, motion, notice }) {
           {track?.title || 'noctlume'}
         </strong>
         <span dir="auto" title={track?.artist} className="truncate">
-          {track ? track.artist || 'Без исполнителя' : 'Выберите музыку'}
+          {track ? track.artist || tr("Без исполнителя") : tr("Выберите музыку")}
         </span>
         <div className="islandStatus">
-          <span role="status">{status}</span>
+          <span role="status">{tr(status)}</span>
           {track && (
             <span className="islandTime" title={timing}>
               {timing}
@@ -41,11 +42,11 @@ export function Island({ p, Cover, optics, motion, notice }) {
           )}
         </div>
       </div>
-      <div className="islandTransport" role="group" aria-label="Воспроизведение">
+      <div className="islandTransport" role="group" aria-label={tr("Воспроизведение")}>
         <button
           className="islandWing"
-          title="Предыдущий"
-          aria-label="Предыдущий"
+          title={tr("Предыдущий")}
+          aria-label={tr("Предыдущий")}
           disabled={!track}
           onClick={() => p.step(-1)}
         >
@@ -53,7 +54,7 @@ export function Island({ p, Cover, optics, motion, notice }) {
         </button>
         <button
           className="mainPlay"
-          aria-label={p.playing ? 'Пауза' : 'Играть'}
+          aria-label={p.playing ? tr("Пауза") : tr("Играть")}
           disabled={!track}
           onClick={p.toggle}
           data-glass-host=""
@@ -69,8 +70,8 @@ export function Island({ p, Cover, optics, motion, notice }) {
         </button>
         <button
           className="islandWing"
-          title="Следующий"
-          aria-label="Следующий"
+          title={tr("Следующий")}
+          aria-label={tr("Следующий")}
           disabled={!track}
           onClick={() => p.step()}
         >
@@ -79,8 +80,8 @@ export function Island({ p, Cover, optics, motion, notice }) {
       </div>
       <button
         className="islandReturn"
-        title="Развернуть плеер"
-        aria-label="Развернуть плеер"
+        title={tr("Развернуть плеер")}
+        aria-label={tr("Развернуть плеер")}
         aria-keyshortcuts="Escape"
         onClick={restore}
       >
@@ -88,7 +89,7 @@ export function Island({ p, Cover, optics, motion, notice }) {
       </button>
       <input
         className="widgetSeek"
-        aria-label="Перемотка"
+        aria-label={tr("Перемотка")}
         type="range"
         min="0"
         max={duration || 1}

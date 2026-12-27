@@ -29,7 +29,15 @@ if (host) {
           signal: pcm ? AbortSignal.timeout(1500) : undefined,
         })
         if (pcm) return response.ok
-        if (!response.ok) throw Error('Не удалось обработать запись. Завершите другую задачу и повторите.')
+        if (!response.ok) {
+          const reason = {
+            409: 'Дождитесь окончания другой обработки.',
+            422: 'Модель не запустилась. Проверьте её в настройках хранилища.',
+            503: 'Обработка остановлена. Повторите попытку.',
+            504: 'Разделение заняло слишком много времени. Закройте другие программы и повторите.',
+          }
+          throw Error(reason[response.status] || 'Не удалось обработать запись. Повторите попытку.')
+        }
         if (name === 'infer') return new Int16Array(await response.arrayBuffer())
         return
       }

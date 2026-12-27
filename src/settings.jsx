@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { ModelManager } from './Models'
 import { SignalPath } from './SignalPath'
 import manifest from '../package.json' with { type: 'json' }
@@ -57,26 +58,25 @@ const topic = {
 export function SettingsRail({ tab, select, back }) {
   const [query, filter] = useState('')
   const visible = sections.filter(([key, title]) =>
-    (title + ' ' + topic[key]).toLowerCase().includes(query.trim().toLowerCase()),
+    (title + ' ' + topic[key] + ' ' + tr(title) + ' ' + tr(topic[key])).toLowerCase().includes(query.trim().toLowerCase()),
   )
   return (
     <aside className="panel prefsNav">
       <button className="prefsBack" onClick={back}>
-        <ArrowLeft /> В плеер
-      </button>
+        <ArrowLeft />{tr(" В плеер")}</button>
       <input
         type="search"
         className="filter"
         value={query}
-        aria-label="Поиск настроек"
-        placeholder="Поиск настроек"
+        aria-label={tr("Поиск настроек")}
+        placeholder={tr("Поиск настроек")}
         onChange={(e) => filter(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && visible.length) select(visible[0][0])
         }}
       />
-      <nav aria-label="Настройки">
-        {!visible.length && <p className="muted">Раздел не найден</p>}
+      <nav aria-label={tr("Настройки")}>
+        {!visible.length && <p className="muted">{tr("Раздел не найден")}</p>}
         {visible.map(([key, title, Icon]) => (
           <button
             key={key}
@@ -90,7 +90,7 @@ export function SettingsRail({ tab, select, back }) {
               </span>
             )}
             <Icon />
-            {title}
+            {tr(title)}
           </button>
         ))}
       </nav>
@@ -100,10 +100,10 @@ export function SettingsRail({ tab, select, back }) {
 function Level({ title, value, min = 0, max = 1, step = 0.01, unit = '', update }) {
   return (
     <label className="field">
-      {title}
+      {tr(title)}
       <span className="hrow level">
         <input
-          aria-label={title}
+          aria-label={tr(title)}
           type="range"
           min={min}
           max={max}
@@ -156,7 +156,7 @@ function Calibration({ p, notice }) {
       }
       source.current = node
     } catch {
-      notice('Не удалось включить образец')
+      notice(tr("Не удалось включить образец"))
     }
   }
   function answer(v) {
@@ -166,37 +166,34 @@ function Calibration({ p, notice }) {
     if (idx === 3) {
       p.setEq({ ...p.eq, bands: 12, gains: list.flatMap((n) => [n, n, n]) })
       step(-1)
-      notice('Персональная коррекция применена')
+      notice(tr("Персональная коррекция применена"))
     } else step(idx + 1)
   }
   return (
     <div className="calibrate">
-      <h3>Персональная коррекция</h3>
+      <h3>{tr("Персональная коррекция")}</h3>
       {idx < 0 ? (
         <>
-          <p>Оцените комфортную громкость четырёх полос на одном звуке. Это настройка по предпочтениям.</p>
+          <p>{tr("Оцените комфортную громкость четырёх полос на одном звуке. Это настройка по предпочтениям.")}</p>
           <Button
             onClick={() => {
               step(0)
               set([])
             }}
-          >
-            Начать тест
-          </Button>
+          >{tr("Начать тест")}</Button>
         </>
       ) : (
         <>
           <p>
-            {idx + 1} / 4 · {[125, 500, 2000, 8000][idx]} Гц
-          </p>
+            {idx + 1} / 4 · {[125, 500, 2000, 8000][idx]}{tr(" Гц")}</p>
           <div className="actions hrow">
-            <Button onClick={listen}>Послушать</Button>
+            <Button onClick={listen}>{tr("Послушать")}</Button>
             {['Тихо', 'Комфортно', 'Громко'].map((s, i) => (
               <button key={s} onClick={() => answer(3 - i * 3)}>
                 {s}
               </button>
             ))}
-            <button onClick={() => step(-1)}>Отмена</button>
+            <button onClick={() => step(-1)}>{tr("Отмена")}</button>
           </div>
         </>
       )}
@@ -233,11 +230,8 @@ function Remote({ notice }) {
   }, [state.current])
   return (
     <>
-      <h3>Пульт на телефоне</h3>
-      <p>
-        Только для доверенной домашней сети. Управление по HTTP, без передачи музыки и аккаунта. Ссылка
-        действует один час.
-      </p>
+      <h3>{tr("Пульт на телефоне")}</h3>
+      <p>{tr("Только для доверенной домашней сети. Управление по HTTP, без передачи музыки и аккаунта. Ссылка действует один час.")}</p>
       <div className="field">
         {state.current ? (
           'Пульт подключён'
@@ -248,7 +242,7 @@ function Remote({ notice }) {
             ))}
           </select>
         ) : (
-          <button onClick={refresh}>Проверить сеть</button>
+          <button onClick={refresh}>{tr("Проверить сеть")}</button>
         )}
         <Button
           disabled={busy || (!ip && !state.current)}
@@ -264,10 +258,10 @@ function Remote({ notice }) {
             }
           }}
         >
-          {state.current ? 'Отключить' : 'Показать QR'}
+          {state.current ? tr("Отключить") : tr("Показать QR")}
         </Button>
       </div>
-      {qr && <img className="remoteCode" alt="QR для управления плеером" src={qr} />}
+      {qr && <img className="remoteCode" alt={tr("QR для управления плеером")} src={qr} />}
     </>
   )
 }
@@ -275,9 +269,9 @@ function Keys({ settings, change, notice }) {
   const [keys, set] = useState(settings.keys || defaultKeys)
   return (
     <>
-      <h3>Глобальные клавиши</h3>
+      <h3>{tr("Глобальные клавиши")}</h3>
       <Switch
-        label="Управлять из других приложений"
+        label={tr("Управлять из других приложений")}
         value={settings.keysOn}
         onChange={(keysOn) => change({ keysOn })}
       />
@@ -318,15 +312,13 @@ function Keys({ settings, change, notice }) {
           try {
             await call('hotkeys', keys)
             change({ keys, keysOn: true })
-            notice('Сочетания настроены')
+            notice(tr("Сочетания настроены"))
           } catch (e) {
             if (settings.keysOn) await call('hotkeys', settings.keys || defaultKeys).catch(() => {})
             notice(e.message)
           }
         }}
-      >
-        Применить клавиши
-      </Button>
+      >{tr("Применить клавиши")}</Button>
     </>
   )
 }
@@ -335,7 +327,7 @@ export function Tools({ p, analysis }) {
   return (
     <>
       <div className="field">
-        <span>{info ? (info.bpm || '—') + ' BPM · ' + note(info.key) : 'Темп и тональность'}</span>
+        <span>{info ? (info.bpm || '—') + ' BPM · ' + note(info.key) : tr("Темп и тональность")}</span>
         <Button
           disabled={!p.duration}
           onClick={() => {
@@ -343,12 +335,12 @@ export function Tools({ p, analysis }) {
             else void analyse()
           }}
         >
-          {status ? 'Отменить' : 'Анализ трека'}
+          {status ? tr("Отменить") : tr("Анализ трека")}
         </Button>
       </div>
       {status && <p role="status">{status}</p>}
       <div className="field">
-        <span>Повтор A–B</span>
+        <span>{tr("Повтор A–B")}</span>
         <div className="actions hrow">
           <button disabled={!p.duration} onClick={() => p.setLoop({ a: p.elapsed })}>
             A · {clock(p.loop.a || 0)}
@@ -359,19 +351,13 @@ export function Tools({ p, analysis }) {
           >
             B · {p.loop.b ? clock(p.loop.b) : '—'}
           </button>
-          <button disabled={p.loop.a == null} onClick={() => p.setLoop({})}>
-            Сброс
-          </button>
+          <button disabled={p.loop.a == null} onClick={() => p.setLoop({})}>{tr("Сброс")}</button>
         </div>
       </div>
-      <div className="field">
-        До 24 треков от текущего
-        <Button
+      <div className="field">{tr("До 24 треков от текущего")}<Button
           disabled={!p.duration || p.queue.length - p.index < 2 || !!status}
           onClick={() => analyse(true)}
-        >
-          Свести очередь
-        </Button>
+        >{tr("Свести очередь")}</Button>
       </div>
     </>
   )
@@ -409,8 +395,8 @@ export function Preferences(props) {
   const [, , Icon] = sections.find((o) => o[0] === tab)
   const profilesList = Object.keys(profiles)
   const select = (value, fn) => (
-    <select aria-label="Профиль наушников" value={value || ''} onChange={(e) => fn(e.target.value)}>
-      <option value="">Без коррекции</option>
+    <select aria-label={tr("Профиль наушников")} value={value || ''} onChange={(e) => fn(e.target.value)}>
+      <option value="">{tr("Без коррекции")}</option>
       {profilesList.map((v) => (
         <option key={v}>{v}</option>
       ))}
@@ -423,58 +409,47 @@ export function Preferences(props) {
           <Icon />
         </span>
         <div>
-          <small>Настройки</small>
-          <h1>{sections.find((o) => o[0] === tab)[1]}</h1>
+          <small>{tr("Настройки")}</small>
+          <h1>{tr(sections.find((o) => o[0] === tab)[1])}</h1>
         </div>
       </div>
       <div className="panel prefBody" key={tab}>
         {tab === 'account' && (
           <>
             {accountView}
-            {toggle('Приватное прослушивание', 'privateMode')}
-            <p>
-              В приватном режиме не сохраняются новая история, очередь и позиция. Статус Discord отключается.
-              Сервис Яндекса продолжает получать запросы.
-            </p>
-            {toggle('Подмены и оригиналы', 'originals')}
+            {toggle(tr("Приватное прослушивание"), 'privateMode')}
+            <p>{tr("В приватном режиме не сохраняются новая история, очередь и позиция. Статус Discord отключается. Сервис Яндекса продолжает получать запросы.")}</p>
+            {toggle(tr("Подмены и оригиналы"), 'originals')}
           </>
         )}
         {tab === 'audio' && (
           <>
-            <h3>Устройство Windows</h3>
-            <div className="field">{p.device?.name || 'Определение устройства…'}</div>
-            <label className="field">
-              Коррекция наушников
-              {select(p.profile ?? p.eq.profile, (v) => {
+            <h3>{tr("Устройство Windows")}</h3>
+            <div className="field">{p.device?.name || tr("Определение устройства…")}</div>
+            <label className="field">{tr("Коррекция наушников")}{select(p.profile ?? p.eq.profile, (v) => {
                 if (p.profile !== undefined) change({ outputs: { ...s.outputs, [p.device.id]: v } })
                 else patch('profile', v)
               })}
             </label>
             {p.device?.id && (
               <Switch
-                label="Запомнить профиль для этого устройства"
+                label={tr("Запомнить профиль для этого устройства")}
                 value={p.profile !== undefined}
                 onChange={p.rememberOutput}
               />
             )}
-            <p>
-              Профиль запоминает коррекцию, эквалайзер, баланс вокала и громкость. На новом выходе громкость
-              при переключении ограничена 25 %.
-            </p>
-            {toggle('Пауза при отключении или смене устройства', 'pauseDisconnect')}
-            <h3>Источник</h3>
+            <p>{tr("Профиль запоминает коррекцию, эквалайзер, баланс вокала и громкость. На новом выходе громкость при переключении ограничена 25 %.")}</p>
+            {toggle(tr("Пауза при отключении или смене устройства"), 'pauseDisconnect')}
+            <h3>{tr("Источник")}</h3>
             {quality}
             <h3>WASAPI Exclusive</h3>
-            <p>
-              Занимает устройство до отключения. Звук проходит через эффекты плеера. Сначала убавьте
-              громкость.
-            </p>
+            <p>{tr("Занимает устройство до отключения. Звук проходит через эффекты плеера. Сначала убавьте громкость.")}</p>
             <Button disabled={integration.busy} onClick={() => integration.toggle(!integration.exclusive)}>
               {integration.busy
-                ? 'Переключение…'
+                ? tr("Переключение…")
                 : integration.exclusive
-                  ? 'Вернуть обычный вывод'
-                  : 'Включить WASAPI Exclusive'}
+                  ? tr("Вернуть обычный вывод")
+                  : tr("Включить WASAPI Exclusive")}
             </Button>
             <SignalPath p={p} settings={s} integration={integration} />
           </>
@@ -489,31 +464,26 @@ export function Preferences(props) {
           <>
             {p.active && (
               <Switch
-                label={'Отдельные эффекты и EQ · ' + p.active.title}
+                label={tr("Отдельные эффекты и EQ · ") + p.active.title}
                 value={!!p.specific}
                 onChange={p.toggleEq}
               />
             )}
-            <Switch label="Объёмный звук 8D" value={p.eq.orbit} onChange={(x) => patch('orbit', x)} />
+            <Switch label={tr("Объёмный звук 8D")} value={p.eq.orbit} onChange={(x) => patch('orbit', x)} />
             {toggle('Slowed + Reverb', 'slowed')}
-            {toggle('Нормализация громкости', 'normalize')}
+            {toggle(tr("Нормализация громкости"), 'normalize')}
             {s.normalize && (
-              <label className="field">
-                Режим нормализации
-                <select value={s.replayGain || 'adaptive'} onChange={(e) => change({ replayGain: e.target.value })}>
-                  <option value="adaptive">По уровню записи</option>
-                  <option value="track">ReplayGain · трек</option>
-                  <option value="album">ReplayGain · альбом</option>
+              <label className="field">{tr("Режим нормализации")}<select value={s.replayGain || 'adaptive'} onChange={(e) => change({ replayGain: e.target.value })}>
+                  <option value="adaptive">{tr("По уровню записи")}</option>
+                  <option value="track">{tr("ReplayGain · трек")}</option>
+                  <option value="album">{tr("ReplayGain · альбом")}</option>
                 </select>
               </label>
             )}
-            <p>
-              ReplayGain использует теги локальных файлов. Если нет тега альбома, берётся тег трека.
-              Без подходящего тега плеер подстраивается по уровню записи. Усиление ограничено 6 дБ.
-            </p>
-            <Switch label="Компрессор динамики" value={p.eq.level} onChange={(x) => patch('level', x)} />
+            <p>{tr("ReplayGain использует теги локальных файлов. Если нет тега альбома, берётся тег трека. Без подходящего тега плеер подстраивается по уровню записи. Усиление ограничено 6 дБ.")}</p>
+            <Switch label={tr("Компрессор динамики")} value={p.eq.level} onChange={(x) => patch('level', x)} />
             <Level
-              title="Усиление баса"
+              title={tr("Усиление баса")}
               min={0}
               max={12}
               step={1}
@@ -522,7 +492,7 @@ export function Preferences(props) {
               unit=" дБ"
             />
             <Level
-              title="Тональность"
+              title={tr("Тональность")}
               min={-12}
               max={12}
               step={1}
@@ -536,45 +506,39 @@ export function Preferences(props) {
         {tab === 'vocal' && (
           <>
             <StemControls p={p} stems={stems} />
-            <div className="field">
-              Полноэкранный текст<Button onClick={() => go({ kind: 'live', karaoke: true })}>Караоке</Button>
+            <div className="field">{tr("Полноэкранный текст")}<Button onClick={() => go({ kind: 'live', karaoke: true })}>{tr("Караоке")}</Button>
             </div>
           </>
         )}
         {tab === 'play' && (
           <>
-            {toggle('Восстанавливать позицию при запуске', 'resume', true)}
-            {toggle('Продолжать музыку после конца очереди', 'autoplay')}
-            <label className="field">
-              После локального трека
-              <select
+            {toggle(tr("Восстанавливать позицию при запуске"), 'resume', true)}
+            {toggle(tr("Продолжать музыку после конца очереди"), 'autoplay')}
+            <label className="field">{tr("После локального трека")}<select
                 disabled={!s.autoplay}
                 value={localContinuation(s)}
                 onChange={(e) => change({ localContinuation: e.target.value })}
               >
-                <option value="stop">Стоп</option>
-                <option value="library">Своя коллекция</option>
-                <option value="catalog">Каталог</option>
+                <option value="stop">{tr("Стоп")}</option>
+                <option value="library">{tr("Своя коллекция")}</option>
+                <option value="catalog">{tr("Каталог")}</option>
               </select>
             </label>
             <p>
               {!s.autoplay
-                ? 'Автопродолжение выключено для всех источников.'
+                ? tr("Автопродолжение выключено для всех источников.")
                 : localContinuation(s) === 'library'
-                  ? 'Выберем из «Моих файлов» трек вне очереди. Сначала ищем того же исполнителя, затем тот же жанр. Если записей нет, остановимся.'
+                  ? tr("Выберем из «Моих файлов» трек вне очереди. Сначала ищем того же исполнителя, затем тот же жанр. Если записей нет, остановимся.")
                   : localContinuation(s) === 'catalog'
-                    ? 'После последнего файла включим трек из чарта Яндекс Музыки.'
-                    : 'Если последний трек в очереди локальный, воспроизведение остановится.'}
+                    ? tr("После последнего файла включим трек из чарта Яндекс Музыки.")
+                    : tr("Если последний трек в очереди локальный, воспроизведение остановится.")}
             </p>
-            {toggle('Переход без паузы · предзагрузка', 'gapless')}
-            {toggle('Автосведение по ритму', 'autoDJ')}
-            {toggle('Адаптивные переходы', 'adaptiveTransition')}
-            <p>
-              Плеер учитывает темп соседних записей и их длину. Треки одного альбома предзагружаются и играют
-              без наложения.
-            </p>
+            {toggle(tr("Переход без паузы · предзагрузка"), 'gapless')}
+            {toggle(tr("Автосведение по ритму"), 'autoDJ')}
+            {toggle(tr("Адаптивные переходы"), 'adaptiveTransition')}
+            <p>{tr("Плеер учитывает темп соседних записей и их длину. Треки одного альбома предзагружаются и играют без наложения.")}</p>
             <Level
-              title="Плавный переход"
+              title={tr("Плавный переход")}
               min={0}
               max={8}
               step={1}
@@ -582,47 +546,49 @@ export function Preferences(props) {
               update={(fade) => change({ fade })}
               unit=" с"
             />
-            {toggle('Пропускать тишину по краям', 'skipSilence')}
-            {toggle('Сокращать тихие вступления и концовки', 'trimLong')}
-            <p>
-              Автопропуск и осциллограмма требуют анализа всей записи. Включайте их при достаточной памяти и
-              трафике.
-            </p>
+            {toggle(tr("Пропускать тишину по краям"), 'skipSilence')}
+            {toggle(tr("Сокращать тихие вступления и концовки"), 'trimLong')}
+            <p>{tr("Автопропуск и осциллограмма требуют анализа всей записи. Включайте их при достаточной памяти и трафике.")}</p>
             <Tools {...{ p, analysis }} />
           </>
         )}
         {tab === 'look' && (
           <>
-            {toggle('Снизить прозрачность', 'solid', false)}
-            {toggle('Анимация серебристого фона', 'motion')}
+            <label className="field">
+              {tr('Язык интерфейса')}
+              <select aria-label={tr('Язык интерфейса')} value={s.language === 'en' ? 'en' : 'ru'}
+                onChange={(event) => change({language: event.target.value})}>
+                <option value="ru">Русский</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+            {toggle(tr("Снизить прозрачность"), 'solid', false)}
+            {toggle(tr("Анимация серебристого фона"), 'motion')}
             {lookView}
-            {toggle('Яркость фона по обложке', 'tint', true)}
-            {toggle('Живые обложки', 'artMotion', true)}
-            {toggle('Осциллограмма вместо полосы', 'waveform')}
-            {toggle('Сворачивать в трей при закрытии', 'tray')}
+            {toggle(tr("Яркость фона по обложке"), 'tint', true)}
+            {toggle(tr("Живые обложки"), 'artMotion', true)}
+            {toggle(tr("Осциллограмма вместо полосы"), 'waveform')}
+            {toggle(tr("Сворачивать в трей при закрытии"), 'tray')}
             <WidgetManager records={s.homeWidgets} change={change} />
-            <h3>Звуки noctlume</h3>
-            {toggle('Звуки интерфейса', 'sounds', true)}
+            <h3>{tr("Звуки noctlume")}</h3>
+            {toggle(tr("Звуки интерфейса"), 'sounds', true)}
             {s.sounds !== false && (
               <>
                 <Level
-                  title="Громкость звуков"
+                  title={tr("Громкость звуков")}
                   value={s.soundVolume ?? 0.23}
                   update={(soundVolume) => change({ soundVolume })}
                   unit="%"
                 />
-                <Button onClick={() => setTimeout(() => sound('success'), 120)}>Послушать</Button>
+                <Button onClick={() => setTimeout(() => sound('success'), 120)}>{tr("Послушать")}</Button>
               </>
             )}
           </>
         )}
         {tab === 'eco' && (
           <>
-            {toggle('Экономичный режим', 'eco', true)}
-            <p>
-              В экономичном режиме фон и волна замирают через четыре секунды без действий. Свёрнутое окно не
-              рисует анимации. Нейросети запускаются только по запросу.
-            </p>
+            {toggle(tr("Экономичный режим"), 'eco', true)}
+            <p>{tr("В экономичном режиме фон и волна замирают через четыре секунды без действий. Свёрнутое окно не рисует анимации. Нейросети запускаются только по запросу.")}</p>
           </>
         )}
         {tab === 'connect' && (
@@ -634,16 +600,13 @@ export function Preferences(props) {
         )}
         {tab === 'data' && (
           <>
-            <h3>Приложение · {manifest.version}</h3>
+            <h3>{tr("Приложение · ")}{manifest.version}</h3>
             {cacheView}
-            <h3>Локальные модели</h3>
-            <p>Файлы проверяются по SHA-256 и доступны всем профилям этого пользователя Windows. Обработка выполняется на компьютере.</p>
+            <h3>{tr("Локальные модели")}</h3>
+            <p>{tr("Файлы проверяются по SHA-256 и доступны всем профилям этого пользователя Windows. Обработка выполняется на компьютере.")}</p>
             <ModelManager />
-            <h3>Перенос настроек</h3>
-            <p>
-              Эквалайзер, интерфейс и воспроизведение. Данные входа, пути, история и привязки устройств
-              исключены.
-            </p>
+            <h3>{tr("Перенос настроек")}</h3>
+            <p>{tr("Эквалайзер, интерфейс и воспроизведение. Данные входа, пути, история и привязки устройств исключены.")}</p>
             <div className="hrow actions">
               <Button
                 onClick={async () => {
@@ -654,14 +617,12 @@ export function Preferences(props) {
                         JSON.stringify(preferences(s, p.baseEq, p.baseCenter), null, 2),
                       )
                     )
-                      notice('Настройки сохранены')
+                      notice(tr("Настройки сохранены"))
                   } catch (e) {
                     notice(e.message)
                   }
                 }}
-              >
-                Экспорт
-              </Button>
+              >{tr("Экспорт")}</Button>
               <Button
                 onClick={async () => {
                   try {
@@ -672,32 +633,28 @@ export function Preferences(props) {
                     change(ok.settings)
                     p.storeEq(ok.eq)
                     p.storeCenter(ok.center)
-                    notice('Настройки загружены')
+                    notice(tr("Настройки загружены"))
                   } catch (e) {
                     notice(e.message)
                   }
                 }}
-              >
-                Импорт
-              </Button>
+              >{tr("Импорт")}</Button>
             </div>
-            <h3>Обновления</h3>
-            {toggle('Проверять обновления при запуске и раз в сутки', 'updates', true)}
-            <p>Поиск новых версий рядом с EXE. Для онлайн-проверки укажите репозиторий с релизами GitHub.</p>
+            <h3>{tr("Обновления")}</h3>
+            {toggle(tr("Проверять обновления при запуске и раз в сутки"), 'updates', true)}
+            <p>{tr("Поиск новых версий рядом с EXE. Для онлайн-проверки укажите репозиторий с релизами GitHub.")}</p>
             <label className="field">
               GitHub
               <input
                 className="filter"
-                placeholder="автор/проект"
+                placeholder={tr("автор/проект")}
                 value={s.repo || ''}
                 onChange={(e) => change({ repo: e.target.value })}
               />
             </label>
-            <Button onClick={update}>Проверить обновления</Button>
+            <Button onClick={update}>{tr("Проверить обновления")}</Button>
             <p role="status">{result}</p>
-            <Button onClick={() => call('open', 'releases').catch((e) => notice(e.message))}>
-              Скачать noctlume с GitHub
-            </Button>
+            <Button onClick={() => call('open', 'releases').catch((e) => notice(e.message))}>{tr("Скачать noctlume с GitHub")}</Button>
           </>
         )}
       </div>

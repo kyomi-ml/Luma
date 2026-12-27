@@ -1,3 +1,4 @@
+import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Download } from 'lucide-react'
 import { Button } from './panels'
@@ -14,6 +15,7 @@ export function Replay({ journal, initial }) {
   const years = useMemo(() => replayYears(snapshot.journal, now), [snapshot])
   const [period, setPeriod] = useState(initial.selected != null ? 'Дата' : initial.period || 'Год')
   const [year, setYear] = useState(initial.year ?? years[0])
+  const locale = uiLocale()
   const summary = useMemo(
     () =>
       replaySummary(
@@ -26,7 +28,7 @@ export function Replay({ journal, initial }) {
         },
         now,
       ),
-    [snapshot, period, year, initial.selected],
+    [snapshot, period, year, initial.selected, locale],
   )
   const [measurement, setMeasurement] = useState(null)
   const [status, report] = useState('')
@@ -88,21 +90,23 @@ export function Replay({ journal, initial }) {
     <div className="replay">
       <div className="replayTools">
         <select
-          aria-label="Период Replay"
+          aria-label={tr("Период Replay")}
           value={period}
           disabled={busy}
           onChange={(e) => setPeriod(e.target.value)}
         >
           {initial.selected != null && (
-            <option value="Дата">{new Date(initial.selected).toLocaleDateString('ru')}</option>
+            <option value="Дата">{new Date(initial.selected).toLocaleDateString(locale)}</option>
           )}
           {periods.map((key) => (
-            <option key={key}>{key}</option>
+            <option key={key} value={key}>
+              {tr(key)}
+            </option>
           ))}
         </select>
         {period === 'Год' && (
           <select
-            aria-label="Год Replay"
+            aria-label={tr("Год Replay")}
             value={year}
             disabled={busy}
             onChange={(e) => setYear(+e.target.value)}
@@ -114,15 +118,15 @@ export function Replay({ journal, initial }) {
         )}
         {card && !drawError && (
           <Button primary icon={Download} disabled={busy} onClick={save}>
-            {busy ? 'Сохранение…' : 'Сохранить PNG'}
+            {busy ? tr("Сохранение…") : tr("Сохранить PNG")}
           </Button>
         )}
       </div>
-      <div role="status">{status}</div>
+      <div role="status">{tr(status)}</div>
       {!summary.starts ? (
-        <p>За этот период в журнале нет запусков. Выберите другой период.</p>
+        <p>{tr("За этот период в журнале нет запусков. Выберите другой период.")}</p>
       ) : !card ? (
-        <p role="status">Готовим карточку…</p>
+        <p role="status">{tr("Готовим карточку…")}</p>
       ) : (
         <>
           <canvas
@@ -140,19 +144,15 @@ export function Replay({ journal, initial }) {
               card.footer,
             ].join('. ')}
           />
-          {drawError && <p role="alert">Не удалось нарисовать карточку. Откройте Replay ещё раз.</p>}
-          <small>PNG · 1080 × 1350 · Без имён и названий. Сохраняется на вашем устройстве.</small>
+          {drawError && <p role="alert">{tr("Не удалось нарисовать карточку. Откройте Replay ещё раз.")}</p>}
+          <small>{tr("PNG · 1080 × 1350 · Без имён и названий. Сохраняется на вашем устройстве.")}</small>
           {measurement.error && (
-            <small>Время воспроизведения недоступно. На карточке только данные журнала.</small>
+            <small>{tr("Время воспроизведения недоступно. На карточке только данные журнала.")}</small>
           )}
           <details>
-            <summary>Как посчитано</summary>
-            <p>
-              Один запуск учитывается даже при пропуске. Треки различаются по исполнителю и названию. Серия
-              показывает дни с запусками подряд. На графике запуски сгруппированы по местному часу. Время
-              учитывается только по сохранённым интервалам воспроизведения.
-            </p>
-            {summary.limited && <p>Журнал заполнен. Ранние запуски могут отсутствовать.</p>}
+            <summary>{tr("Как посчитано")}</summary>
+            <p>{tr("Один запуск учитывается даже при пропуске. Треки различаются по исполнителю и названию. Серия показывает дни с запусками подряд. На графике запуски сгруппированы по местному часу. Время учитывается только по сохранённым интервалам воспроизведения.")}</p>
+            {summary.limited && <p>{tr("Журнал заполнен. Ранние запуски могут отсутствовать.")}</p>}
           </details>
         </>
       )}

@@ -90,20 +90,103 @@ await rpc.publish(id, null)
 assert.equal(events[2].args.activity, null)
 await rpc.publish(null, c)
 assert.equal(closed, true)
-const job = new EventEmitter()
-job.postMessage = () => {}
-let killed = false
-job.kill = () => {
-  killed = true
+const workers = []
+let failSpawn = false
+const utilityProcess = {
+  fork() {
+    if (failSpawn) throw Error('synthetic spawn failure')
+    const worker = new EventEmitter()
+    worker.killed = false
+    worker.kill = () => {
+      worker.killed = true
+    }
+    worker.postMessage = (_msg, done) => {
+      worker.sent = done
+      return false // A full Node IPC queue is not a failed send.
+    }
+    workers.push(worker)
+    return worker
+  },
 }
-const api = helpers({ utilityProcess: { fork: () => job }, root: '.' }).actions
-const task = api.infer('split', new Float32Array(687960))
-assert.throws(() => api.infer('translate', 'hello'))
-api.cancelAI('translate')
-assert.equal(killed, false)
-job.emit('message', { result: 42 })
-assert.equal(await task, 42)
-assert.throws(() => api.infer('translate', 'hello'))
-api.cancelAI('split')
-assert.equal(killed, true)
-console.log('PASS smart lists, discovery, versions, stats, Discord protocol mock and audio job cancellation')
+const bridge = helpers({ utilityProcess, root: '.' })
+const api = bridge.actions
+const split = () => api.infer('split', new Float32Array(687960))
+const translate = () => api.infer('translate', 'hello')
+const current = () => workers.at(-1)
+try {
+  const task = split()
+  const job = current()
+  job.sent(null)
+  assert.throws(translate, { code: 'AI_BUSY' })
+  api.cancelAI('translate')
+  assert.equal(job.killed, false)
+  job.emit('message', { result: 42 })
+  assert.equal(await task, 42)
+  assert.throws(() => api.infer('translate', null))
+  assert.equal(job.killed, false)
+  const nextTask = translate()
+  const second = current()
+  assert.equal(job.killed, true)
+  assert.equal(workers.length, 2)
+  job.emit('message', { result: 'stale' })
+  job.emit('exit')
+  api.cancelAI('split')
+  assert.equal(second.killed, false)
+  second.emit('message', { result: 'ok' })
+  assert.equal(await nextTask, 'ok')
+
+  const returned = split()
+  assert.equal(second.killed, true)
+  second.emit('error', Error('late failure'))
+  second.emit('message', { error: true })
+  current().emit('message', { result: 43 })
+  assert.equal(await returned, 43)
+  api.cancelAI('split')
+  assert.equal(current().killed, true)
+
+  failSpawn = true
+  await assert.rejects(translate(), { code: 'AI_EXIT' })
+  failSpawn = false
+  for (const event of ['error', 'exit', 'disconnect']) {
+    const failed = translate()
+    current().emit(event, event === 'error' ? Error('spawn') : 1)
+    await assert.rejects(failed, { code: 'AI_EXIT' })
+  }
+  const retry = translate()
+  const reused = current()
+  const lateSend = reused.sent
+  reused.emit('message', { result: 'recovered' })
+  assert.equal(await retry, 'recovered')
+  const send = translate()
+  assert.equal(current(), reused)
+  lateSend(Error('stale callback'))
+  assert.equal(reused.killed, false)
+  reused.sent(Error('send failed'))
+  await assert.rejects(send, { code: 'AI_EXIT' })
+  assert.equal(reused.killed, true)
+
+  const warm = translate()
+  const broken = current()
+  broken.emit('message', { result: 'ready' })
+  await warm
+  broken.postMessage = () => {
+    throw Error('channel closed')
+  }
+  await assert.rejects(translate(), { code: 'AI_EXIT' })
+  assert.equal(broken.killed, true)
+  const retrySplit = split()
+  broken.emit('message', { result: 'stale' })
+  broken.emit('error', Error('stale error'))
+  broken.emit('exit')
+  current().emit('message', { result: 44 })
+  assert.equal(await retrySplit, 44)
+  const stopped = split()
+  api.cancelAI('split')
+  await assert.rejects(stopped, { code: 'AI_CANCELLED' })
+  const load = split()
+  current().emit('message', { error: true })
+  await assert.rejects(load, { code: 'AI_LOAD' })
+} finally {
+  bridge.cleanup()
+}
+console.log('PASS smart lists, discovery, versions, stats, Discord mock, model switching, IPC errors and retry')

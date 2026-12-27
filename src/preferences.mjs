@@ -7,6 +7,7 @@ const flags =
 const range = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
 export function preferences(settings, eq, center) {
   const out = {}
+  if (['en', 'ru'].includes(settings.language)) out.language = settings.language
   if (range(settings.glass, 0, 100)) out.glass = settings.glass
   if (['black', 'graphite', 'silver'].includes(settings.silver)) out.silver = settings.silver
   if (['Обложка', 'Текст', 'Спектр', 'Караоке'].includes(settings.stage)) out.stage = settings.stage

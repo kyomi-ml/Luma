@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Download, FolderOpen, Upload, UserRound } from 'lucide-react'
 import { Button } from './panels'
@@ -9,19 +10,13 @@ export function HomeStart({ choose, movement }) {
   return (
     <section className="homeStart" aria-labelledby="homeStartTitle">
       <div>
-        <h2 id="homeStartTitle">С чего начнём?</h2>
-        <p>Откройте папку с музыкой без входа или подключите Яндекс Музыку по коду.</p>
+        <h2 id="homeStartTitle">{tr("С чего начнём?")}</h2>
+        <p>{tr("Откройте папку с музыкой без входа или подключите Яндекс Музыку по коду.")}</p>
       </div>
       <div className="homeStartActions">
-        <Button primary icon={FolderOpen} pull={movement} onClick={() => choose('files')}>
-          Мои файлы
-        </Button>
-        <Button icon={UserRound} pull={movement} onClick={() => choose('account')}>
-          Яндекс Музыка
-        </Button>
-        <button className="skipStart" onClick={() => choose(null)}>
-          Пропустить
-        </button>
+        <Button primary icon={FolderOpen} pull={movement} onClick={() => choose('files')}>{tr("Мои файлы")}</Button>
+        <Button icon={UserRound} pull={movement} onClick={() => choose('account')}>{tr("Яндекс Музыка")}</Button>
+        <button className="skipStart" onClick={() => choose(null)}>{tr("Пропустить")}</button>
       </div>
     </section>
   )
@@ -48,7 +43,7 @@ export function LayoutTransfer({ value, change }) {
     try {
       if (action === 'export') {
         const json = JSON.stringify(exportLayout(value), null, 2)
-        if (await call('exportPrefs', json, 'home')) report('Раскладка сохранена в файл.')
+        if (await call('exportPrefs', json, 'home')) report(tr("Раскладка сохранена в файл."))
         return
       }
       const data = await call('importPrefs')
@@ -56,7 +51,7 @@ export function LayoutTransfer({ value, change }) {
       try {
         const layout = importLayout(data)
         change(layout)
-        report('Открыт предпросмотр. Нажмите «Готово», чтобы сохранить.')
+        report(tr("Открыт предпросмотр. Нажмите «Готово», чтобы сохранить."))
       } catch (error) {
         report(error.message)
       }
@@ -72,27 +67,23 @@ export function LayoutTransfer({ value, change }) {
     }
   }
   return (
-    <section className="layoutTransfer" aria-label="Перенос раскладки" ref={root}>
+    <section className="layoutTransfer" aria-label={tr("Перенос раскладки")} ref={root}>
       <div className="layoutFiles" aria-busy={busy}>
         <Button
           icon={Download}
           disabled={busy}
-          aria-label="Экспорт раскладки"
+          aria-label={tr("Экспорт раскладки")}
           onClick={(event) => transfer('export', event.currentTarget)}
-        >
-          Экспорт
-        </Button>
+        >{tr("Экспорт")}</Button>
         <Button
           icon={Upload}
           disabled={busy}
-          aria-label="Импорт раскладки"
+          aria-label={tr("Импорт раскладки")}
           onClick={(event) => transfer('import', event.currentTarget)}
-        >
-          Импорт
-        </Button>
+        >{tr("Импорт")}</Button>
       </div>
       <p className="muted" role="status">
-        {status || 'В JSON попадут только порядок и видимость блоков, а также стартовый раздел.'}
+        {status || tr("В JSON попадут только порядок и видимость блоков, а также стартовый раздел.")}
       </p>
     </section>
   )

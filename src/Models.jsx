@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useEffect, useState } from 'react'
 import { HardDriveDownload, CheckCircle2 } from 'lucide-react'
 import { call } from './player'
@@ -47,32 +48,30 @@ function Kit({ kind, rows, compact, children }) {
     }
   }
   return (
-    <section className="modelKit" aria-label={label}>
+    <section className="modelKit" aria-label={tr(label)}>
       <div className="modelTop">
         {ready ? <CheckCircle2 size={17} /> : <HardDriveDownload size={17} />}
-        <strong>{label}</strong>
+        <strong>{tr(label)}</strong>
         <span>{mb(total)}</span>
       </div>
       <div className="modelStatus" role="status">
         {ready
           ? bundled
-            ? 'Входит в Offline'
-            : 'Готово на этом ПК'
+            ? tr("Входит в Offline")
+            : tr("Готово на этом ПК")
           : working
             ? items.some((r) => r.state === 'downloading')
-              ? 'Получено ' + mb(received)
-              : 'Проверяем файлы…'
+              ? tr("Получено ") + mb(received)
+              : tr("Проверяем файлы…")
             : received
-              ? 'Сохранено ' + mb(received)
-              : 'Загрузка с GitHub по вашему выбору'}
+              ? tr("Сохранено ") + mb(received)
+              : tr("Загрузка с GitHub по вашему выбору")}
       </div>
-      {working && <progress max={total || 1} value={received} aria-label={label} />}
-      {problem && <p role="alert">{problem}</p>}
+      {working && <progress max={total || 1} value={received} aria-label={tr(label)} />}
+      {problem && <p role="alert">{tr(problem)}</p>}
       <div className="modelActions">
         {working ? (
-          <button type="button" disabled={busy} onClick={() => perform('modelCancel', items.filter(pending))}>
-            Остановить
-          </button>
+          <button type="button" disabled={busy} onClick={() => perform('modelCancel', items.filter(pending))}>{tr("Остановить")}</button>
         ) : (
           !ready && (
             <button
@@ -80,7 +79,7 @@ function Kit({ kind, rows, compact, children }) {
               disabled={busy || !items.length}
               onClick={() => perform('modelInstall', missed)}
             >
-              {problem ? 'Повторить загрузку' : received ? 'Продолжить загрузку' : 'Скачать модель'}
+              {problem ? tr("Повторить загрузку") : received ? tr("Продолжить загрузку") : tr("Скачать модель")}
             </button>
           )
         )}
@@ -93,12 +92,12 @@ function Kit({ kind, rows, compact, children }) {
             onClick={() => (confirm ? perform('modelRemove', removable) : ask(true))}
           >
             {confirm
-              ? 'Подтвердить удаление'
+              ? tr("Подтвердить удаление")
               : bundled
-                ? 'Убрать отдельную копию'
+                ? tr("Убрать отдельную копию")
                 : ready
-                  ? 'Удалить модель'
-                  : 'Сбросить загрузку'}
+                  ? tr("Удалить модель")
+                  : tr("Сбросить загрузку")}
           </button>
         )}
       </div>
@@ -116,7 +115,7 @@ export function ModelManager({ kind, children }) {
     warn('')
     const off = window.music.events((event, item) => {
       if (event === 'service-ready') retry((n) => n + 1)
-      if (event === 'service-down') warn('Служба остановлена. После запуска продолжите загрузку.')
+      if (event === 'service-down') warn(tr("Служба остановлена. После запуска продолжите загрузку."))
       if (event !== 'model' || !item?.id) return
       changes[item.id] = item
       set((old) => old && { ...old, [item.id]: item })
@@ -126,7 +125,7 @@ export function ModelManager({ kind, children }) {
         if (live) set({ ...Object.fromEntries(result.map((item) => [item.id, item])), ...changes })
       })
       .catch(() => {
-        if (live) warn('Не удалось проверить модели на этом компьютере.')
+        if (live) warn(tr("Не удалось проверить модели на этом компьютере."))
       })
     return () => {
       live = false
@@ -137,12 +136,10 @@ export function ModelManager({ kind, children }) {
     return (
       <p role="alert">
         {error}{' '}
-        <button type="button" className="link" onClick={() => retry((n) => n + 1)}>
-          Повторить
-        </button>
+        <button type="button" className="link" onClick={() => retry((n) => n + 1)}>{tr("Повторить")}</button>
       </p>
     )
-  if (!rows) return <small role="status">Проверяем локальные модели…</small>
+  if (!rows) return <small role="status">{tr("Проверяем локальные модели…")}</small>
   return (
     <div className="modelKits">
       {(kind ? [kind] : Object.keys(kits)).map((key) => (

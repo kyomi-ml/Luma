@@ -1,0 +1,104 @@
+<div align="center">
+
+<img src="public/icon.png" width="92" height="92" alt="">
+
+# noctlume
+
+**A Windows music player that starts with your music folder.**
+
+[![Download Portable for Windows x64](https://img.shields.io/badge/Download_for_Windows_x64-2.0.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe)
+[![Watch the video](https://img.shields.io/badge/Watch_the_tour-30_seconds-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview.mp4?v=100)
+
+[Русский](README.md) · [Website](https://music.yukihoshi.online) · [What’s new](CHANGELOG.md) · [Guide](docs/GUIDE.md) · [All releases](https://github.com/kyomi-ml/noctlume/releases)
+
+[![noctlume running on Windows. Click to watch the full video](docs/media/preview.gif)](https://music.yukihoshi.online/preview.mp4?v=100)
+
+</div>
+
+Add your recordings, choose your start screen and pick up at the exact second you left off. Local playback works offline without an account or invitation. If you use Yandex Music, you can mix catalog tracks and your own recordings in the same queue.
+
+## Choose a build
+
+| What you want to do | Download for Windows x64 |
+| --- | --- |
+| Run a single file | [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe) uses the WebView2 runtime installed on your PC. |
+| Add a Start menu shortcut and keep the option to roll back | [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Setup.exe) downloads Portable from GitHub and verifies its SHA-256 checksum. [Uninstall or roll back](installer/README.md) |
+| Take the player to a PC without internet access | [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Offline.exe) includes a fallback WebView2 runtime and all three model files. |
+
+## Find music for what you’re doing
+
+Open **Sense** on Home, choose an activity and set a duration. The player builds a queue from your library. Click **Mini player** to open **Island** to keep playback controls on top of other windows. At the end of the week, open **Statistics** to save a **Replay** card without artist names or track titles.
+
+## Make it yours
+
+In **Settings → Interface**, add a [local widget](docs/WIDGETS.md) to Home. Save the [sample JSON](examples/widget.json) and open it from **Local widgets**. Review the actions before adding the card. Widgets are stored in the active profile and cannot run third-party code.
+
+## Local music
+
+Open the **Albums** or **Artists** tab in **Library**. The player uses the album artist for compilations and disc and track numbers for multi-disc releases. In **Playlists**, you can open M3U, M3U8 and XSPF files. Track order and repeated entries are preserved.
+
+## First launch
+
+1. **[Download noctlume-2.0.0-Portable.exe](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe)** and open it on a Windows x64 PC. You’ll need Microsoft Edge WebView2. You can download the translation and vocal separation models later under **Settings → Storage**.
+2. The app starts in Russian. Choose **Настройки → Интерфейс → Язык интерфейса → English**. English is in beta. Some messages and system dialogs may still appear in Russian. Sense understands Russian phrases. You can also use its preset buttons.
+3. Open **My files → Add folder**. Review the tracks the player found and confirm the import. A folder with one album is a good starting point.
+4. Click the cover in the list. Then click the track title at the bottom to see larger cover art, the spectrum, lyrics or karaoke. Press `Esc` to return to the list.
+5. On **Home**, click **Customize**. Reorder sections, hide the ones you don’t use and choose which page opens on startup.
+
+> Portable runs without an installation wizard. Your profile, cache and extracted components stay in `%LOCALAPPDATA%\nosociety-music`. The folder keeps its old name for compatibility with earlier versions. Before updating, back up your profile in Storage settings and keep the old EXE.
+
+The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
+
+```powershell
+Get-FileHash .\noctlume-2.0.0-Portable.exe -Algorithm SHA256
+```
+
+## Things to try
+
+| What you want to do | How it works |
+| --- | --- |
+| Make a mix that lasts until the end of your trip | In **Timed mix**, set a duration or an end time. The player accounts for tempo, playback speed and transitions. You can replace a suggested track manually. |
+| Switch between headphones and speakers | Save your output and EQ settings. The player recalls the profile when you switch devices. You can enable normalization and adaptive transitions separately. |
+| Organize a large collection | In **My files**, find duplicates, missing covers and files that have moved. Smart playlists update according to your rules. |
+| Compare two masters | Open **More → Track version**. Choose a second file, adjust the start of the excerpt and switch between A and B. Your profile remembers your preference. |
+| Learn a song | Open the lyrics and turn on pronunciation hints or translation for English lines. Under **Vocals**, split the recording into stems. Processing runs on your PC. |
+| Share a playlist at home | Grant access to another profile on the same PC. The listener can play the playlist and save a copy. Only the owner can edit the original. |
+
+<table>
+<tr>
+<td width="50%"><a href="docs/media/home-en.png"><img alt="Home and personal mixes" src="docs/media/home-en.png"></a><br><b>Home</b> · your sections in your preferred order</td>
+<td width="50%"><a href="docs/media/library.png"><img alt="Library view" src="docs/media/library.png"></a><br><b>Library</b> · collections and playlists</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/media/queue.png"><img alt="Open playback queue" src="docs/media/queue.png"></a><br><b>Queue</b> · what plays next</td>
+<td width="50%"><a href="docs/media/sound.png"><img alt="Sound settings" src="docs/media/sound.png"></a><br><b>Sound</b> · settings for your device</td>
+</tr>
+<tr>
+<td width="50%"><a href="docs/media/sense-en.png"><img alt="a 30-minute mix for the road" src="docs/media/sense-en.png"></a><br><b>Sense</b> · a 30-minute mix for the road</td>
+<td width="50%"><a href="docs/media/replay-en.png"><img alt="your listening recap in one card" src="docs/media/replay-en.png"></a><br><b>Replay</b> · your listening recap in one card</td>
+</tr>
+</table>
+
+## What needs a connection
+
+**Yandex Music.** Sign in with a code under **Settings → Account**. Catalog availability, audio quality and playback depend on your account and the service’s terms. noctlume is an independent client. Signing in to Yandex Music does not enable uploads of your collection.
+
+**noctlume Cloud.** This is a separate, invitation-only feature. Confirm the same Yandex account in your browser. You can upload your files, keep offline copies, transfer playlists and playback position to a second PC, control playback and revoke a device’s access. Automatic file uploads and personal playlist sync each require opting in. Transfer the queue and playback position manually. The cloud accepts only your own recordings. [How to connect and what limits apply](docs/CLOUD.md).
+
+**Platforms.** Version 2.0.0 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
+
+## License
+
+Starting with version 1.0.1, the project’s own code is licensed under the [GNU GPL v3](LICENSE). [Third-party components](THIRD_PARTY.md) have separate terms.
+
+## Documentation
+
+| For listeners | For developers |
+| --- | --- |
+| [Getting started, shortcuts and FAQs](docs/GUIDE.md) | [Building from source and working with models](docs/BUILD.md) |
+| [Sound, mixes and statistics](docs/SOUND.md) | [Architecture and data storage](docs/ARCHITECTURE.md) |
+| [Cloud and access from multiple PCs](docs/CLOUD.md) | [Cloud setup and API](cloud/README.md) |
+| [Data, permissions and removal](docs/PRIVACY.md) | [Tests](docs/TESTING.md) · [Contributing](docs/DEVELOPMENT.md) |
+| [Report an issue](https://github.com/kyomi-ml/noctlume/issues/new/choose) | [Third-party components](THIRD_PARTY.md) · [Security](SECURITY.md) |
+
+The video shows version 1.0.0 with a demo library. Turn on the sound to hear the original instrumental track and the player’s button sounds. [Download the Full HD video](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/preview.mp4).

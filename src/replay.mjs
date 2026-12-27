@@ -1,5 +1,6 @@
 import { dayBounds } from './insights.mjs'
 import { fingerprint } from './library.mjs'
+import { tr, uiLocale } from './uiText.mjs'
 
 export const periods = ['Сегодня', 'Неделя', 'Месяц', 'Год', 'Всё']
 
@@ -16,7 +17,7 @@ export function periodBounds({ selected = null, period, year, today }) {
   }
 }
 
-const shortDate = (at) => new Date(at).toLocaleDateString('ru')
+const shortDate = (at) => new Date(at).toLocaleDateString(uiLocale())
 const valid = (t, now) => Number.isSafeInteger(t?.at) && t.at >= 0 && t.at <= now && !t.failed
 
 export function replayYears(journal, now) {
@@ -27,10 +28,10 @@ export function replayYears(journal, now) {
 
 function periodLabel({ selected = null, period, year, today }, bounds) {
   if (selected !== null || period === 'Сегодня') return shortDate(bounds.from)
-  if (period === 'Всё') return 'Всё время'
+  if (period === 'Всё') return tr('Всё время')
   if (period === 'Год') return String(year)
   if (period === 'Неделя') return shortDate(bounds.from) + ' — ' + shortDate(today)
-  return new Date(today).toLocaleDateString('ru', { month: 'long', year: 'numeric' })
+  return new Date(today).toLocaleDateString(uiLocale(), { month: 'long', year: 'numeric' })
 }
 
 // Deliberately return only numbers and a calendar label. Never hand track or profile data to the painter.
@@ -68,17 +69,17 @@ export function replaySummary(journal, selection, now) {
   }
 }
 
-const number = (value) => value.toLocaleString('ru')
+const number = (value) => value.toLocaleString(uiLocale())
 export function replayCard(summary, measured) {
   if (!summary.starts) return null
   const ms = measured?.ms
   const time =
     Number.isSafeInteger(ms) && ms > 0
       ? ms >= 60000
-        ? number(Math.floor(ms / 60000)) + ' мин'
+        ? number(Math.floor(ms / 60000)) + tr(' мин')
         : ms >= 1000
-          ? Math.floor(ms / 1000) + ' с'
-          : '< 1 с'
+          ? number(Math.floor(ms / 1000)) + tr(' с')
+          : tr('< 1 с')
       : null
   const { starts, distinct, days, streak, hours, limited } = summary
   const peak = Math.max(...hours)
@@ -87,16 +88,18 @@ export function replayCard(summary, measured) {
   return {
     label: summary.label,
     headline: time || number(starts),
-    caption: time ? 'Время воспроизведения' : 'Запуски треков',
+    caption: tr(time ? 'Время воспроизведения' : 'Запуски треков'),
     metrics: [
-      time ? [number(starts), 'Запуски треков'] : [number(days), 'Дни с музыкой'],
-      [number(distinct), 'Разные треки'],
-      days > 1 ? [number(streak), 'Дни подряд · рекорд'] : [number(peak), 'Максимум за час'],
+      time ? [number(starts), tr('Запуски треков')] : [number(days), tr('Дни с музыкой')],
+      [number(distinct), tr('Разные треки')],
+      days > 1 ? [number(streak), tr('Дни подряд · рекорд')] : [number(peak), tr('Максимум за час')],
     ],
     hours,
-    peak: singlePeak ? 'Пик в ' + hour + ':00' : 'Часов на пике · ' + hours.filter((n) => n === peak).length,
+    peak: singlePeak
+      ? tr('Пик в ') + hour + ':00'
+      : tr('Часов на пике · ') + number(hours.filter((n) => n === peak).length),
     footer: limited
-      ? 'В журнале сохранены последние 12 000 запусков'
-      : 'По сохранённой статистике на устройстве',
+      ? tr('В журнале сохранены последние 12 000 запусков')
+      : tr('По сохранённой статистике на устройстве'),
   }
 }

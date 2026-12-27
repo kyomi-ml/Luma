@@ -1,3 +1,5 @@
+import { tr } from './uiText.mjs'
+
 export const posterWidth = 1080
 export const posterHeight = 1350
 export const maxBytes = 2 * 1024 * 1024
@@ -38,7 +40,7 @@ export function drawReplay(c, card) {
     text(value, x, 744, 72, 600, white, 296)
     text(label, x, 800, 32, 500, secondary, 300)
   })
-  text('Запуски по часам', 74, 930, 40, 600)
+  text(tr('Запуски по часам'), 74, 930, 40, 600)
   text(card.peak, 1002, 930, 33, 600, accent, 440, 'right')
   const max = Math.max(...card.hours)
   card.hours.forEach((value, hour) => {

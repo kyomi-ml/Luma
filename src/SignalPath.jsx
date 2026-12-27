@@ -1,11 +1,12 @@
+import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useState } from 'react'
 import { engine } from './player'
 import { filters, maxFilters, levelMode } from './dsp.mjs'
 import './signalPath.css'
 
-const fmt = (n, digits = 1) => n.toLocaleString('ru', { maximumFractionDigits: digits })
-const rateText = (n) => fmt(n / 1000, 3) + ' кГц'
-const db = (gain) => (gain > 0 ? fmt(20 * Math.log10(gain)) + ' дБ' : '−∞ дБ')
+const fmt = (n, digits = 1) => n.toLocaleString(uiLocale(), { maximumFractionDigits: digits })
+const rateText = (n) => fmt(n / 1000, 3) + tr(' кГц')
+const db = (gain) => (gain > 0 ? fmt(20 * Math.log10(gain)) + tr(' дБ') : tr('−∞ дБ'))
 const levels = {
   off: 'Отключена',
   adaptive: 'По уровню',
@@ -35,80 +36,76 @@ export function SignalPath({ p, settings, integration }) {
     p.profile ?? eq.profile,
     eq.gains.some((gain, i) => gain && (eq.bands === 12 || i % 2 === 0)) && 'EQ',
     info?.filters > 0 && 'PEQ × ' + info.filters,
-    p.center !== 0 && 'Центр ' + p.center + ' %',
-    !!eq.bass && 'Бас',
-    eq.level && 'Компрессор',
+    p.center !== 0 && tr('Центр ') + p.center + ' %',
+    !!eq.bass && tr('Бас'),
+    eq.level && tr('Компрессор'),
     eq.orbit && '8D',
-    settings.slowed ? 'Реверберация' : eq.effect !== 'Без эффекта' && eq.effect,
-    eq.limiter && 'Лимитер',
-    !!info?.pitch && 'Тональность ' + info.pitch,
+    settings.slowed ? tr('Реверберация') : eq.effect !== 'Без эффекта' && tr(eq.effect),
+    eq.limiter && tr('Лимитер'),
+    !!info?.pitch && tr('Тональность ') + info.pitch,
   ].filter(Boolean)
   const fallback = info?.level === 'adaptive' && ['track', 'album'].includes(levelMode(settings))
   return (
-    <section className="signalPath" aria-label="Путь сигнала">
-      <h3>Путь сигнала</h3>
+    <section className="signalPath" aria-label={tr("Путь сигнала")}>
+      <h3>{tr("Путь сигнала")}</h3>
       <dl>
-        <dt>Источник</dt>
-        <dd>{p.tag || (p.loading ? 'Загрузка…' : 'Нет активной записи')}</dd>
+        <dt>{tr("Источник")}</dt>
+        <dd>{p.tag || (p.loading ? tr('Загрузка…') : tr('Нет активной записи'))}</dd>
         {info && (
           <>
             <dt>Web Audio</dt>
             <dd>
               {rateText(info.rate)} · Float32 · {fmt(info.rateFactor, 2)}×
-              {info.state !== 'running' && ' · пауза'}
+              {info.state !== 'running' && tr(" · пауза")}
             </dd>
-            <dt>Нормализация</dt>
+            <dt>{tr("Нормализация")}</dt>
             <dd>
-              {levels[info.level] || 'Ожидание'}
+              {tr(levels[info.level]) || tr("Ожидание")}
               {info.level && info.level !== 'off' && ' · ' + db(info.gain)}
-              {fallback && ' · нет тега'}
+              {fallback && tr(" · нет тега")}
             </dd>
-            <dt>Обработка</dt>
-            <dd>{effects.join(' · ') || 'Нет активных эффектов'}</dd>
-            <dt>Предусиление EQ</dt>
-            <dd>{fmt(info.preamp)} дБ</dd>
-            <dt>Громкость плеера</dt>
+            <dt>{tr("Обработка")}</dt>
+            <dd>{effects.join(' · ') || tr("Нет активных эффектов")}</dd>
+            <dt>{tr("Предусиление EQ")}</dt>
+            <dd>{fmt(info.preamp)}{tr(" дБ")}</dd>
+            <dt>{tr("Громкость плеера")}</dt>
             <dd>
               {fmt(100 * info.volume, 0)} % · {db(info.volume)}
             </dd>
           </>
         )}
-        <dt>Вывод</dt>
+        <dt>{tr("Вывод")}</dt>
         <dd>
           {integration.busy
-            ? 'Переключение…'
+            ? tr("Переключение…")
             : route
               ? 'WASAPI Exclusive'
               : info?.mutedSink
-                ? 'Вывод отключён'
+                ? tr("Вывод отключён")
                 : info
-                  ? 'Микшер Windows'
-                  : 'Движок ещё не запущен'}
+                  ? tr("Микшер Windows")
+                  : tr("Движок ещё не запущен")}
         </dd>
         {route ? (
           <>
-            <dt>Устройство</dt>
-            <dd>{fmtOut.device || 'Устройство WASAPI'}</dd>
-            <dt>Согласованный PCM</dt>
+            <dt>{tr("Устройство")}</dt>
+            <dd>{fmtOut.device || tr("Устройство WASAPI")}</dd>
+            <dt>{tr("Согласованный PCM")}</dt>
             <dd>
-              {rateText(fmtOut.rate)} · {fmtOut.valid} бит
-              {fmtOut.valid !== fmtOut.bits && ' в ' + fmtOut.bits} · стерео
-            </dd>
-            <dt>Буфер / период</dt>
+              {rateText(fmtOut.rate)} · {fmtOut.valid}{tr(" бит")}{fmtOut.valid !== fmtOut.bits && tr(" в ") + fmtOut.bits}{tr(" · стерео")}</dd>
+            <dt>{tr("Буфер / период")}</dt>
             <dd>
-              {fmtOut.frames} кадров · {fmt(fmtOut.periodMs, 2)} мс
-            </dd>
-            <dt>Поток</dt>
-            <dd>{route.running ? 'Запущен' : 'Ожидает первый буфер'}</dd>
-            <dt>Блоки PCM</dt>
-            <dd>
-              Принято службой {fmt(route.accepted)} · пропущено {fmt(route.dropped)}
+              {fmtOut.frames}{tr(" кадров · ")}{fmt(fmtOut.periodMs, 2)}{tr(" мс")}</dd>
+            <dt>{tr("Поток")}</dt>
+            <dd>{route.running ? tr("Запущен") : tr("Ожидает первый буфер")}</dd>
+            <dt>{tr("Блоки PCM")}</dt>
+            <dd>{tr("Принято службой ")}{fmt(route.accepted)}{tr(" · пропущено ")}{fmt(route.dropped)}
             </dd>
           </>
         ) : (
           p.device?.name && (
             <>
-              <dt>По умолчанию</dt>
+              <dt>{tr("По умолчанию")}</dt>
               <dd>{p.device.name}</dd>
             </>
           )
@@ -116,8 +113,8 @@ export function SignalPath({ p, settings, integration }) {
       </dl>
       <p className="muted">
         {route
-          ? 'Формат согласован с WASAPI после обработки в Web Audio. Период буфера не равен полной задержке.'
-          : 'Формат записи и выходной формат могут отличаться. Конечный формат системного микшера здесь не измеряется.'}
+          ? tr("Формат согласован с WASAPI после обработки в Web Audio. Период буфера не равен полной задержке.")
+          : tr("Формат записи и выходной формат могут отличаться. Конечный формат системного микшера здесь не измеряется.")}
       </p>
     </section>
   )
@@ -129,21 +126,20 @@ export function ParametricEQ({ eq, change }) {
     change({ peq: rows.map((row, i) => (i === index ? { ...row, [key]: value } : row)) })
   return (
     <details className="parametricEQ">
-      <summary>
-        Параметрический эквалайзер · {rows.length} из {maxFilters}
+      <summary>{tr("Параметрический эквалайзер · ")}{rows.length}{tr(" из ")}{maxFilters}
       </summary>
       {rows.map((row, i) => (
         <fieldset key={i}>
-          <legend>Полоса {i + 1}</legend>
+          <legend>{tr("Полоса ")}{i + 1}</legend>
           {[
             ['hz', 'Частота', 20, 20000, 1, 'Гц'],
             ['db', 'Усиление', -12, 12, 0.1, 'дБ'],
             ['q', 'Добротность Q', 0.1, 12, 0.1, ''],
           ].map(([key, title, min, max, step, unit]) => (
             <label key={key}>
-              <span>{title}</span>
+              <span>{tr(title)}</span>
               <input
-                aria-label={title + ' · полоса ' + (i + 1)}
+                aria-label={tr(title) + tr(" · полоса ") + (i + 1)}
                 type="range"
                 min={min}
                 max={max}
@@ -152,7 +148,7 @@ export function ParametricEQ({ eq, change }) {
                 onChange={(e) => set(i, key, +e.target.value)}
               />
               <output>
-                {fmt(row[key])} {unit}
+                {fmt(row[key])} {tr(unit)}
               </output>
             </label>
           ))}
@@ -160,8 +156,7 @@ export function ParametricEQ({ eq, change }) {
             type="button"
             className="link"
             onClick={() => change({ peq: rows.filter((_, n) => n !== i) })}
-          >
-            Убрать полосу {i + 1}
+          >{tr("Убрать полосу ")}{i + 1}
           </button>
         </fieldset>
       ))}
@@ -170,13 +165,9 @@ export function ParametricEQ({ eq, change }) {
           type="button"
           className="link"
           onClick={() => change({ peq: [...rows, { hz: 1000, db: 0, q: 1 }] })}
-        >
-          Добавить полосу
-        </button>
+        >{tr("Добавить полосу")}</button>
       )}
-      <small>
-        Чем выше Q, тем уже полоса. Автоматическое предусиление учитывает усиление дополнительных полос.
-      </small>
+      <small>{tr("Чем выше Q, тем уже полоса. Автоматическое предусиление учитывает усиление дополнительных полос.")}</small>
     </details>
   )
 }

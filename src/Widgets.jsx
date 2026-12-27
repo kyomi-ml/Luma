@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useState } from 'react'
 import { Blocks, FilePlus2, Trash2 } from 'lucide-react'
 import { Button, Modal, Switch } from './panels'
@@ -16,7 +17,7 @@ function WidgetText({ widget }) {
   return (
     <div className="widgetText">
       <small>
-        <Blocks aria-hidden="true" size={14} /> Виджет · {widget.id}
+        <Blocks aria-hidden="true" size={14} />{tr(" Виджет · ")}{widget.id}
       </small>
       <strong>{widget.title}</strong>
       <p>{widget.text}</p>
@@ -26,7 +27,7 @@ function WidgetText({ widget }) {
 
 export function HomeWidgets({ rows, go }) {
   return (
-    <section className="homeWidgets" aria-label="Локальные виджеты">
+    <section className="homeWidgets" aria-label={tr("Локальные виджеты")}>
       {rows.map(({ widget }) => (
         <article className="widgetCard" aria-label={widget.title} key={widget.id}>
           <WidgetText widget={widget} />
@@ -67,7 +68,7 @@ export function WidgetManager({ records, change }) {
         report(error.message)
       }
     } catch {
-      report('Не удалось прочитать виджет. Выберите файл JSON до 100 КБ.')
+      report(tr("Не удалось прочитать виджет. Выберите файл JSON до 100 КБ."))
     } finally {
       setBusy(false)
     }
@@ -81,14 +82,13 @@ export function WidgetManager({ records, change }) {
     preview(null)
   }
   return (
-    <section className="widgetManager" aria-label="Локальные виджеты">
-      <h3>Локальные виджеты</h3>
-      <p>
-        Карточки с текстом и кнопками на главной. В этом профиле установлено {current.length} из {widgetLimit}
+    <section className="widgetManager" aria-label={tr("Локальные виджеты")}>
+      <h3>{tr("Локальные виджеты")}</h3>
+      <p>{tr("Карточки с текстом и кнопками на главной. В этом профиле установлено ")}{current.length}{tr(" из ")}{widgetLimit}
         .
       </p>
       <Button icon={FilePlus2} onClick={select} disabled={busy || current.length >= widgetLimit}>
-        {busy ? 'Читаю файл…' : 'Выбрать JSON'}
+        {busy ? tr("Читаю файл…") : tr("Выбрать JSON")}
       </Button>
       <p role="status">{message}</p>
       {current.map(({ widget, enabled }) => (
@@ -100,48 +100,41 @@ export function WidgetManager({ records, change }) {
               save(toggleWidget(current, widget.id, on), on ? 'Виджет включён.' : 'Виджет скрыт.')
             }
           />
-          <Button icon={Trash2} aria-label={'Удалить ' + widget.title} onClick={() => confirmRemove(widget)}>
-            Удалить
-          </Button>
+          <Button icon={Trash2} aria-label={tr("Удалить ") + widget.title} onClick={() => confirmRemove(widget)}>{tr("Удалить")}</Button>
         </div>
       ))}
       {candidate && (
-        <Modal title="Разрешения виджета" close={() => preview(null)}>
+        <Modal title={tr("Разрешения виджета")} close={() => preview(null)}>
           <div className="widgetCard">
             <WidgetText widget={candidate} />
           </div>
-          <p>Разрешить показ этой карточки на главной в текущем профиле?</p>
+          <p>{tr("Разрешить показ этой карточки на главной в текущем профиле?")}</p>
           <p>
             {candidate.actions.length
-              ? 'Кнопки откроют разделы только по нажатию — ' +
+              ? tr("Кнопки откроют разделы только по нажатию — ") +
                 candidate.actions.map((key) => widgetActions[key]).join(', ') +
                 '.'
-              : 'У этой карточки нет кнопок.'}
+              : tr("У этой карточки нет кнопок.")}
           </p>
-          <p>Виджет не получает доступ к файлам, сети, аккаунту и истории прослушивания.</p>
+          <p>{tr("Виджет не получает доступ к файлам, сети, аккаунту и истории прослушивания.")}</p>
           <div className="widgetButtons">
-            <Button onClick={() => preview(null)}>Отмена</Button>
-            <Button primary onClick={install}>
-              Разрешить и добавить
-            </Button>
+            <Button onClick={() => preview(null)}>{tr("Отмена")}</Button>
+            <Button primary onClick={install}>{tr("Разрешить и добавить")}</Button>
           </div>
         </Modal>
       )}
       {removing && (
-        <Modal title="Удалить виджет?" close={() => confirmRemove(null)}>
+        <Modal title={tr("Удалить виджет?")} close={() => confirmRemove(null)}>
           <p className="widgetText">
-            «{removing.title}» исчезнет из этого профиля. Файл JSON останется на компьютере.
-          </p>
+            «{removing.title}{tr("» исчезнет из этого профиля. Файл JSON останется на компьютере.")}</p>
           <div className="widgetButtons">
-            <Button onClick={() => confirmRemove(null)}>Отмена</Button>
+            <Button onClick={() => confirmRemove(null)}>{tr("Отмена")}</Button>
             <Button
               onClick={() => {
                 save(removeWidget(current, removing.id), 'Виджет удалён.')
                 confirmRemove(null)
               }}
-            >
-              Удалить виджет
-            </Button>
+            >{tr("Удалить виджет")}</Button>
           </div>
         </Modal>
       )}

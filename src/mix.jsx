@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useState, useMemo, useEffect } from 'react'
 import { Play, Library, RefreshCw, Moon } from 'lucide-react'
 import { deadlineAt, filterMix, genres, secondsLeft, timedMix } from './mix.mjs'
@@ -39,17 +40,16 @@ export function MixProgress({ p, settings }) {
   const remaining = secondsLeft(p.queue.slice(p.index), settings, p.analyses.current, p.elapsed, p.duration)
   return (
     <section className="mixProgress">
-      <strong>Цель · {readable(p.goal.end)}</strong>
-      <span>
-        Осталось {clock(Math.round(remaining))} · {playRate(settings)}×
+      <strong>{tr("Цель · ")}{readable(p.goal.end)}</strong>
+      <span>{tr("Осталось ")}{clock(Math.round(remaining))} · {playRate(settings)}×
       </span>
       <span>{finishText(now, remaining, p.goal.end)}</span>
       <small>
         {p.goal.edited
-          ? 'Сохраняем ваш порядок'
+          ? tr("Сохраняем ваш порядок")
           : !p.playing
-            ? 'Пересчитаем очередь при продолжении'
-            : 'План уточняется при смене скорости'}
+            ? tr("Пересчитаем очередь при продолжении")
+            : tr("План уточняется при смене скорости")}
       </small>
     </section>
   )
@@ -115,9 +115,7 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
   const short = mix.seconds + 30 < limit
   return (
     <div className="mixBody">
-      <label className="field">
-        Источник
-        <select
+      <label className="field">{tr("Источник")}<select
           value={source}
           onChange={(e) => {
             setSource(+e.target.value)
@@ -131,10 +129,8 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
           ))}
         </select>
       </label>
-      <div className="field">
-        Цель
-        <Tabs
-          label="Цель микса"
+      <div className="field">{tr("Цель")}<Tabs
+          label={tr("Цель микса")}
           values={['Длительность', 'Ко времени']}
           value={byClock ? 'Ко времени' : 'Длительность'}
           onChange={(v) => {
@@ -146,8 +142,8 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
       {byClock ? (
         <label className="field">
           {end && new Date(end).toDateString() !== new Date(now).toDateString()
-            ? 'Закончить завтра'
-            : 'Закончить к'}
+            ? tr("Закончить завтра")
+            : tr("Закончить к")}
           <input
             className="filter"
             type="time"
@@ -159,10 +155,8 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
           />
         </label>
       ) : (
-        <div className="field">
-          Минуты
-          <Tabs
-            label="Длина микса"
+        <div className="field">{tr("Минуты")}<Tabs
+            label={tr("Длина микса")}
             values={['15', '30', '45', '60', '90']}
             value={minutes}
             onChange={setMinutes}
@@ -170,69 +164,57 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
         </div>
       )}
       <div className="mixFilters">
-        <label>
-          Настроение
-          <select aria-label="Настроение" {...filter('mood')}>
-            <option value="">Любое</option>
+        <label>{tr("Настроение")}<select aria-label={tr("Настроение")} {...filter('mood')}>
+            <option value="">{tr("Любое")}</option>
             {['Спокойное', 'Ровное', 'Бодрое'].map((v) => (
               <option key={v}>{v}</option>
             ))}
           </select>
         </label>
-        <label>
-          Жанр
-          <select aria-label="Жанр" {...filter('genre')} disabled={!styles.length}>
+        <label>{tr("Жанр")}<select aria-label={tr("Жанр")} {...filter('genre')} disabled={!styles.length}>
             <option value="">{styles.length ? 'Любой' : 'Нет жанров'}</option>
             {styles.map((v) => (
               <option key={v}>{v}</option>
             ))}
           </select>
         </label>
-        <div>
-          Темп · BPM
-          <div className="mixTempo">
+        <div>{tr("Темп · BPM")}<div className="mixTempo">
             <input
               className="filter"
-              aria-label="Минимальный BPM"
+              aria-label={tr("Минимальный BPM")}
               type="number"
               min="30"
               max="300"
-              placeholder="от"
+              placeholder={tr("от")}
               {...filter('minBpm')}
             />
             <input
               className="filter"
-              aria-label="Максимальный BPM"
+              aria-label={tr("Максимальный BPM")}
               type="number"
               min="30"
               max="300"
-              placeholder="до"
+              placeholder={tr("до")}
               {...filter('maxBpm')}
             />
           </div>
         </div>
-        <label>
-          Один трек
-          <select {...filter('maxMinutes')}>
-            <option value="">Любой длины</option>
+        <label>{tr("Один трек")}<select {...filter('maxMinutes')}>
+            <option value="">{tr("Любой длины")}</option>
             {[2, 3, 4, 5, 7, 10].map((v) => (
-              <option value={v} key={v}>
-                До {v} мин
-              </option>
+              <option value={v} key={v}>{tr("До ")}{v}{tr(" мин")}</option>
             ))}
           </select>
         </label>
       </div>
       {(filters.mood || filters.minBpm || filters.maxBpm) && (
-        <p className="muted">
-          Настроение оценивается по тегам, названию и темпу. При выборе BPM нужны теги или анализ записи.
-        </p>
+        <p className="muted">{tr("Настроение оценивается по тегам, названию и темпу. При выборе BPM нужны теги или анализ записи.")}</p>
       )}
-      <Switch label="Пропустить последние 30 прослушанных" value={fresh} onChange={setFresh} />
+      <Switch label={tr("Пропустить последние 30 прослушанных")} value={fresh} onChange={setFresh} />
       {invalid ? (
-        <p role="status">Минимальный темп выше максимального.</p>
+        <p role="status">{tr("Минимальный темп выше максимального.")}</p>
       ) : !limit ? (
-        <p role="status">Выберите время окончания.</p>
+        <p role="status">{tr("Выберите время окончания.")}</p>
       ) : mix.rows.length ? (
         <>
           <div className="mixPreview">
@@ -246,18 +228,16 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
             </div>
             <div className="grow">
               <h2>{clock(Math.round(mix.seconds))}</h2>
-              <small>
-                Треков · {mix.rows.length} · {playRate(settings)}×
+              <small>{tr("Треков · ")}{mix.rows.length} · {playRate(settings)}×
               </small>
             </div>
-            <IconButton title="Другой вариант" icon={RefreshCw} onClick={() => setSeed(Math.random())} />
+            <IconButton title={tr("Другой вариант")} icon={RefreshCw} onClick={() => setSeed(Math.random())} />
           </div>
           <p>
             {finishText(now, mix.seconds, target)}
             {short && (
               <>
-                <br />
-                Чтобы продлить микс, {filtered.hint}.
+                <br />{tr("Чтобы продлить микс, ")}{filtered.hint}.
               </>
             )}
           </p>
@@ -275,26 +255,18 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
               )
             })}
           </ol>
-          <p className="muted">
-            Прогноз учитывает скорость, переходы и известные границы тишины. В конце подборки плеер
-            остановится.
-          </p>
+          <p className="muted">{tr("Прогноз учитывает скорость, переходы и известные границы тишины. В конце подборки плеер остановится.")}</p>
           <div className="hrow">
             <Button
               primary
               icon={Play}
               onClick={() => play(mix.rows, byClock ? { end, pool: filtered.rows } : null)}
-            >
-              Слушать
-            </Button>
-            <Button icon={Library} onClick={() => save('Микс · ' + clock(Math.round(mix.seconds)), mix.rows)}>
-              Сохранить
-            </Button>
+            >{tr("Слушать")}</Button>
+            <Button icon={Library} onClick={() => save('Микс · ' + clock(Math.round(mix.seconds)), mix.rows)}>{tr("Сохранить")}</Button>
           </div>
         </>
       ) : (
-        <p className="muted" role="status">
-          Нет подходящих треков. Увеличьте время, {filtered.hint}.
+        <p className="muted" role="status">{tr("Нет подходящих треков. Увеличьте время, ")}{filtered.hint}.
         </p>
       )}
     </div>
@@ -317,23 +289,21 @@ export function Sleep({ player, close }) {
     <div className="menu">
       <p className="muted">
         {stop === 'track'
-          ? 'До конца трека'
+          ? tr("До конца трека")
           : stop
-            ? 'До паузы · ' + clock(Math.max(0, Math.ceil((stop - now) / 1000)))
-            : 'Когда поставить музыку на паузу?'}
+            ? tr("До паузы · ") + clock(Math.max(0, Math.ceil((stop - now) / 1000)))
+            : tr("Когда поставить музыку на паузу?")}
       </p>
       {[10, 20, 30, 45, 60].map((minutes) => (
         <button key={minutes} onClick={() => choose(Date.now() + minutes * 60000)}>
           <Moon />
-          {minutes} мин
-        </button>
+          {minutes}{tr(" мин")}</button>
       ))}
       {player.active && (
         <button onClick={() => choose('track')}>
-          <Moon />В конце трека
-        </button>
+          <Moon />{tr("В конце трека")}</button>
       )}
-      {stop && <Button onClick={() => choose(null)}>Отключить таймер</Button>}
+      {stop && <Button onClick={() => choose(null)}>{tr("Отключить таймер")}</Button>}
     </div>
   )
 }

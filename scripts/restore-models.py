@@ -59,9 +59,9 @@ def restore(archive, expected_exe):
         source.seek(0)
         header = source.read(head_size)
         marker = "ProductVersion\0".encode("utf-16le")
-        versions = [f"{v}\0".encode("utf-16le") for v in ("1.0.0", "1.0.1", "1.1.0", "1.2.0", "1.7.0")]
+        versions = [f"{v}\0".encode("utf-16le") for v in ("1.0.0", "1.0.1", "1.1.0", "1.2.0", "1.7.0", "2.0.0")]
         if not header.startswith(b"MZ") or not any(marker + pad + version in header for version in versions for pad in (b"", b"\0\0")):
-            raise ValueError("Expected noctlume 1.0.x Portable or 1.1.0, 1.2.0 or 1.7.0 Offline")
+            raise ValueError("Expected noctlume 1.0.x Portable or 1.1.0, 1.2.0, 1.7.0 or 2.0.0 Offline")
         if expected_exe:
             source.seek(0)
             if digest(source) != expected_exe.lower():
@@ -96,7 +96,7 @@ def restore(archive, expected_exe):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("portable", type=Path, nargs="?", help="local noctlume-1.1.0-Offline.exe")
+    parser.add_argument("portable", type=Path, nargs="?", help="local noctlume-2.0.0-Offline.exe")
     parser.add_argument("--sha256", help="expected SHA-256 of the entire Portable executable")
     parser.add_argument("--check", action="store_true", help="verify local files only")
     args = parser.parse_args()

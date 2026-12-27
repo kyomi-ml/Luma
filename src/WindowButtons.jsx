@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useEffect, useState } from 'react'
 import { call } from './player'
 
@@ -44,18 +45,18 @@ export function WindowButtons({ mini }) {
     await call('window', e.altKey && !full ? 'max' : mini ? 'fullscreen' : 'toggleFullscreen')
   }
   return (
-    <div className="windowBtns" role="group" aria-label="Управление окном" data-active={active}>
-      <button className="stop" aria-label="Закрыть" title="Закрыть" onClick={() => call('window', 'close')}>
+    <div className="windowBtns" role="group" aria-label={tr("Управление окном")} data-active={active}>
+      <button className="stop" aria-label={tr("Закрыть")} title={tr("Закрыть")} onClick={() => call('window', 'close')}>
         <svg viewBox="0 0 12 12" aria-hidden="true">
           <path d="m3.45 3.45 5.1 5.1m0-5.1-5.1 5.1" />
         </svg>
       </button>
-      <button className="hide" aria-label="Свернуть" title="Свернуть" onClick={() => call('window', 'min')}>
+      <button className="hide" aria-label={tr("Свернуть")} title={tr("Свернуть")} onClick={() => call('window', 'min')}>
         <svg viewBox="0 0 12 12" aria-hidden="true">
           <path d="M2.8 6h6.4" />
         </svg>
       </button>
-      <button className="expand" title={title} aria-label={title} aria-pressed={full} onClick={expand}>
+      <button className="expand" title={tr(title)} aria-label={tr(title)} aria-pressed={full} onClick={expand}>
         <svg viewBox="0 0 12 12" aria-hidden="true">
           {zoom && !full ? (
             <path d="M2.8 6h6.4M6 2.8v6.4" />

@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useState, useRef, useEffect } from 'react'
 import { Cloud, RefreshCw, Play, Download, Pause, SkipBack, SkipForward } from 'lucide-react'
 import { Button, IconButton, Switch } from './panels'
@@ -239,7 +240,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
         if (status.connected && !account.offline) await refresh()
       })
       .catch(() => {
-        if (live) warn('Сервер недоступен. Сохранённые записи можно слушать без сети.')
+        if (live) warn(tr("Сервер недоступен. Сохранённые записи можно слушать без сети."))
       })
       .finally(() => {
         if (live) setReady(true)
@@ -418,7 +419,7 @@ export function CloudPanel({ cloud: c }) {
       }}
       onBlur={() => ask('')}
     >
-      {confirm === key ? 'Подтвердить' : label}
+      {confirm === key ? tr("Подтвердить") : label}
     </button>
   )
   const mutate = (label, op, data) =>
@@ -429,17 +430,14 @@ export function CloudPanel({ cloud: c }) {
   return (
     <section className="personalCloud">
       <h3>
-        <Cloud size={18} /> Облако noctlume
-      </h3>
-      <p>Личные записи и плейлисты между компьютерами. Доступ по приглашению через Яндекс ID.</p>
-      {!account && <small>Сначала войдите в Яндекс в этом профиле.</small>}
+        <Cloud size={18} />{tr(" Облако noctlume")}</h3>
+      <p>{tr("Личные записи и плейлисты между компьютерами. Доступ по приглашению через Яндекс ID.")}</p>
+      {!account && <small>{tr("Сначала войдите в Яндекс в этом профиле.")}</small>}
       {account && !connected && (
         <>
           {!auth ? (
             <>
-              <label className="field">
-                Имя устройства
-                <input maxLength={60} value={name} onChange={(e) => rename(e.target.value)} />
+              <label className="field">{tr("Имя устройства")}<input maxLength={60} value={name} onChange={(e) => rename(e.target.value)} />
               </label>
               <Button
                 disabled={!!busy}
@@ -448,24 +446,19 @@ export function CloudPanel({ cloud: c }) {
                     c.setAuth({ ...(await rpc('start', { name })), state: 'pending' }),
                   )
                 }
-              >
-                Подключить через Яндекс ID
-              </Button>
+              >{tr("Подключить через Яндекс ID")}</Button>
             </>
           ) : (
             <>
               {auth.state === 'pending' ? (
-                <p>
-                  После входа через Яндекс введите в браузере код{' '}
+                <p>{tr("После входа через Яндекс введите в браузере код")}{' '}
                   <strong className="pin">{auth.userCode}</strong>
                 </p>
               ) : (
-                <p>Подключить профиль «{auth.name}» на этом ПК?</p>
+                <p>{tr("Подключить профиль «")}{auth.name}{tr("» на этом ПК?")}</p>
               )}
               {auth.state === 'invite' && (
-                <label className="field">
-                  Приглашение
-                  <input
+                <label className="field">{tr("Приглашение")}<input
                     autoComplete="off"
                     type="password"
                     maxLength={128}
@@ -484,7 +477,7 @@ export function CloudPanel({ cloud: c }) {
                     })
                   }
                 >
-                  {auth.state === 'pending' ? 'Я ввёл код' : 'Подтвердить'}
+                  {auth.state === 'pending' ? tr("Я ввёл код") : tr("Подтвердить")}
                 </Button>
                 <Button
                   disabled={!!busy}
@@ -492,9 +485,7 @@ export function CloudPanel({ cloud: c }) {
                     c.setAuth(null)
                     setInvite('')
                   }}
-                >
-                  Отмена
-                </Button>
+                >{tr("Отмена")}</Button>
               </div>
             </>
           )}
@@ -505,9 +496,7 @@ export function CloudPanel({ cloud: c }) {
         <div className="field" role="status">
           {busy}
           {/Отправка|устройство|файлов|Обмен плейлистами/.test(busy) && (
-            <button className="link" onClick={c.stop}>
-              Остановить
-            </button>
+            <button className="link" onClick={c.stop}>{tr("Остановить")}</button>
           )}
         </div>
       )}
@@ -515,72 +504,62 @@ export function CloudPanel({ cloud: c }) {
         <>
           <div className="field">
             <span>
-              {c.remote.filter((t) => !t.localOnly).length} в облаке · {local.length} на ПК
-            </span>
+              {c.remote.filter((t) => !t.localOnly).length}{tr(" в облаке · ")}{local.length}{tr(" на ПК")}</span>
             <IconButton
-              title="Обновить облако"
+              title={tr("Обновить облако")}
               icon={RefreshCw}
               disabled={!!busy}
               onClick={() => c.run('Обновление', c.refresh)}
             />
           </div>
           <Switch
-            label="Отправлять все мои файлы автоматически"
+            label={tr("Отправлять все мои файлы автоматически")}
             value={c.auto}
             onChange={(value) => {
               if (!value) c.stop()
               change({ personalAuto: value })
             }}
           />
-          <p>
-            Отправляются только добавленные вами записи из «Моих файлов». Убедитесь, что у вас есть права на
-            их хранение в облаке.
-          </p>
+          <p>{tr("Отправляются только добавленные вами записи из «Моих файлов». Убедитесь, что у вас есть права на их хранение в облаке.")}</p>
           {c.fileReport && <p role="status">{c.fileReport}</p>}
-          <Button disabled={!!busy} onClick={() => c.run('Передача файлов', c.upload)}>
-            Загрузить мои файлы или продолжить
-          </Button>
+          <Button disabled={!!busy} onClick={() => c.run('Передача файлов', c.upload)}>{tr("Загрузить мои файлы или продолжить")}</Button>
           <Switch
-            label="Обмениваться личными плейлистами на этом ПК"
+            label={tr("Обмениваться личными плейлистами на этом ПК")}
             value={c.syncLists}
             onChange={c.toggleLists}
           />
-          <p>
-            Новые и изменённые плейлисты добавляются отдельными версиями. Общие списки пропускаются. Личные
-            файлы должны быть в облаке. Очередь и позиция сохраняются вручную.
-          </p>
+          <p>{tr("Новые и изменённые плейлисты добавляются отдельными версиями. Общие списки пропускаются. Личные файлы должны быть в облаке. Очередь и позиция сохраняются вручную.")}</p>
           {c.paused && (c.auto || c.syncLists || c.follow) && (
-            <p role="status">Автоматический обмен приостановлен в приватном режиме и без сети.</p>
+            <p role="status">{tr("Автоматический обмен приостановлен в приватном режиме и без сети.")}</p>
           )}
           {c.listReport && <p role="status">{c.listReport}</p>}
         </>
       )}
       {account && !!c.remote.length && (
         <details>
-          <summary>Записи и офлайн-копии · {c.remote.length}</summary>
+          <summary>{tr("Записи и офлайн-копии · ")}{c.remote.length}</summary>
           <input
             type="search"
-            aria-label="Найти в облаке"
-            placeholder="Название или исполнитель"
+            aria-label={tr("Найти в облаке")}
+            placeholder={tr("Название или исполнитель")}
             value={query}
             onChange={(e) => {
               filter(e.target.value)
               more(25)
             }}
           />
-          <Switch label="Только на этом компьютере" value={offline} onChange={onlyLocal} />
+          <Switch label={tr("Только на этом компьютере")} value={offline} onChange={onlyLocal} />
           {rows.slice(0, limit).map((t, i) => (
             <div className="field" key={t.id}>
               <IconButton
-                title={'Слушать · ' + t.title}
+                title={tr("Слушать · ") + t.title}
                 icon={Play}
                 onClick={() => c.p.play(rows.map(toTrack), i)}
               />
               <span className="grow truncate">
                 {t.title}
                 <small>
-                  {t.artist} · {(t.size / 1048576).toFixed(1)} МБ
-                </small>
+                  {t.artist} · {(t.size / 1048576).toFixed(1)}{tr(" МБ")}</small>
               </span>
               {cached.has(t.id) ? (
                 danger('disk' + t.id, 'Убрать с ПК', () =>
@@ -591,7 +570,7 @@ export function CloudPanel({ cloud: c }) {
               ) : (
                 <IconButton
                   disabled={!!busy || !connected}
-                  title="Сохранить на ПК"
+                  title={tr("Сохранить на ПК")}
                   icon={Download}
                   onClick={() => c.run('На устройство', (job) => c.download([t], job))}
                 />
@@ -604,20 +583,15 @@ export function CloudPanel({ cloud: c }) {
             </div>
           ))}
           {rows.length > limit && (
-            <button className="link" onClick={() => more(limit + 25)}>
-              Ещё записи
-            </button>
+            <button className="link" onClick={() => more(limit + 25)}>{tr("Ещё записи")}</button>
           )}
         </details>
       )}
       {connected && snapshot && (
         <>
           <details>
-            <summary>Плейлисты и очередь · версия {snapshot.revision}</summary>
-            <p>
-              Отправка заменит списки и позицию на сервере. Сохраните копию текущей версии перед заменой.
-              Файлы должны быть загружены заранее.
-            </p>
+            <summary>{tr("Плейлисты и очередь · версия ")}{snapshot.revision}</summary>
+            <p>{tr("Отправка заменит списки и позицию на сервере. Сохраните копию текущей версии перед заменой. Файлы должны быть загружены заранее.")}</p>
             <div className="field">
               {danger('save', 'Отправить списки и очередь', () => c.run('Сохранение списков', c.publish))}
               <button
@@ -632,24 +606,18 @@ export function CloudPanel({ cloud: c }) {
                     snapshot.data.time,
                   )
                 }
-              >
-                Продолжить очередь
-              </button>
+              >{tr("Продолжить очередь")}</button>
             </div>
             {snapshot.data.playlists.map((l) => (
               <div key={l.id} className="field">
                 <span className="truncate">
                   {l.title} · {l.tracks.length}
                 </span>
-                <Button onClick={() => c.saveList(l.title + ' · копия', l.tracks.map(asTrack))}>
-                  Копировать
-                </Button>
+                <Button onClick={() => c.saveList(l.title + ' · копия', l.tracks.map(asTrack))}>{tr("Копировать")}</Button>
               </div>
             ))}
-            <label className="field">
-              Обновлять офлайн
-              <select value={c.follow} onChange={(e) => change({ personalList: e.target.value })}>
-                <option value="">Не загружать</option>
+            <label className="field">{tr("Обновлять офлайн")}<select value={c.follow} onChange={(e) => change({ personalList: e.target.value })}>
+                <option value="">{tr("Не загружать")}</option>
                 {snapshot.data.playlists.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.title}
@@ -657,13 +625,11 @@ export function CloudPanel({ cloud: c }) {
                 ))}
               </select>
             </label>
-            <small>Сохраняются только личные аудиофайлы. Позиции из каталога требуют подключения.</small>
+            <small>{tr("Сохраняются только личные аудиофайлы. Позиции из каталога требуют подключения.")}</small>
           </details>
           <details>
-            <summary>Резервные копии облака · {c.copies.length}</summary>
-            <Button disabled={!!busy} onClick={() => mutate('Создание копии', 'backup')}>
-              Создать копию
-            </Button>
+            <summary>{tr("Резервные копии облака · ")}{c.copies.length}</summary>
+            <Button disabled={!!busy} onClick={() => mutate('Создание копии', 'backup')}>{tr("Создать копию")}</Button>
             {c.copies.map((b) => (
               <div className="field" key={b.id}>
                 <span>
@@ -680,9 +646,9 @@ export function CloudPanel({ cloud: c }) {
       )}
       {connected && info && (
         <details>
-          <summary>Устройства · {info.devices.length}</summary>
+          <summary>{tr("Устройства · ")}{info.devices.length}</summary>
           <Switch
-            label="Принимать команды на этом ПК"
+            label={tr("Принимать команды на этом ПК")}
             value={c.receive}
             onChange={(personalRemote) => change({ personalRemote })}
           />
@@ -690,7 +656,7 @@ export function CloudPanel({ cloud: c }) {
             <div key={d.id} className="field">
               <span className="grow truncate">
                 {d.name}
-                {d.id === info.deviceId ? ' · этот ПК' : ''}
+                {d.id === info.deviceId ? tr(" · этот ПК") : ''}
               </span>
               {d.id !== info.deviceId &&
                 [

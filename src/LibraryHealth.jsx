@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, ChevronLeft, ChevronRight, Pencil, Play, Trash2 } from 'lucide-react'
 import { Button, IconButton, Tabs } from './panels'
@@ -38,8 +39,8 @@ function EditTags({ track, editTrack, finish }) {
   }
   return (
     <form className="healthEditor" onSubmit={submit}>
-      <h3>Изменить теги</h3>
-      <small>Правки останутся в медиатеке. Исходный аудиофайл сохранится без изменений.</small>
+      <h3>{tr("Изменить теги")}</h3>
+      <small>{tr("Правки останутся в медиатеке. Исходный аудиофайл сохранится без изменений.")}</small>
       {Object.entries(fields).map(([key, label]) => (
         <label key={key}>
           {label}
@@ -55,11 +56,9 @@ function EditTags({ track, editTrack, finish }) {
       ))}
       {error && <small role="alert">{error}</small>}
       <div className="healthBar">
-        <Button onClick={finish} disabled={busy}>
-          Отмена
-        </Button>
+        <Button onClick={finish} disabled={busy}>{tr("Отмена")}</Button>
         <Button primary type="submit" disabled={!valid || busy}>
-          {busy ? 'Сохранение…' : 'Сохранить'}
+          {busy ? tr("Сохранение…") : tr("Сохранить")}
         </Button>
       </div>
     </form>
@@ -158,20 +157,20 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
             <Tabs
               values={labels}
               value={categories[rule.category]}
-              label="Категория файлов"
+              label={tr("Категория файлов")}
               onChange={(label) => change({ category: Object.keys(categories)[labels.indexOf(label)] })}
             />
           </div>
           <select
             className="healthMobile"
-            aria-label="Категория файлов"
+            aria-label={tr("Категория файлов")}
             value={rule.category}
             onChange={(e) => change({ category: e.target.value })}
           >
             {filters}
           </select>
           <select
-            aria-label="Длительность файла"
+            aria-label={tr("Длительность файла")}
             value={rule.duration}
             onChange={(e) => change({ duration: Number(e.target.value) })}
           >
@@ -183,30 +182,27 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
           </select>
         </div>
         {rule.category === 'duplicates' && (
-          <small>
-            У похожих записей совпадают название и исполнитель. Если исполнитель неизвестен, сравнивается
-            длительность. Файлы останутся на диске.
-          </small>
+          <small>{tr("У похожих записей совпадают название и исполнитель. Если исполнитель неизвестен, сравнивается длительность. Файлы останутся на диске.")}</small>
         )}
         <div className="healthBar">
           <input
             className="grow"
-            placeholder="Трек, исполнитель, альбом, формат"
-            aria-label="Поиск по файлам"
+            placeholder={tr("Трек, исполнитель, альбом, формат")}
+            aria-label={tr("Поиск по файлам")}
             maxLength={160}
             value={rule.query}
             onChange={(e) => change({ query: e.target.value })}
           />
           {rules.length > 0 && (
             <select
-              aria-label="Мои подборки"
+              aria-label={tr("Мои подборки")}
               value={preset}
               onChange={(e) => {
                 const choice = rules.find((r) => r.name === e.target.value)
                 change(choice?.rule || emptyFileRule, e.target.value)
               }}
             >
-              <option value="">Мои подборки</option>
+              <option value="">{tr("Мои подборки")}</option>
               {rules.map((r) => (
                 <option key={r.name} value={r.name}>
                   {r.name}
@@ -215,10 +211,10 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
             </select>
           )}
           {preset ? (
-            <IconButton title="Удалить подборку" icon={Trash2} onClick={() => setAction('remove')} />
+            <IconButton title={tr("Удалить подборку")} icon={Trash2} onClick={() => setAction('remove')} />
           ) : (
             <IconButton
-              title="Сохранить подборку"
+              title={tr("Сохранить подборку")}
               icon={BookmarkPlus}
               onClick={() => {
                 rename('')
@@ -234,8 +230,8 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
             <>
               <input
                 autoFocus
-                placeholder="Название подборки"
-                aria-label="Название подборки"
+                placeholder={tr("Название подборки")}
+                aria-label={tr("Название подборки")}
                 required
                 maxLength={64}
                 value={name}
@@ -243,23 +239,21 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
               />
               <small>
                 {duplicateName
-                  ? 'Это название уже занято'
-                  : 'Новые файлы и правки тегов обновят подборку автоматически.'}
+                  ? tr("Это название уже занято")
+                  : tr("Новые файлы и правки тегов обновят подборку автоматически.")}
               </small>
             </>
           ) : (
-            <strong>Удалить подборку «{preset}»? Все файлы сохранятся.</strong>
+            <strong>{tr("Удалить подборку «")}{preset}{tr("»? Все файлы сохранятся.")}</strong>
           )}
           <div className="healthBar">
-            <Button onClick={() => setAction('')} disabled={busy}>
-              Отмена
-            </Button>
+            <Button onClick={() => setAction('')} disabled={busy}>{tr("Отмена")}</Button>
             <Button
               primary
               type="submit"
               disabled={busy || (action === 'save' && (!name.trim() || duplicateName))}
             >
-              {action === 'save' ? 'Сохранить' : 'Удалить'}
+              {action === 'save' ? tr("Сохранить") : tr("Удалить")}
             </Button>
           </div>
         </form>
@@ -267,12 +261,12 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
       {error && <small role="alert">{error}</small>}
       <div className="healthBar">
         <small role="status">
-          {ready ? 'Найдено · ' + rows.length.toLocaleString('ru') : 'Проверяем файлы…'}
+          {ready ? tr("Найдено · ") + rows.length.toLocaleString('ru') : tr("Проверяем файлы…")}
         </small>
         {pages > 1 && (
           <div className="hrow">
             <IconButton
-              title="Предыдущие файлы"
+              title={tr("Предыдущие файлы")}
               icon={ChevronLeft}
               disabled={!current}
               onClick={() => setPage(current - 1)}
@@ -281,7 +275,7 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
               {current + 1} / {pages}
             </small>
             <IconButton
-              title="Следующие файлы"
+              title={tr("Следующие файлы")}
               icon={ChevronRight}
               disabled={current + 1 >= pages}
               onClick={() => setPage(current + 1)}
@@ -294,11 +288,11 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
         ref={scroller}
         tabIndex={-1}
         aria-busy={!ready}
-        aria-label="Результаты проверки"
+        aria-label={tr("Результаты проверки")}
       >
         {ready && !rows.length && (
           <p className="muted">
-            {files.length ? 'По этим условиям файлов нет.' : 'Добавьте файлы или папку в медиатеку.'}
+            {files.length ? tr("По этим условиям файлов нет.") : tr("Добавьте файлы или папку в медиатеку.")}
           </p>
         )}
         {ready &&
@@ -309,22 +303,21 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
               .join(' · ')
             return (
               <div key={t.id} data-health-id={t.id} className="healthRow">
-                <button disabled={busy} onClick={() => listen(t)} aria-label={'Слушать ' + t.title}>
+                <button disabled={busy} onClick={() => listen(t)} aria-label={tr("Слушать ") + t.title}>
                   <Play aria-hidden="true" />
                   <span className="grow">
-                    <strong className="truncate">{t.title || 'Без названия'}</strong>
+                    <strong className="truncate">{t.title || tr("Без названия")}</strong>
                     <small className="truncate" title={details}>
                       {details}
                     </small>
                     {missing.length > 0 && (
-                      <small className="truncate">
-                        Нет тегов · {missing.map((k) => fields[k].toLowerCase()).join(', ')}
+                      <small className="truncate">{tr("Нет тегов · ")}{missing.map((k) => fields[k].toLowerCase()).join(', ')}
                       </small>
                     )}
                   </span>
                 </button>
                 <IconButton
-                  title={'Изменить теги · ' + t.title}
+                  title={tr("Изменить теги · ") + t.title}
                   icon={Pencil}
                   disabled={busy}
                   onClick={() => {

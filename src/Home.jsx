@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useMemo, useState, useRef, useLayoutEffect } from 'react'
 import {
   ArrowDown,
@@ -44,23 +45,22 @@ export function Customize({ value, change, save, cancel }) {
     })
   return (
     <div className="customize">
-      <label className="field">
-        При запуске{' '}
+      <label className="field">{tr("При запуске")}{' '}
         <select
           autoFocus
-          aria-label="Стартовый раздел"
+          aria-label={tr("Стартовый раздел")}
           value={value.start}
           onChange={(e) => change({ ...value, start: e.target.value })}
         >
           {Object.entries(pages).map(([id, label]) => (
             <option key={id} value={id}>
-              {label}
+              {tr(label)}
             </option>
           ))}
         </select>
       </label>
       <LayoutTransfer value={value} change={change} />
-      <p className="muted">Перетащите блок или используйте стрелки.</p>
+      <p className="muted">{tr("Перетащите блок или используйте стрелки.")}</p>
       {value.order.map((id, i) => (
         <div
           className="layoutItem"
@@ -75,28 +75,26 @@ export function Customize({ value, change, save, cancel }) {
           }}
         >
           <GripVertical size={15} />
-          <span className="grow">{names[id]}</span>
-          <Icon icon={ArrowUp} title={'Выше · ' + names[id]} disabled={!i} onClick={() => move(id, i - 1)} />
+          <span className="grow">{tr(names[id])}</span>
+          <Icon icon={ArrowUp} title={tr("Выше · ") + tr(names[id])} disabled={!i} onClick={() => move(id, i - 1)} />
           <Icon
             icon={ArrowDown}
-            title={'Ниже · ' + names[id]}
+            title={tr("Ниже · ") + tr(names[id])}
             disabled={i === value.order.length - 1}
             onClick={() => move(id, i + 1)}
           />
           <Icon
             icon={value.hidden.includes(id) ? EyeOff : Eye}
-            title={(value.hidden.includes(id) ? 'Показать' : 'Скрыть') + ' · ' + names[id]}
+            title={(value.hidden.includes(id) ? tr('Показать') : tr('Скрыть')) + ' · ' + tr(names[id])}
             onClick={() => toggle(id)}
           />
         </div>
       ))}
       <div className="hrow stickyActions">
-        <Icon title="Сбросить раскладку" icon={RotateCcw} onClick={() => change(defaultLayout)} />
+        <Icon title={tr("Сбросить раскладку")} icon={RotateCcw} onClick={() => change(defaultLayout)} />
         <div className="grow" />
-        <Button onClick={cancel}>Отмена</Button>
-        <Button primary onClick={save}>
-          Готово
-        </Button>
+        <Button onClick={cancel}>{tr("Отмена")}</Button>
+        <Button primary onClick={save}>{tr("Готово")}</Button>
       </div>
     </div>
   )
@@ -120,20 +118,19 @@ function Shelf({ title, items, Cover, choose, more }) {
         <h2>{title}</h2>
         <div className="hrow">
           {more && (
-            <button className="link" onClick={more}>
-              Все <ChevronRight />
+            <button className="link" onClick={more}>{tr("Все ")}<ChevronRight />
             </button>
           )}
           {items.length > columns && (
             <>
               <Icon
-                title={'Назад · ' + title}
+                title={tr("Назад · ") + title}
                 icon={ChevronLeft}
                 disabled={!index}
                 onClick={() => setOffset(Math.max(0, index - columns))}
               />
               <Icon
-                title={'Дальше · ' + title}
+                title={tr("Дальше · ") + title}
                 icon={ChevronRight}
                 disabled={index + columns >= items.length}
                 onClick={() => setOffset(index + columns)}
@@ -147,7 +144,7 @@ function Shelf({ title, items, Cover, choose, more }) {
           <button key={i + '-' + t.id} onClick={() => choose(t, index + i)} title={t.title}>
             <Cover item={t} size={400} />
             <strong>{t.title}</strong>
-            <small>{t.artist || (t.tracks ? 'Треков · ' + t.tracks.length : '')}</small>
+            <small>{t.artist || (t.tracks ? tr('Треков · ') + t.tracks.length : '')}</small>
           </button>
         ))}
       </div>
@@ -203,17 +200,15 @@ export function Home({
     welcome === 'offer' && !editing && !account && !files.length && !lists.length && !recent.length
   const heading = (
     <header className="homeHead section">
-      <h1>Главная</h1>
+      <h1>{tr("Главная")}</h1>
       <div className="hrow">
         {!introductory && !account && !files.length && !recent.length && (
-          <button className="plainLink" title="Добавить файлы" onClick={importFiles}>
-            <FolderPlus />
-            Добавить файлы
-          </button>
+          <button className="plainLink" title={tr("Добавить файлы")} onClick={importFiles}>
+            <FolderPlus />{tr("Добавить файлы")}</button>
         )}
-        <button ref={customizeButton} className="customButton" aria-label="Настроить главную" onClick={customize}>
+        <button ref={customizeButton} className="customButton" aria-label={tr("Настроить главную")} onClick={customize}>
           <SlidersHorizontal />
-          {editing ? 'Готово' : 'Настроить'}
+          {editing ? tr("Готово") : tr("Настроить")}
         </button>
       </div>
     </header>
@@ -224,14 +219,14 @@ export function Home({
         <button className="hrow" onClick={focus}>
           <Cover item={p.active} />
           <div className="names">
-            <small>Продолжить</small>
+            <small>{tr("Продолжить")}</small>
             <strong>
               {p.active.title} · {p.active.artist}
             </strong>
           </div>
         </button>
         <Icon
-          title={p.playing ? 'Приостановить' : 'Продолжить воспроизведение'}
+          title={p.playing ? tr("Приостановить") : tr("Продолжить воспроизведение")}
           icon={p.playing ? Pause : Play}
           filled
           onClick={p.toggle}
@@ -246,18 +241,18 @@ export function Home({
         <div className="heroText">
           <div className="eyebrow">
             <AudioLines />
-            {account ? 'Для вас · Яндекс Музыка' : 'По мотивам чарта'}
+            {account ? tr("Для вас · Яндекс Музыка") : tr("По мотивам чарта")}
           </div>
-          <h2>Моя волна</h2>
+          <h2>{tr("Моя волна")}</h2>
           <div className="hrow">
             <Button primary icon={p.wave && p.playing ? Pause : Play} onClick={() => startWave()}>
-              {p.wave && p.playing ? 'Пауза' : p.wave ? 'Продолжить' : 'Слушать'}
+              {p.wave && p.playing ? tr("Пауза") : p.wave ? tr("Продолжить") : tr("Слушать")}
             </Button>
             <button
               data-glass-host=""
               className="orb"
-              title="Настроить подборку"
-              aria-label="Настроить подборку"
+              title={tr("Настроить подборку")}
+              aria-label={tr("Настроить подборку")}
               onClick={() => show({ kind: 'mix' })}
             >
               <GlassLayer material="clear" tint={0.35} blur={3} backdrop=".hero" />
@@ -265,11 +260,9 @@ export function Home({
             </button>
           </div>
         </div>
-        <button data-glass-host="" className="timedMix" title="Микс на время" onClick={openMix}>
+        <button data-glass-host="" className="timedMix" title={tr("Микс на время")} onClick={openMix}>
           <GlassLayer material="clear" tint={0.35} blur={3} backdrop=".hero" />
-          <Timer />
-          Микс на время
-        </button>
+          <Timer />{tr("Микс на время")}</button>
       </section>
     ),
     sense: files.length > 0 && <SenseStrip settings={settings} show={show} />,
@@ -277,14 +270,14 @@ export function Home({
       <section className="panel replayEntry">
         <div className="grow">
           <h2>Replay</h2>
-          <small>Музыкальные итоги за день, неделю, месяц или год</small>
+          <small>{tr("Музыкальные итоги за день, неделю, месяц или год")}</small>
         </div>
-        <Button onClick={() => show({ kind: 'replay' })}>Открыть Replay</Button>
+        <Button onClick={() => show({ kind: 'replay' })}>{tr("Открыть Replay")}</Button>
       </section>
     ),
     recent: recent.length > 0 && (
       <Shelf
-        title={names.recent}
+        title={tr(names.recent)}
         items={recent}
         Cover={Cover}
         choose={(_, i) => p.play(recent, i)}
@@ -292,15 +285,15 @@ export function Home({
       />
     ),
     repeat: repeat.length > 0 && (
-      <Shelf title={names.repeat} items={repeat} Cover={Cover} choose={(_, i) => p.play(repeat, i)} />
+      <Shelf title={tr(names.repeat)} items={repeat} Cover={Cover} choose={(_, i) => p.play(repeat, i)} />
     ),
     lists: lists.length > 0 && (
-      <Shelf title={names.lists} items={lists} Cover={Cover} choose={go} more={() => go('lists')} />
+      <Shelf title={tr(names.lists)} items={lists} Cover={Cover} choose={go} more={() => go('lists')} />
     ),
-    albums: albums.length > 0 && <Shelf title={names.albums} items={albums} Cover={Cover} choose={go} />,
+    albums: albums.length > 0 && <Shelf title={tr(names.albums)} items={albums} Cover={Cover} choose={go} />,
     files: files.length > 0 && (
       <Shelf
-        title={names.files}
+        title={tr(names.files)}
         items={files}
         Cover={Cover}
         choose={(_, i) => p.play(files, i)}
@@ -310,24 +303,23 @@ export function Home({
     releases: Object.keys(experience.follow).length > 0 && (
       <section className="releaseFeed panel">
         <div className="section">
-          <h2>Новые релизы</h2>
-          <button onClick={() => experience.checkArtists()}>Проверить</button>
+          <h2>{tr("Новые релизы")}</h2>
+          <button onClick={() => experience.checkArtists()}>{tr("Проверить")}</button>
         </div>
         {experience.alerts.map((a) => (
           <button key={a.id} onClick={() => go(a)}>
             {a.artist} · {a.title}
           </button>
         ))}
-        {!!experience.alerts.length && <button onClick={() => experience.setAlerts([])}>Прочитано</button>}
+        {!!experience.alerts.length && <button onClick={() => experience.setAlerts([])}>{tr("Прочитано")}</button>}
       </section>
     ),
     chart: (
       <section>
         <div className="section">
-          <h2>Чарт Яндекс Музыки</h2>
+          <h2>{tr("Чарт Яндекс Музыки")}</h2>
           {!!chart.length && (
-            <button className="link" onClick={() => go('chart')}>
-              Все треки <ChevronRight />
+            <button className="link" onClick={() => go('chart')}>{tr("Все треки ")}<ChevronRight />
             </button>
           )}
         </div>
@@ -340,7 +332,7 @@ export function Home({
           </div>
         ) : (
           <div className="empty">
-            {chartError ? <button onClick={reload}>Загрузить чарт ещё раз</button> : 'Загружаю чарт…'}
+            {chartError ? <button onClick={reload}>{tr("Загрузить чарт ещё раз")}</button> : tr("Загружаю чарт…")}
           </div>
         )}
       </section>
@@ -367,18 +359,17 @@ export function Home({
       ))}
       {!active.length && !widgets.length && (
         <div className="empty">
-          <Radio />
-          Нет доступных блоков<Button onClick={customize}>Выбрать блоки</Button>
+          <Radio />{tr("Нет доступных блоков")}<Button onClick={customize}>{tr("Выбрать блоки")}</Button>
         </div>
       )}
       {welcome === 'existing' && !account && !files.length && (
         <div className="welcomeFoot">
           <UserRound />
           <div className="grow">
-            <strong>Своя музыка в noctlume</strong>
-            <p>Локальные файлы доступны без входа. Для облака noctlume потребуется приглашение.</p>
+            <strong>{tr("Своя музыка в noctlume")}</strong>
+            <p>{tr("Локальные файлы доступны без входа. Для облака noctlume потребуется приглашение.")}</p>
           </div>
-          <Button onClick={login}>Войти через Яндекс</Button>
+          <Button onClick={login}>{tr("Войти через Яндекс")}</Button>
         </div>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { ModelManager } from './Models'
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react'
 import { X, ArrowUp, ArrowDown, Trash2, FolderOpen, ImagePlus, RotateCcw, Check } from 'lucide-react'
@@ -28,7 +29,7 @@ export function Tabs({ values, value, onChange, label }) {
   return (
     <GlassTabs
       aria-label={label}
-      options={values.map((v) => ({ label: v, value: v }))}
+      options={values.map((v) => ({ label: tr(v), value: v }))}
       value={value}
       onValueChange={onChange}
       highlightClassName="bg-neutral-600"
@@ -65,7 +66,7 @@ export function Modal({ title, close, children, wide = false }) {
       <div className="dialogBody">
         <div className="section">
           <h2>{title}</h2>
-          <IconButton icon={X} title="Закрыть" onClick={close} />
+          <IconButton icon={X} title={tr("Закрыть")} onClick={close} />
         </div>
         {children}
       </div>
@@ -75,7 +76,7 @@ export function Modal({ title, close, children, wide = false }) {
 export function Switch({ label, value, onChange }) {
   return (
     <label className="field">
-      {label}
+      {tr(label)}
       <input type="checkbox" role="switch" checked={!!value} onChange={(e) => onChange(e.target.checked)} />
     </label>
   )
@@ -87,25 +88,23 @@ export function Equalizer({ player: p }) {
     <>
       <div className="section">
         <Tabs
-          label="Полосы"
+          label={tr("Полосы")}
           values={['6 полос', '12 полос']}
           value={eq.bands + ' полос'}
           onChange={(v) => change({ bands: parseInt(v) })}
         />
         <select
-          aria-label="Пресет"
+          aria-label={tr("Пресет")}
           value={Object.keys(presets).find((k) => presets[k].every((v, i) => v === eq.gains[i])) || ''}
           onChange={(e) => change({ gains: presets[e.target.value] })}
         >
-          <option value="" disabled>
-            Свой
-          </option>
+          <option value="" disabled>{tr("Свой")}</option>
           {Object.keys(presets).map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>{tr(v)}</option>
           ))}
         </select>
         <IconButton
-          title="Сбросить"
+          title={tr("Сбросить")}
           icon={RotateCcw}
           onClick={() => {
             p.setEq(defaultEQ)
@@ -115,9 +114,9 @@ export function Equalizer({ player: p }) {
       </div>
       <section className="vocalControl">
         <div className="section">
-          <strong>Вокал</strong>
+          <strong>{tr("Вокал")}</strong>
           <Tabs
-            label="Баланс вокала"
+            label={tr("Баланс вокала")}
             values={['Тише', 'Оригинал', 'Выделить']}
             value={p.center < 0 ? 'Тише' : p.center > 0 ? 'Выделить' : 'Оригинал'}
             onChange={(v) => p.setCenter(v === 'Тише' ? -85 : v === 'Выделить' ? 85 : 0)}
@@ -125,7 +124,7 @@ export function Equalizer({ player: p }) {
         </div>
         <div className="hrow">
           <input
-            aria-label="Баланс центра"
+            aria-label={tr("Баланс центра")}
             type="range"
             min="-100"
             max="100"
@@ -138,9 +137,7 @@ export function Equalizer({ player: p }) {
             {p.center}%
           </output>
         </div>
-        <small>
-          Регулирует центр стереозаписи. Вместе с голосом могут измениться ударные и другие инструменты.
-        </small>
+        <small>{tr("Регулирует центр стереозаписи. Вместе с голосом могут измениться ударные и другие инструменты.")}</small>
       </section>
       <Spectrum engine={engine} playing={p.playing} />
       <div className="bands">
@@ -161,20 +158,16 @@ export function Equalizer({ player: p }) {
           ) : null,
         )}
       </div>
-      <label className="field">
-        Эффект
-        <select value={eq.effect} onChange={(e) => change({ effect: e.target.value })}>
+      <label className="field">{tr("Эффект")}<select value={eq.effect} onChange={(e) => change({ effect: e.target.value })}>
           {effects.map((v) => (
-            <option key={v}>{v}</option>
+            <option key={v} value={v}>{tr(v)}</option>
           ))}
         </select>
       </label>
       <ParametricEQ eq={eq} change={change} />
-      <Switch label="Автоматическое предусиление" value={eq.auto} onChange={(auto) => change({ auto })} />
+      <Switch label={tr("Автоматическое предусиление")} value={eq.auto} onChange={(auto) => change({ auto })} />
       {!eq.auto && (
-        <label className="field">
-          Усиление · {eq.preamp} дБ
-          <input
+        <label className="field">{tr("Усиление · ")}{eq.preamp}{tr(" дБ")}<input
             type="range"
             min="-12"
             max="12"
@@ -183,7 +176,7 @@ export function Equalizer({ player: p }) {
           />
         </label>
       )}
-      <Switch label="Лимитер" value={eq.limiter} onChange={(limiter) => change({ limiter })} />
+      <Switch label={tr("Лимитер")} value={eq.limiter} onChange={(limiter) => change({ limiter })} />
     </>
   )
 }
@@ -275,26 +268,24 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
   return (
     <div className="lyricView" onWheel={() => setFollow(false)} onTouchMove={() => setFollow(false)}>
       {!follow && current >= 0 && (
-        <button className="returnLine" onClick={() => setFollow(true)}>
-          К текущей строке
-        </button>
+        <button className="returnLine" onClick={() => setFollow(true)}>{tr("К текущей строке")}</button>
       )}
       {text && /[a-z]/i.test(text) && (
         <div className="translateBar">
           <ModelManager kind="translate">
           <button className="link" onClick={translate}>
-            {job.current ? 'Остановить' : Object.keys(lines).length ? 'Скрыть перевод' : 'Перевести EN → RU'}
+            {job.current ? tr("Остановить") : Object.keys(lines).length ? tr("Скрыть перевод") : tr("Перевести EN → RU")}
           </button>
           </ModelManager>
           <button className="link" onClick={() => toggle(!phonetic)}>
-            {phonetic ? 'Скрыть чтение' : 'Чтение EN → РУ'}
+            {phonetic ? tr("Скрыть чтение") : tr("Чтение EN → РУ")}
           </button>
           <small>{status}</small>
         </div>
       )}
       <div className="lyrics">
         {!text
-          ? 'Загрузка…'
+          ? tr("Загрузка…")
           : rows.map((r, i) =>
               r.time == null ? (
                 <p key={i}>
@@ -355,22 +346,22 @@ export function Editor({ item, save, reset, notice, isAlbum }) {
       }}
     >
       <div className="hrow editFields">
-        <button type="button" className="pickCover" title="Изменить обложку" onClick={() => pick('cover')}>
+        <button type="button" className="pickCover" title={tr("Изменить обложку")} onClick={() => pick('cover')}>
           {value.cover && <img src={value.cover} />}
           <ImagePlus />
         </button>
         <div className="grow">
           <input
             required
-            placeholder="Название"
-            aria-label="Название"
+            placeholder={tr("Название")}
+            aria-label={tr("Название")}
             value={value.title || ''}
             onChange={(e) => change({ title: e.target.value })}
           />
           {item.kind !== 'list' && (
             <input
-              placeholder="Исполнитель"
-              aria-label="Исполнитель"
+              placeholder={tr("Исполнитель")}
+              aria-label={tr("Исполнитель")}
               value={value.artist || ''}
               onChange={(e) => change({ artist: e.target.value })}
             />
@@ -379,7 +370,7 @@ export function Editor({ item, save, reset, notice, isAlbum }) {
       </div>
       <div className="hrow">
         <Button icon={FolderOpen} onClick={() => pick(isAlbum ? 'files' : 'audio')}>
-          {isAlbum ? 'Добавить треки' : 'Выбрать аудио'}
+          {isAlbum ? tr("Добавить треки") : tr("Выбрать аудио")}
         </Button>
         <small>{value.filename}</small>
       </div>
@@ -390,36 +381,32 @@ export function Editor({ item, save, reset, notice, isAlbum }) {
               <span className="grow truncate">{t.title}</span>
               <IconButton
                 type="button"
-                title="Выше"
+                title={tr("Выше")}
                 icon={ArrowUp}
                 disabled={!i}
                 onClick={() => move(i, -1)}
               />
               <IconButton
                 type="button"
-                title="Ниже"
+                title={tr("Ниже")}
                 icon={ArrowDown}
                 disabled={i === value.tracks.length - 1}
                 onClick={() => move(i, 1)}
               />
-              <IconButton type="button" title="Убрать" icon={Trash2} onClick={() => move(i, null)} />
+              <IconButton type="button" title={tr("Убрать")} icon={Trash2} onClick={() => move(i, null)} />
             </div>
           ))}
         </div>
       ) : (
         /^\d+$/.test(item.id) && (
-          <button type="button" className="link" onClick={() => call('open', 'report', item.id)}>
-            Сообщить о цензуре на GitHub ↗
-          </button>
+          <button type="button" className="link" onClick={() => call('open', 'report', item.id)}>{tr("Сообщить о цензуре на GitHub ↗")}</button>
         )
       )}
       <div className="section">
         <button type="button" onClick={reset}>
-          {item.kind === 'list' ? 'Отмена' : 'Сбросить подмену'}
+          {item.kind === 'list' ? tr("Отмена") : tr("Сбросить подмену")}
         </button>
-        <Button primary type="submit" icon={Check}>
-          Сохранить
-        </Button>
+        <Button primary type="submit" icon={Check}>{tr("Сохранить")}</Button>
       </div>
     </form>
   )

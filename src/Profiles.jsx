@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useMemo, useState } from 'react'
 import { Check, LogOut, UserRound, Plus, ArrowDownToLine, Share2, LockKeyhole } from 'lucide-react'
 import { Modal, Button } from './panels'
@@ -54,9 +55,9 @@ export function Profiles({ profile, close, login, transfer, fail }) {
     }
   }
   return (
-    <Modal title="Профили" close={close}>
+    <Modal title={tr("Профили")} close={close}>
       <div className="people">
-        <p>{profile.online ? 'Вход через Яндекс · ' + profile.name : 'На этом компьютере'}</p>
+        <p>{profile.online ? tr("Вход через Яндекс · ") + profile.name : tr("На этом компьютере")}</p>
         {!profile.online &&
           profile.people.map((person) => (
             <button
@@ -79,38 +80,27 @@ export function Profiles({ profile, close, login, transfer, fail }) {
           >
             <input
               className="grow"
-              placeholder="Название профиля"
-              aria-label="Название профиля"
+              placeholder={tr("Название профиля")}
+              aria-label={tr("Название профиля")}
               maxLength={36}
               value={name}
               onChange={(e) => set(e.target.value)}
             />
-            <Button icon={Plus} type="submit" disabled={!name.trim() || busy || duplicate}>
-              Создать
-            </Button>
+            <Button icon={Plus} type="submit" disabled={!name.trim() || busy || duplicate}>{tr("Создать")}</Button>
           </form>
         )}
         {error && <small role="alert">{error}</small>}
-        {duplicate && <small role="alert">Это имя уже занято</small>}
-        <p>
-          Локальные профили доступны всем пользователям этого сеанса Windows. У каждого своя главная, история
-          и очередь. Файлы и настройки устройства общие.
-        </p>
+        {duplicate && <small role="alert">{tr("Это имя уже занято")}</small>}
+        <p>{tr("Локальные профили доступны всем пользователям этого сеанса Windows. У каждого своя главная, история и очередь. Файлы и настройки устройства общие.")}</p>
         <div className="hrow">
           {profile.online ? (
-            <Button onClick={() => call('logout').catch(fail)} icon={LogOut}>
-              Выйти из Яндекса
-            </Button>
+            <Button onClick={() => call('logout').catch(fail)} icon={LogOut}>{tr("Выйти из Яндекса")}</Button>
           ) : (
-            <Button primary onClick={login} icon={UserRound}>
-              Войти через Яндекс
-            </Button>
+            <Button primary onClick={login} icon={UserRound}>{tr("Войти через Яндекс")}</Button>
           )}
-          <Button onClick={transfer} icon={ArrowDownToLine}>
-            Перенос
-          </Button>
+          <Button onClick={transfer} icon={ArrowDownToLine}>{tr("Перенос")}</Button>
         </div>
-        <small>Для облака noctlume потребуется приглашение. Локальная библиотека работает без сети.</small>
+        <small>{tr("Для облака noctlume потребуется приглашение. Локальная библиотека работает без сети.")}</small>
       </div>
     </Modal>
   )
@@ -157,42 +147,35 @@ export function Transfer({ profile, files, queue, close, profiles }) {
   }
   const canImport = groups.length > 0 || mode === 'all' || (mode === 'some' && chosen.length)
   return (
-    <Modal title="Перенос из nosociety" close={() => submit(true)}>
+    <Modal title={tr("Перенос из nosociety")} close={() => submit(true)}>
       <div className="transfer">
         <div className="section">
-          <span>
-            В профиль <b>{profile.name}</b>
+          <span>{tr("В профиль ")}<b>{profile.name}</b>
           </span>
-          <button className="link" disabled={busy} onClick={profiles}>
-            Сменить профиль
-          </button>
+          <button className="link" disabled={busy} onClick={profiles}>{tr("Сменить профиль")}</button>
         </div>
-        <p>
-          Исходные данные останутся в nosociety. Отмеченные категории можно перенести один раз. Остальные
-          останутся в настройках.
-        </p>
+        <p>{tr("Исходные данные останутся в nosociety. Отмеченные категории можно перенести один раз. Остальные останутся в настройках.")}</p>
         {Object.entries(profile.groups).map(([k, n]) => (
           <label key={k} className="field">
             <input type="checkbox" checked={groups.includes(k)} onChange={() => select(toggle(groups, k))} />
             <span className="grow">
-              {k === 'queue' && existing ? 'Заменить текущую очередь и позицию' : names[k]}
+              {k === 'queue' && existing ? tr("Заменить текущую очередь и позицию") : names[k]}
             </span>
             <small>{n.toLocaleString('ru')}</small>
           </label>
         ))}
         {!!legacy.length && (
           <>
-            <label className="field">
-              Файлы · {legacy.length}
+            <label className="field">{tr("Файлы · ")}{legacy.length}
               <select value={mode} onChange={(e) => setMode(e.target.value)}>
-                <option value="later">Оставить без владельца</option>
-                <option value="all">Назначить все мне</option>
-                <option value="some">Выбрать файлы</option>
+                <option value="later">{tr("Оставить без владельца")}</option>
+                <option value="all">{tr("Назначить все мне")}</option>
+                <option value="some">{tr("Выбрать файлы")}</option>
               </select>
             </label>
             {mode === 'some' && (
               <div className="chooseFiles">
-                <input placeholder="Найти трек" value={query} onChange={(e) => filter(e.target.value)} />
+                <input placeholder={tr("Найти трек")} value={query} onChange={(e) => filter(e.target.value)} />
                 {choices.slice(0, limit).map((t) => (
                   <label key={t.file}>
                     <input
@@ -203,26 +186,21 @@ export function Transfer({ profile, files, queue, close, profiles }) {
                     {t.title} · {t.artist}
                   </label>
                 ))}
-                {choices.length > limit && <button onClick={() => more(limit + 60)}>Показать ещё</button>}
+                {choices.length > limit && <button onClick={() => more(limit + 60)}>{tr("Показать ещё")}</button>}
               </div>
             )}
-            <small>
-              Владелец для синхронизации ·{' '}
+            <small>{tr("Владелец для синхронизации ·")}{' '}
               {mode === 'later'
-                ? 'не выбран'
-                : profile.name + ' (' + (mode === 'all' ? legacy.length : chosen.length) + ')'}
-              . На устройстве файлы доступны всем. Отправка в облако включается отдельно.
-            </small>
+                ? tr("не выбран")
+                : profile.name + ' (' + (mode === 'all' ? legacy.length : chosen.length) + ')'}{tr(". На устройстве файлы доступны всем. Отправка в облако включается отдельно.")}</small>
           </>
         )}
-        {!Object.keys(profile.groups).length && !legacy.length && <p>Нет данных для переноса.</p>}
+        {!Object.keys(profile.groups).length && !legacy.length && <p>{tr("Нет данных для переноса.")}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="hrow">
-          <Button disabled={busy} onClick={() => submit(true)}>
-            Решить позже
-          </Button>
+          <Button disabled={busy} onClick={() => submit(true)}>{tr("Решить позже")}</Button>
           <Button disabled={!canImport || busy} primary onClick={() => submit(false)}>
-            {busy ? 'Сохранение…' : 'Перенести выбранное'}
+            {busy ? tr("Сохранение…") : tr("Перенести выбранное")}
           </Button>
         </div>
       </div>
@@ -232,16 +210,16 @@ export function Transfer({ profile, files, queue, close, profiles }) {
 
 export function Sharing({ list, close, toggle }) {
   return (
-    <Modal title="Доступ к плейлисту" close={close}>
+    <Modal title={tr("Доступ к плейлисту")} close={close}>
       <div className="people">
         <h3>{list.title}</h3>
         <p>
           {list.shared
-            ? 'Другие профили смогут сохранить уже сделанные копии.'
-            : 'Другие профили на этом компьютере смогут слушать плейлист и сохранить личную копию. Менять оригинал можете только вы. При закрытии доступа копии останутся.'}
+            ? tr("Другие профили смогут сохранить уже сделанные копии.")
+            : tr("Другие профили на этом компьютере смогут слушать плейлист и сохранить личную копию. Менять оригинал можете только вы. При закрытии доступа копии останутся.")}
         </p>
         <Button primary icon={list.shared ? LockKeyhole : Share2} onClick={toggle}>
-          {list.shared ? 'Закрыть доступ' : 'Открыть доступ'}
+          {list.shared ? tr("Закрыть доступ") : tr("Открыть доступ")}
         </Button>
       </div>
     </Modal>

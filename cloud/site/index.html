@@ -7,26 +7,38 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <script defer src="/player.js"></script>
+    <script defer src="/player.js?v=200"></script>
     <meta name="page-type" content="software" />
     <meta name="site-kind" content="software" />
     <meta name="theme-color" content="#070707" />
-    <title>noctlume — музыкальный плеер для Windows x64</title>
+    <title data-en="noctlume — music player for Windows x64">
+      noctlume — музыкальный плеер для Windows x64
+    </title>
     <meta
       name="description"
-      content="Скачайте noctlume 1.0.0 для Windows x64. Слушайте музыку с компьютера без интернета и входа в аккаунт. Облако подключается отдельно по приглашению."
+      content="Скачайте noctlume 2.0.0 для Windows x64. Слушайте свои треки без интернета и входа в аккаунт. Для облака нужны приглашение и Яндекс ID."
+      data-en-content="Download noctlume 2.0.0 for Windows x64. Listen to your own tracks offline without signing in. Cloud access requires an invitation and a Yandex ID."
     />
     <link rel="canonical" href="https://music.yukihoshi.online/" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://music.yukihoshi.online/" />
-    <meta property="og:title" content="noctlume — музыкальный плеер для Windows" />
+    <meta
+      property="og:title"
+      content="noctlume 2.0.0 — плеер для Windows x64"
+      data-en-content="noctlume 2.0.0 — music player for Windows x64"
+    />
     <meta
       property="og:description"
-      content="Личная медиатека, настраиваемая главная и 12-полосный эквалайзер. Слушайте свои файлы даже без интернета."
+      content="Собирайте миксы из своих файлов в Sense, настраивайте звук в 12-полосном эквалайзере и смотрите итоги в Replay."
+      data-en-content="Build mixes from your files with Sense, fine-tune your sound with a 12-band equalizer and revisit your listening stats in Replay."
     />
     <meta property="og:image" content="https://music.yukihoshi.online/hero.png" />
-    <meta property="og:image:alt" content="Главная страница noctlume с волной и обложками альбомов" />
+    <meta
+      property="og:image:alt"
+      content="Главная страница noctlume с волной и обложками альбомов"
+      data-en-content="noctlume Home with a waveform and album covers"
+    />
     <meta property="og:image:width" content="1920" />
     <meta property="og:image:height" content="1080" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -174,6 +186,15 @@
       nav {
         gap: clamp(20px, 3vw, 46px);
       }
+      .language {
+        min-width: 44px;
+        min-height: 44px;
+        border: 1px solid #ffffff36;
+        background: #ffffff09;
+        border-radius: 50%;
+        font-size: 13px;
+        font-weight: 600;
+      }
       .text-link {
         color: #ddd;
         font-weight: 500;
@@ -286,6 +307,38 @@
         font-size: 15px;
         line-height: 1.6;
       }
+      .variants {
+        display: flex;
+        max-width: 470px;
+        margin-top: 20px;
+        gap: clamp(16px, 3vw, 40px);
+        border-top: 1px solid #ffffff24;
+        text-align: left;
+      }
+      .variant {
+        flex: 1;
+        padding: 14px 0 6px;
+        border-radius: 6px;
+      }
+      .variant strong {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .variant svg {
+        width: 16px;
+        height: 16px;
+      }
+      .variant span {
+        display: block;
+        margin-top: 5px;
+        color: #ddd;
+        font-size: 14px;
+        line-height: 1.4;
+        text-wrap: balance;
+      }
       .window {
         display: block;
         position: relative;
@@ -363,8 +416,13 @@
           transform: translateY(-2px);
         }
         .watch:hover,
+        .language:hover,
         .close:hover {
           background-color: #ffffff10;
+        }
+        .variant:hover strong {
+          text-decoration: underline;
+          text-underline-offset: 4px;
         }
         .primary:hover {
           background-color: #fff;
@@ -428,6 +486,10 @@
         .actions {
           margin-top: 28px;
           justify-content: center;
+        }
+        .variants {
+          margin-inline: auto;
+          text-align: center;
         }
         .window {
           width: min(100%, 710px);
@@ -519,6 +581,9 @@
           margin-top: 6px;
           font-size: 14px;
         }
+        .variants {
+          margin-top: 15px;
+        }
         .cloud {
           font-size: 15px;
           align-items: flex-start;
@@ -596,40 +661,51 @@
       <section class="hero sky" aria-labelledby="heading" data-enter>
         <div class="wrap">
           <header>
-            <a class="skip" href="#main">К загрузке</a>
+            <a class="skip" href="#main" data-en="Skip to downloads">К загрузке</a>
             <div class="brand"><img src="/icon.png" alt="" width="42" height="42" />noctlume</div>
-            <nav aria-label="На GitHub">
+            <nav aria-label="Проект и язык" data-en-label="Project and language">
               <a
                 class="text-link"
-                href="https://github.com/kyomi-ml/noctlume/releases/tag/v1.0.0"
-                aria-label="Релиз 1.0.0 на GitHub"
-                ><span class="optional">Релиз</span> 1.0.0<svg aria-hidden="true" viewBox="0 0 24 24">
+                href="https://github.com/kyomi-ml/noctlume/releases/tag/v2.0.0"
+                aria-label="Релиз 2.0.0 на GitHub"
+                data-en-label="Release 2.0.0 on GitHub"
+                ><span class="optional" data-en="Release">Релиз</span> 2.0.0<svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                >
                   <path d="M5 19 19 5M6 5h13v13" /></svg
               ></a>
               <a
                 class="text-link"
                 href="https://github.com/kyomi-ml/noctlume"
                 aria-label="Исходный код на GitHub"
+                data-en-label="Source code on GitHub"
                 >GitHub<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></svg
               ></a>
+              <button type="button" class="language" lang="en" aria-label="Switch to English" hidden>
+                EN
+              </button>
             </nav>
           </header>
           <div class="split" id="main">
             <div class="copy">
-              <h1 id="heading">Плеер для Windows</h1>
-              <p class="intro">
-                Добавьте папку с треками, соберите плейлист и настройте 12-полосный эквалайзер. Слушайте файлы
-                без интернета и&nbsp;входа в&nbsp;аккаунт.
+              <h1 id="heading" data-en="Music player for Windows">Плеер для Windows</h1>
+              <p
+                class="intro"
+                data-en="Add a music folder and let Sense build a 30-minute mix from your tracks. Listen offline without signing in."
+              >
+                Добавьте папку с музыкой и соберите в Sense микс на полчаса. Слушайте свои треки без интернета
+                и входа в аккаунт.
               </p>
               <div class="actions">
                 <a
                   class="btn primary"
-                  href="https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/noctlume-1.0.0-Portable.exe"
+                  href="https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe"
                 >
                   <svg aria-hidden="true" viewBox="0 0 24 24">
                     <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
                   </svg>
-                  Скачать noctlume
+                  <span data-en="Download Portable">Скачать Portable</span>
                 </a>
                 <button type="button" class="btn watch" popovertarget="film">
                   <svg aria-hidden="true" viewBox="0 0 24 24">
@@ -637,26 +713,62 @@
                       d="M5 4c0-1.3 1.1-1.9 2.2-1.2L20 10.6c1 .6 1 2.2 0 2.8L7.2 21.2C6.1 22 5 21.3 5 20Z"
                     />
                   </svg>
-                  Смотреть обзор
+                  <span data-en="Watch overview">Смотреть обзор</span>
                 </button>
-                <a class="btn watch" href="/preview.mp4?v=100">Смотреть обзор</a>
+                <a class="btn watch" href="/preview.mp4?v=100" data-en="Watch overview">Смотреть обзор</a>
               </div>
-              <p class="requirements">Windows x64 · Portable · Без установки</p>
+              <p class="requirements" data-en="Windows x64 · No installation · Requires WebView2">
+                Windows x64 · Без установки · Нужен WebView2
+              </p>
+              <div class="variants">
+                <a
+                  class="variant"
+                  href="https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Setup.exe"
+                >
+                  <strong
+                    >Setup<svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M12 3v15m-6-6 6 6 6-6M5 22h14" /></svg
+                  ></strong>
+                  <span data-en="Online installer. Requires WebView2."
+                    >Установка через интернет. Нужен WebView2.</span
+                  >
+                </a>
+                <a
+                  class="variant"
+                  href="https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Offline.exe"
+                >
+                  <strong
+                    >Offline<svg aria-hidden="true" viewBox="0 0 24 24">
+                      <path d="M12 3v15m-6-6 6 6 6-6M5 22h14" /></svg
+                  ></strong>
+                  <span data-en="Includes WebView2 and all three model files."
+                    >WebView2 и все три файла моделей в комплекте.</span
+                  >
+                </a>
+              </div>
             </div>
-            <a class="window" href="/home.png" aria-label="Рассмотреть окно плеера в полном размере">
+            <a
+              class="window"
+              href="/home.png"
+              aria-label="Рассмотреть окно плеера в полном размере"
+              data-en-label="View a full-size screenshot of the player"
+            >
               <img
                 src="/home.png"
                 width="1330"
                 height="875"
                 alt="В noctlume открыта главная с плейлистами, обложками и панелью воспроизведения"
+                data-en-alt="noctlume Home with playlists, album covers and playback controls"
                 fetchpriority="high"
               />
             </a>
           </div>
           <div class="cloud">
             <p>
-              <strong>Облако noctlume подключается отдельно.</strong> Для доступа нужны приглашение и
-              Яндекс&nbsp;ID.
+              <strong data-en="noctlume Cloud is optional.">Облако noctlume подключается отдельно.</strong>
+              <span data-en="You need an invitation and a Yandex ID to use it."
+                >Для доступа нужны приглашение и Яндекс&nbsp;ID.</span
+              >
             </p>
           </div>
         </div>
@@ -664,11 +776,14 @@
     </main>
     <div id="film" popover role="dialog" aria-labelledby="film-title">
       <div class="bar">
-        <strong id="film-title">noctlume · 30 секунд со звуком</strong>
+        <strong id="film-title" data-en="noctlume · 30 seconds with sound"
+          >noctlume · 30 секунд со звуком</strong
+        >
         <button
           type="button"
           class="close"
           aria-label="Закрыть обзор"
+          data-en-label="Close overview"
           popovertarget="film"
           popovertargetaction="hide"
         >
@@ -685,8 +800,9 @@
         playsinline
         preload="none"
         aria-label="Настройка главной, локальная музыка, очередь и эквалайзер"
+        data-en-label="Customizing Home, local music, the queue and the equalizer"
       >
-        <a href="/preview.mp4?v=100">Открыть MP4</a>
+        <a href="/preview.mp4?v=100" data-en="Open MP4">Открыть MP4</a>
       </video>
     </div>
   </body>

@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useEffect, useState, useRef, useMemo } from 'react'
 import {
   ArrowDown,
@@ -40,7 +41,7 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
   return (
     <>
       <div className="section queueTools">
-        <small>{p.queue.length ? p.index + 1 + ' из ' + p.queue.length : 'Пока пусто'}</small>
+        <small>{p.queue.length ? p.index + 1 + tr(" из ") + p.queue.length : tr("Пока пусто")}</small>
         {canUndo && (
           <button
             className="link"
@@ -49,9 +50,7 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
               setUndo(null)
             }}
           >
-            <Undo2 />
-            Вернуть
-          </button>
+            <Undo2 />{tr("Вернуть")}</button>
         )}
         {p.queue.length > 1 && (
           <button
@@ -60,22 +59,16 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
               p.keepCurrent()
               setUndo(null)
             }}
-          >
-            Оставить текущий
-          </button>
+          >{tr("Оставить текущий")}</button>
         )}
       </div>
       {p.goal && <MixProgress p={p} settings={settings} />}
       {p.queue.length === 0 && (
         <div className="quietState">
-          <ListMusic />
-          Выберите музыку, чтобы начать слушать.
-        </div>
+          <ListMusic />{tr("Выберите музыку, чтобы начать слушать.")}</div>
       )}
       {first > 0 && limit <= first && (
-        <button className="link" onClick={() => setLimit(first + 60)}>
-          Показать предыдущие
-        </button>
+        <button className="link" onClick={() => setLimit(first + 60)}>{tr("Показать предыдущие")}</button>
       )}
       {p.queue.slice(Math.max(0, first - limit), p.index + limit).map((raw, n) => {
         const i = n + Math.max(0, first - limit),
@@ -84,8 +77,8 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
           reason = Object.hasOwn(reasons, raw.suggestion) ? reasons[raw.suggestion] : null
         return (
           <div key={i + '-' + raw.id}>
-            {current && <h3>Сейчас играет</h3>}
-            {i === p.index + 1 && <h3>Далее</h3>}
+            {current && <h3>{tr("Сейчас играет")}</h3>}
+            {i === p.index + 1 && <h3>{tr("Далее")}</h3>}
             <div className={'qRow ' + (current ? 'selected' : '')} ref={current ? playing : null}>
               <button
                 onClick={() => (current ? p.toggle() : p.play(p.queue, i, p.wave))}
@@ -99,17 +92,17 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
                 </div>
               </button>
               {i > p.index + 1 && (
-                <Icon title="Играть следующим" icon={ListStart} onClick={() => p.editQueue(i, p.index + 1)} />
+                <Icon title={tr("Играть следующим")} icon={ListStart} onClick={() => p.editQueue(i, p.index + 1)} />
               )}
-              <Icon title="Выше" icon={ArrowUp} disabled={!i} onClick={() => p.editQueue(i, i - 1)} />
+              <Icon title={tr("Выше")} icon={ArrowUp} disabled={!i} onClick={() => p.editQueue(i, i - 1)} />
               <Icon
-                title="Ниже"
+                title={tr("Ниже")}
                 icon={ArrowDown}
                 disabled={i === p.queue.length - 1}
                 onClick={() => p.editQueue(i, i + 1)}
               />
               <Icon
-                title={reason ? 'Убрать предложение' : 'Убрать из очереди'}
+                title={reason ? tr("Убрать предложение") : tr("Убрать из очереди")}
                 icon={X}
                 disabled={current}
                 onClick={() => remove(i)}
@@ -120,44 +113,42 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
         )
       })}
       {p.index + limit < p.queue.length && (
-        <button className="link" onClick={() => setLimit(limit + 60)}>
-          Показать ещё
-        </button>
+        <button className="link" onClick={() => setLimit(limit + 60)}>{tr("Показать ещё")}</button>
       )}
       {p.suggestion && (
         <section>
-          <h3>Предложение</h3>
+          <h3>{tr("Предложение")}</h3>
           <div className="qRow">
-            <button className="hrow grow" title="Воспроизвести предложение" onClick={() => p.step()}>
+            <button className="hrow grow" title={tr("Воспроизвести предложение")} onClick={() => p.step()}>
               <Cover item={p.suggestion} />
               <div className="names grow">
                 <strong>{p.suggestion.title}</strong>
                 <small>{p.suggestion.artist}</small>
               </div>
             </button>
-            <Icon title="Играть следующим" icon={ListStart} onClick={() => p.enqueue(p.suggestion, true)} />
-            <Icon title="Убрать предложение" icon={X} onClick={p.dismissSuggestion} />
+            <Icon title={tr("Играть следующим")} icon={ListStart} onClick={() => p.enqueue(p.suggestion, true)} />
+            <Icon title={tr("Убрать предложение")} icon={X} onClick={p.dismissSuggestion} />
           </div>
           <small className="queueReason">{reasons[p.suggestion.suggestion]}</small>
         </section>
       )}
       <Switch
-        label="Автопродолжение"
+        label={tr("Автопродолжение")}
         value={settings.autoplay}
         onChange={(autoplay) => change({ autoplay })}
       />
       {p.finite ? (
-        <p className="muted">Микс завершится без автопродолжения.</p>
+        <p className="muted">{tr("Микс завершится без автопродолжения.")}</p>
       ) : settings.autoplay && p.queue.length > 0 && (
         <p className="muted">
           {source === 'stop'
-            ? 'После последнего файла плеер остановится.'
+            ? tr("После последнего файла плеер остановится.")
             : source === 'library'
-              ? 'Дальше — только записи из «Моих файлов», которых нет в очереди.'
+              ? tr("Дальше — только записи из «Моих файлов», которых нет в очереди.")
               : source === 'catalog'
-                ? 'Дальше — чарт Яндекс Музыки.'
-                : 'Дальше — рекомендации Яндекс Музыки или чарт.'}{' '}
-          <button className="link" onClick={() => configure('play')}>Настроить</button>
+                ? tr("Дальше — чарт Яндекс Музыки.")
+                : tr("Дальше — рекомендации Яндекс Музыки или чарт.")}{' '}
+          <button className="link" onClick={() => configure('play')}>{tr("Настроить")}</button>
         </p>
       )}
     </>
@@ -180,12 +171,12 @@ export function Inspector({
 }) {
   const now = p.selected
   return (
-    <section className="inspector" aria-label="Боковая панель">
+    <section className="inspector" aria-label={tr("Боковая панель")}>
       <div className="section inspectorHead">
         <h2>
           {{ queue: 'Очередь', lyrics: 'Текст песни', info: 'О треке', home: 'Настроить главную' }[view]}
         </h2>
-        <Icon title="Закрыть панель" icon={X} onClick={close} />
+        <Icon title={tr("Закрыть панель")} icon={X} onClick={close} />
       </div>
       <div key={view} className="inspectorScroll">
         {view === 'home' ? (
@@ -193,47 +184,35 @@ export function Inspector({
         ) : view === 'queue' ? (
           <Queue {...{ p, resolve, Cover, settings, change, configure }} />
         ) : !now ? (
-          <p>Выберите трек.</p>
+          <p>{tr("Выберите трек.")}</p>
         ) : view === 'lyrics' ? (
           <>
             <div className="hrow">
               <button className="link" onClick={experience.toggleOverlay}>
-                {experience.overlay ? 'Убрать текст' : 'Текст поверх окон'}
+                {experience.overlay ? tr("Убрать текст") : tr("Текст поверх окон")}
               </button>
-              <button className="link" onClick={() => configure('vocal')}>
-                Вокал
-              </button>
+              <button className="link" onClick={() => configure('vocal')}>{tr("Вокал")}</button>
             </div>
             <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} />
           </>
         ) : (
           <div className="trackInfo">
-            <button onClick={focus} title="Открыть трек">
+            <button onClick={focus} title={tr("Открыть трек")}>
               <Cover item={now} size={400} />
             </button>
             <h2>{now.title}</h2>
             <p>{now.artist}</p>
-            <label>
-              Источник <strong>{p.tag || (now.file ? 'На устройстве' : 'Яндекс Музыка')}</strong>
+            <label>{tr("Источник ")}<strong>{p.tag || (now.file ? 'На устройстве' : 'Яндекс Музыка')}</strong>
             </label>
-            <label>
-              Версия <strong>{now.changed ? 'Подмена' : 'Основная'}</strong>
+            <label>{tr("Версия ")}<strong>{now.changed ? tr("Подмена") : tr("Основная")}</strong>
             </label>
-            <label>
-              Длительность <strong>{clock(now.seconds || p.duration)}</strong>
+            <label>{tr("Длительность ")}<strong>{clock(now.seconds || p.duration)}</strong>
             </label>
-            <label>
-              Выход <strong>{p.device?.name || 'Системный'}</strong>
+            <label>{tr("Выход ")}<strong>{p.device?.name || tr("Системный")}</strong>
             </label>
-            <Button icon={AudioLines} onClick={() => show({ kind: 'listen' })}>
-              Инструменты трека
-            </Button>
-            <Button icon={SlidersHorizontal} onClick={() => configure('audio')}>
-              Качество звука
-            </Button>
-            <Button icon={Maximize2} onClick={focus}>
-              Открыть трек
-            </Button>
+            <Button icon={AudioLines} onClick={() => show({ kind: 'listen' })}>{tr("Инструменты трека")}</Button>
+            <Button icon={SlidersHorizontal} onClick={() => configure('audio')}>{tr("Качество звука")}</Button>
+            <Button icon={Maximize2} onClick={focus}>{tr("Открыть трек")}</Button>
           </div>
         )}
       </div>

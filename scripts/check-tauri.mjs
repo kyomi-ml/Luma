@@ -35,6 +35,13 @@ await launch(async (p, ctx) => {
   const click = (name) => p.getByText(name, { exact: true }).first().click()
   const section = (name) => p.locator('.prefsNav nav').getByRole('button', { name, exact: true }).click()
   const esc = () => p.keyboard.press('Escape')
+  const responses = []
+  p.on('response', r => {
+    if (r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/split')) {
+      responses.push(r.status())
+      console.log('Stem processing',r.status())
+    }
+  })
   p.on('pageerror', (err) => console.log('error', err.message.split('http')[0].slice(0, 100)))
   p.on('console', (e) => {
     if (e.type() === 'error') console.log('console', e.text().split('http')[0].slice(0, 105))
@@ -133,8 +140,10 @@ await launch(async (p, ctx) => {
   await p.getByLabel(/Отдельные эффекты/).check()
   await p.getByLabel('Тональность', { exact: true }).fill('2')
   await section('Вокал')
+  await p.getByText('Разделить трек', {exact:true}).waitFor()
   await click('Разделить трек')
-  await p.getByText('Только голос', { exact: true }).waitFor({ timeout: 65000 })
+  await p.getByText('Только голос', { exact: true }).waitFor({ timeout: 260000 })
+  assert.deepEqual(responses, [200,200])
   await click('Без вокала')
   assert.equal(await p.locator('.stem input').last().inputValue(), '0')
   await click('Освободить память')

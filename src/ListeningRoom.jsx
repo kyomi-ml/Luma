@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useState, useRef, useEffect } from 'react'
 import { ChevronDown, Maximize, FolderOpen, Square, Play } from 'lucide-react'
 import { Button, IconButton, Tabs, Lyrics } from './panels'
@@ -8,17 +9,14 @@ import './listening.css'
 export function SilverSettings({ settings, change }) {
   return (
     <>
-      <label className="field">
-        Палитра
-        <select value={settings.silver || 'graphite'} onChange={(e) => change({ silver: e.target.value })}>
-          <option value="black">Чёрный</option>
-          <option value="graphite">Графит</option>
-          <option value="silver">Серебро</option>
+      <label className="field">{tr("Палитра")}<select value={settings.silver || 'graphite'} onChange={(e) => change({ silver: e.target.value })}>
+          <option value="black">{tr("Чёрный")}</option>
+          <option value="graphite">{tr("Графит")}</option>
+          <option value="silver">{tr("Серебро")}</option>
         </select>
       </label>
       {!settings.solid && (
-        <label className="field">
-          Яркость стекла · {settings.glass ?? 50} %
+        <label className="field">{tr("Яркость стекла · ")}{settings.glass ?? 50} %
           <input
             type="range"
             min="0"
@@ -50,7 +48,7 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
   return (
     <section
       className={'focus room' + (lyrics ? ' withText' : '') + (full ? ' immersive' : '')}
-      aria-label="Экран трека"
+      aria-label={tr("Экран трека")}
       onPointerDown={(e) => {
         gesture.current = e.target.closest('button,.lyricView,input') ? null : e.clientY
       }}
@@ -59,18 +57,18 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
         gesture.current = null
       }}
     >
-      <button ref={exit} aria-label="Вернуться к списку" onClick={close}>
+      <button ref={exit} aria-label={tr("Вернуться к списку")} onClick={close}>
         <ChevronDown />
       </button>
       <div className="roomBar">
         <Tabs
-          label="Экран трека"
+          label={tr("Экран трека")}
           values={['Обложка', 'Текст', 'Спектр', 'Караоке']}
           value={mode}
           onChange={(stage) => change({ stage })}
         />
         <IconButton
-          title={full ? 'Выйти из полного экрана' : 'На весь экран'}
+          title={full ? tr("Выйти из полного экрана") : tr("На весь экран")}
           icon={Maximize}
           onClick={() => setFull(!full)}
         />
@@ -87,10 +85,10 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
           {lyrics &&
             (stems.mix ? (
               <Button onClick={() => stems.change(stems.mix[3] ? [1, 1, 1, 0] : [1, 1, 1, 1])}>
-                {stems.mix[3] ? 'Без вокала' : 'Вернуть голос'}
+                {stems.mix[3] ? tr("Без вокала") : tr("Вернуть голос")}
               </Button>
             ) : (
-              <Button onClick={() => configure('vocal')}>Разделить дорожки</Button>
+              <Button onClick={() => configure('vocal')}>{tr("Разделить дорожки")}</Button>
             ))}
         </div>
         {lyrics && <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} karaoke={mode === 'Караоке'} />}
@@ -166,7 +164,7 @@ export function Compare({ track, entry, patch, p, settings, save }) {
         if (a.currentTime >= from + duration) stop()
       }
       a.onloadedmetadata = () => {
-        if (from >= a.duration) return fail('Запись короче выбранного фрагмента. Сдвиньте начало.')
+        if (from >= a.duration) return fail(tr("Запись короче выбранного фрагмента. Сдвиньте начало."))
         a.currentTime = from
         a.play().catch(() => fail())
       }
@@ -177,17 +175,15 @@ export function Compare({ track, entry, patch, p, settings, save }) {
   }
   return (
     <div className="comparison">
-      <h3>Сравнить фрагмент</h3>
+      <h3>{tr("Сравнить фрагмент")}</h3>
       <div className="hrow">
         <span className="truncate grow">A · {track.title}</span>
-        <Button icon={FolderOpen} onClick={pick}>
-          Открыть файл B
-        </Button>
+        <Button icon={FolderOpen} onClick={pick}>{tr("Открыть файл B")}</Button>
       </div>
       <label className="field">
         B
         <select
-          aria-label="Запись B"
+          aria-label={tr("Запись B")}
           value={variant}
           onChange={(e) => {
             stop()
@@ -195,13 +191,11 @@ export function Compare({ track, entry, patch, p, settings, save }) {
           }}
         >
           <option value="custom">{other?.filename || other?.title || 'Выберите свой файл'}</option>
-          {entry?.audio && <option value="original">Другая версия</option>}
+          {entry?.audio && <option value="original">{tr("Другая версия")}</option>}
         </select>
       </label>
       <div className="clipFields" onChange={stop}>
-        <label>
-          Начало, с
-          <input
+        <label>{tr("Начало, с")}<input
             type="number"
             min="0"
             max="604800"
@@ -209,13 +203,9 @@ export function Compare({ track, entry, patch, p, settings, save }) {
             onChange={(e) => setStart(Math.max(0, +e.target.value))}
           />
         </label>
-        <label>
-          Сдвиг B, с
-          <input type="number" step=".1" value={offset} onChange={(e) => setOffset(+e.target.value)} />
+        <label>{tr("Сдвиг B, с")}<input type="number" step=".1" value={offset} onChange={(e) => setOffset(+e.target.value)} />
         </label>
-        <label>
-          Длина, с
-          <select value={duration} onChange={(e) => setDuration(+e.target.value)}>
+        <label>{tr("Длина, с")}<select value={duration} onChange={(e) => setDuration(+e.target.value)}>
             {[5, 10, 15, 30].map((v) => (
               <option key={v}>{v}</option>
             ))}
@@ -239,9 +229,7 @@ export function Compare({ track, entry, patch, p, settings, save }) {
             stop()
             save(variant, other, offset)
           }}
-        >
-          Выбрать B
-        </Button>
+        >{tr("Выбрать B")}</Button>
       </div>
       <small role="status">
         {error ||

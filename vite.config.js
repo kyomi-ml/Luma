@@ -10,6 +10,10 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
+              name: 'locales',
+              test: /[\\/]src[\\/]en\.json$/,
+            },
+            {
               name: 'react',
               test: /node_modules[\\/](react-dom|react|scheduler)[\\/]/,
             },

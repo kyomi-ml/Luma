@@ -48,7 +48,7 @@ const audioTools = helpers({
         windowsHide: true,
         stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       })
-      child.postMessage = (msg) => child.send(msg)
+      child.postMessage = (msg, done) => child.send(msg, done)
       return child
     },
   },
@@ -150,8 +150,12 @@ const local = createServer(async (req, res) => {
     Readable.fromWeb(body)
       .on('error', () => res.destroy())
       .pipe(res)
-  } catch {
+  } catch (error) {
     if (res.headersSent) res.destroy()
+    else if (error.code === 'AI_BUSY') fail(409)
+    else if (error.code === 'AI_LOAD') fail(422)
+    else if (error.code === 'AI_TIMEOUT') fail(504)
+    else if (error.code === 'AI_CANCELLED' || error.code === 'AI_EXIT') fail(503)
     else fail(502)
   }
 })
@@ -253,8 +257,7 @@ lines.on('line', async (line) => {
     if (msg.name === 'logout') {
       personal.disconnect()
       sources.clear()
-      models.close()
-  remote.close()
+      remote.close()
     }
     const value = await actions[msg.name](...msg.args)
     write({ id, value: value ?? null })

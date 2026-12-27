@@ -1,3 +1,4 @@
+import { tr, selectLanguage } from './uiText.mjs'
 import { coverUrl } from './host'
 import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { useListView } from './views'
@@ -138,11 +139,11 @@ const nav = [
   ['files', FolderOpen],
   ['versions', Sparkles],
 ]
-const navigation = nav.map(([key, I]) => ({
+const makeNavigation = () => nav.map(([key, I]) => ({
   value: key,
   icon: <I />,
-  label: titles[key],
-  'aria-label': titles[key],
+  label: tr(titles[key]),
+  'aria-label': tr(titles[key]),
 }))
 const defaults = {
   originals: true,
@@ -213,7 +214,7 @@ function CopyCode({ value }) {
     <>
       <button
         className="code"
-        aria-label="Скопировать код"
+        aria-label={tr("Скопировать код")}
         onClick={async () => {
           try {
             await call('copyCode', value)
@@ -226,7 +227,7 @@ function CopyCode({ value }) {
         {value}
         {status === 'Скопировано' ? <Check /> : <Copy />}
       </button>
-      <small role="status">{status || 'Нажмите на код, чтобы скопировать'}</small>
+      <small role="status">{status || tr("Нажмите на код, чтобы скопировать")}</small>
     </>
   )
 }
@@ -246,6 +247,11 @@ function Avatar({ account }) {
 function App({ warning }) {
   const [stored, setSettings] = saved('settings', defaults)
   const settings = { ...defaults, ...stored }
+  const language = settings.language === 'en' ? 'en' : 'ru'
+  const navigation = useMemo(makeNavigation, [language])
+  useLayoutEffect(() => {
+    document.documentElement.lang = language
+  }, [language])
   const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)')
@@ -254,7 +260,10 @@ function App({ warning }) {
     return () => media.removeEventListener('change', update)
   }, [])
   const movement = settings.motion && !reduced
-  const change = (opts) => setSettings((s) => ({ ...s, ...opts }))
+  const change = (opts) => {
+    if (Object.hasOwn(opts, 'language')) selectLanguage(opts.language)
+    setSettings((s) => ({ ...s, ...opts }))
+  }
   const service = 'Яндекс Музыка'
   const [chart, setChart] = useState([])
   const [versionsOffline, setVersionsOffline] = useState(false)
@@ -804,14 +813,14 @@ function App({ warning }) {
       const result = seed ? await call('similar', key) : await call('wave', account ? undefined : key)
       if (result.length) rows = result
     } catch {
-      if (account && stillCurrent()) notice('Волна недоступна. Включаю треки из чарта.')
+      if (account && stillCurrent()) notice(tr("Волна недоступна. Включаю треки из чарта."))
     }
     if (!stillCurrent()) return
     rows = fresh(rows, p.journal, settings.noRepeat)
     if (!rows.length) rows = fresh(shuffleRows(chart), p.journal, settings.noRepeat)
     if (rows.length) p.play(rows, 0, true)
-    else if (!chart.length) notice('Подборка недоступна. Проверьте подключение или откройте «Мои файлы».')
-    else notice('Нет новых треков. Уменьшите срок без повторов.')
+    else if (!chart.length) notice(tr("Подборка недоступна. Проверьте подключение или откройте «Мои файлы»."))
+    else notice(tr("Нет новых треков. Уменьшите срок без повторов."))
   }
   const localList = lists.find((l) => l.id === route.id)
   const sharedList = profile.shared.find((l) => l.owner === route.owner && l.id === route.id)
@@ -909,7 +918,7 @@ function App({ warning }) {
     () => (filter && !gridSearch ? rows.filter((t) => match(resolve(t), filter)) : rows),
     [rows, filter, gridSearch, settings.originals, choices, db.tracks, custom, localIndex],
   )
-  const heading = page === 'shared' ? sharedList?.title : titles[page] || details?.title || route.title
+  const heading = page === 'shared' ? sharedList?.title : tr(titles[page]) || details?.title || route.title
   const isQueue = page === 'queue'
   const artistTarget = (item) => catalogRoute(item, 'artist', localIndex)
   const albumTarget = (item) => catalogRoute(item, 'album', localIndex)
@@ -952,7 +961,7 @@ function App({ warning }) {
                   {raw.trackNumber || '–'}
                 </small>
               )}
-              <button className="artButton" aria-label={'Слушать ' + t.title} onClick={start}>
+              <button className="artButton" aria-label={tr("Слушать ") + t.title} onClick={start}>
                 <Cover item={t} size={page === 'home' ? albumSize() : 100} />
                 <span className={current ? 'show' : ''}>
                   {current && p.playing ? <AudioLines /> : <Play fill="currentColor" />}
@@ -975,18 +984,18 @@ function App({ warning }) {
               )}
               {isQueue && (
                 <>
-                  <Icon title="Выше" icon={ArrowUp} disabled={!i} onClick={() => p.editQueue(i, i - 1)} />
+                  <Icon title={tr("Выше")} icon={ArrowUp} disabled={!i} onClick={() => p.editQueue(i, i - 1)} />
                   <Icon
-                    title="Ниже"
+                    title={tr("Ниже")}
                     icon={ArrowDown}
                     disabled={i === context.length - 1}
                     onClick={() => p.editQueue(i, i + 1)}
                   />
-                  <Icon title="Убрать" icon={X} disabled={current} onClick={() => p.editQueue(i, null)} />
+                  <Icon title={tr("Убрать")} icon={X} disabled={current} onClick={() => p.editQueue(i, null)} />
                 </>
               )}
               <Icon
-                title={liked(t) ? 'Убрать лайк' : 'Нравится'}
+                title={liked(t) ? tr("Убрать лайк") : tr("Нравится")}
                 icon={Heart}
                 filled={liked(t)}
                 active={liked(t)}
@@ -994,7 +1003,7 @@ function App({ warning }) {
               />
               <small className="time">{clock(t.seconds)}</small>
               <Icon
-                title="Ещё"
+                title={tr("Ещё")}
                 icon={Ellipsis}
                 onClick={() => show({ kind: 'track', item: raw, index: i })}
               />
@@ -1017,7 +1026,7 @@ function App({ warning }) {
                 : t.kind === 'list'
                   ? (t.shared ? 'Общий' : 'Личный') + ' · ' + t.tracks.length
                   : t.count != null
-                    ? 'Треков · ' + t.count
+                    ? tr("Треков · ") + t.count
                     : t.artist || t.year}
             </small>
           </button>
@@ -1101,7 +1110,7 @@ function App({ warning }) {
   }
   const sharedGrid = profile.shared.length > 0 && (
     <section className="publicLists">
-      <h2>Открыли для вас</h2>
+      <h2>{tr("Открыли для вас")}</h2>
       {profile.shared.map((list) => (
         <button
           key={list.owner + '-' + list.id}
@@ -1112,7 +1121,7 @@ function App({ warning }) {
           <div className="names grow">
             <strong>{list.title}</strong>
             <small>
-              {list.by} · Треков {list.tracks.length}
+              {list.by}{tr(" · Треков ")}{list.tracks.length}
             </small>
           </div>
           <ChevronRight />
@@ -1124,13 +1133,11 @@ function App({ warning }) {
     return (
       <>
         <div className="section">
-          <h1>Медиатека</h1>
-          <Button icon={FolderPlus} onClick={importFiles}>
-            Добавить файлы
-          </Button>
+          <h1>{tr("Медиатека")}</h1>
+          <Button icon={FolderPlus} onClick={importFiles}>{tr("Добавить файлы")}</Button>
         </div>
         <Tabs
-          label="В медиатеке"
+          label={tr("В медиатеке")}
           value={libTab}
           values={['Списки', 'Треки', 'Артисты', 'Альбомы']}
           onChange={setLibTab}
@@ -1146,7 +1153,7 @@ function App({ warning }) {
               ].map(([key, I, count]) => (
                 <button key={key} onClick={() => go(key)}>
                   <I />
-                  <span className="grow">{titles[key]}</span>
+                  <span className="grow">{tr(titles[key])}</span>
                   <small>{count}</small>
                   <ChevronRight />
                 </button>
@@ -1154,20 +1161,18 @@ function App({ warning }) {
             </div>
             {sharedGrid}
             <div className="section">
-              <h2>Мои плейлисты</h2>
-              <Icon title="Новый плейлист" icon={Plus} onClick={() => create()} />
+              <h2>{tr("Мои плейлисты")}</h2>
+              <Icon title={tr("Новый плейлист")} icon={Plus} onClick={() => create()} />
             </div>
             {lists.length ? (
               Grid({ items: lists })
             ) : (
-              <Button onClick={() => create()} icon={Plus}>
-                Создать плейлист
-              </Button>
+              <Button onClick={() => create()} icon={Plus}>{tr("Создать плейлист")}</Button>
             )}
           </>
         ) : libTab === 'Треки' ? (
           <>
-            <h2>Все треки · {library.length}</h2>
+            <h2>{tr("Все треки · ")}{library.length}</h2>
             {TrackRows({ items: library })}
           </>
         ) : (
@@ -1176,24 +1181,24 @@ function App({ warning }) {
               <h2>{libTab} · {libraryCards.length}</h2>
               {libTab === 'Альбомы' && libraryCards.length > 1 && (
                 <select
-                  aria-label="Сортировка альбомов"
+                  aria-label={tr("Сортировка альбомов")}
                   value={albumOrder}
                   onChange={(e) => setAlbumOrder(e.target.value)}
                 >
-                  <option value="title">По названию</option>
-                  <option value="artist">По исполнителю</option>
-                  <option value="year">Сначала новые</option>
+                  <option value="title">{tr("По названию")}</option>
+                  <option value="artist">{tr("По исполнителю")}</option>
+                  <option value="year">{tr("Сначала новые")}</option>
                 </select>
               )}
             </div>
             {Grid({ items: libraryCards.slice(0, pageSize) })}
             {libraryCards.length > pageSize && (
-              <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
+              <Button onClick={() => setPageSize((n) => n + 100)}>{tr("Показать ещё")}</Button>
             )}
           </>
         )}
         {libTab !== 'Списки' && !(libTab === 'Треки' ? library : libraryCards).length && (
-          <div className="empty">В этом разделе пока нет записей</div>
+          <div className="empty">{tr("В этом разделе пока нет записей")}</div>
         )}
       </>
     )
@@ -1206,37 +1211,26 @@ function App({ warning }) {
         lookView={<SilverSettings {...{ settings, change }} />}
         accountView={
           <>
-            <h3>Профиль · {profile.name}</h3>
+            <h3>{tr("Профиль · ")}{profile.name}</h3>
             <div className="hrow actions">
-              <Button icon={Users} onClick={() => show({ kind: 'people' })}>
-                Профили
-              </Button>
-              <Button icon={ArrowDownToLine} onClick={() => show({ kind: 'transfer' })}>
-                Перенос из nosociety
-              </Button>
+              <Button icon={Users} onClick={() => show({ kind: 'people' })}>{tr("Профили")}</Button>
+              <Button icon={ArrowDownToLine} onClick={() => show({ kind: 'transfer' })}>{tr("Перенос из nosociety")}</Button>
             </div>
-            <p>
-              Файлы на этом компьютере видны всем его профилям. Отправлять запись в облако может только её
-              владелец.
-            </p>
+            <p>{tr("Файлы на этом компьютере видны всем его профилям. Отправлять запись в облако может только её владелец.")}</p>
             <div className="field">
               <span className="hrow">
                 <Avatar account={account} />
                 <span>
                   {service}
                   {account && ' · ' + account.name}
-                  {account?.offline && ' · без сети'}
+                  {account?.offline && tr(" · без сети")}
                 </span>
               </span>
-              {account?.offline && <Button onClick={login}>Войти по коду</Button>}
+              {account?.offline && <Button onClick={login}>{tr("Войти по коду")}</Button>}
               {account ? (
-                <Button icon={LogOut} onClick={() => call('logout').catch(failed)}>
-                  Выйти
-                </Button>
+                <Button icon={LogOut} onClick={() => call('logout').catch(failed)}>{tr("Выйти")}</Button>
               ) : (
-                <Button data-start-action="" icon={UserRound} onClick={login}>
-                  Войти по коду
-                </Button>
+                <Button data-start-action="" icon={UserRound} onClick={login}>{tr("Войти по коду")}</Button>
               )}
             </div>
             <CloudPanel cloud={personal} />
@@ -1244,31 +1238,25 @@ function App({ warning }) {
         }
         quality={
           <>
-            <label className="field">
-              Качество Яндекс Музыки
-              <select
-                aria-label="Качество Яндекс Музыки"
+            <label className="field">{tr("Качество Яндекс Музыки")}<select
+                aria-label={tr("Качество Яндекс Музыки")}
                 value={settings.quality}
                 onChange={(e) => change({ quality: e.target.value === 'best' ? 'best' : +e.target.value })}
               >
-                <option value="best">Лучшее доступное · FLAC</option>
-                <option value="128">128 кбит/с</option>
-                <option value="192">192 кбит/с</option>
-                <option value="320">320 кбит/с</option>
+                <option value="best">{tr("Лучшее доступное · FLAC")}</option>
+                <option value="128">{tr("128 кбит/с")}</option>
+                <option value="192">{tr("192 кбит/с")}</option>
+                <option value="320">{tr("320 кбит/с")}</option>
               </select>
             </label>
-            <small className="muted">
-              Качество меняется со следующей записи. Нажмите на формат под исполнителем, чтобы узнать
-              подробности. {settings.originals && 'Свои файлы и подмены имеют приоритет.'}
+            <small className="muted">{tr("Качество меняется со следующей записи. Нажмите на формат под исполнителем, чтобы узнать подробности. ")}{settings.originals && tr("Свои файлы и подмены имеют приоритет.")}
             </small>
           </>
         }
         speed={
           <>
-            <label className="field">
-              Скорость
-              <select
-                aria-label="Скорость"
+            <label className="field">{tr("Скорость")}<select
+                aria-label={tr("Скорость")}
                 value={settings.rate}
                 onChange={(e) => change({ rate: +e.target.value })}
               >
@@ -1283,20 +1271,15 @@ function App({ warning }) {
         }
         cacheView={
           <>
-            <div className="field">
-              Медиатека · {profile.name}
-              <Button onClick={() => show({ kind: 'backups' })}>Резервные копии</Button>
+            <div className="field">{tr("Медиатека · ")}{profile.name}
+              <Button onClick={() => show({ kind: 'backups' })}>{tr("Резервные копии")}</Button>
             </div>
-            <div className="field">
-              Кэш версий · {Math.round(cache / 1048576)} МБ
-              <Button
+            <div className="field">{tr("Кэш версий · ")}{Math.round(cache / 1048576)}{tr(" МБ")}<Button
                 onClick={async () => {
                   await call('clearCache')
                   setCache(await call('cacheSize'))
                 }}
-              >
-                Очистить
-              </Button>
+              >{tr("Очистить")}</Button>
             </div>
           </>
         }
@@ -1341,28 +1324,26 @@ function App({ warning }) {
       return (
         <>
           <div className="section">
-            <h1>Поиск</h1>
-            <Button onClick={() => search.current.focus()} icon={Search}>
-              Ввести запрос
-            </Button>
+            <h1>{tr("Поиск")}</h1>
+            <Button onClick={() => search.current.focus()} icon={Search}>{tr("Ввести запрос")}</Button>
           </div>
           <div className="searchOptions">
-            <Tabs label="Источник" values={['Все', 'На устройстве', 'Яндекс']} value={source} onChange={chooseSource} />
+            <Tabs label={tr("Источник")} values={['Все', 'На устройстве', 'Яндекс']} value={source} onChange={chooseSource} />
           </div>
-          {localOnly && <p className="muted">Поисковый запрос остаётся на этом компьютере.</p>}
+          {localOnly && <p className="muted">{tr("Поисковый запрос остаётся на этом компьютере.")}</p>}
           {source !== 'Яндекс' && files.length > 0 && (
             <>
-              <h2>На устройстве</h2>
+              <h2>{tr("На устройстве")}</h2>
               {TrackRows({ items: files.slice(0, 5), context: files })}
             </>
           )}
           {!localOnly && <>
-          <h2>Альбомы из чарта</h2>
+          <h2>{tr("Альбомы из чарта")}</h2>
           {homeAlbums.length ? (
             Grid({ items: homeAlbums.slice(0, 10) })
           ) : (
             <div className="empty">
-              {chartError ? <button onClick={reload}>Повторить загрузку</button> : 'Загружаю альбомы…'}
+              {chartError ? <button onClick={reload}>{tr("Повторить загрузку")}</button> : tr("Загружаю альбомы…")}
             </div>
           )}
           </>}
@@ -1371,37 +1352,31 @@ function App({ warning }) {
     if (page === 'settings') return settingsPage()
     if (localPage && !localDetails)
       return (
-        <div className="empty">
-          После изменения медиатеки эта страница недоступна.
-          <Button onClick={() => go('library')}>К медиатеке</Button>
+        <div className="empty">{tr("После изменения медиатеки эта страница недоступна.")}<Button onClick={() => go('library')}>{tr("К медиатеке")}</Button>
         </div>
       )
     if (busy && !localPage && page !== 'search')
       return (
         <div className="empty">
-          <LoaderCircle className="spin" />
-          Загрузка…
-        </div>
+          <LoaderCircle className="spin" />{tr("Загрузка…")}</div>
       )
     if (error && !localPage && page !== 'search')
       return (
         <div className="empty">
           {error}
-          <Button onClick={reload}>Повторить</Button>
+          <Button onClick={reload}>{tr("Повторить")}</Button>
         </div>
       )
     if (page === 'lists')
       return (
         <>
           <div className="section">
-            <h1>Плейлисты</h1>
-            <Button primary icon={Plus} onClick={() => create()}>
-              Создать
-            </Button>
+            <h1>{tr("Плейлисты")}</h1>
+            <Button primary icon={Plus} onClick={() => create()}>{tr("Создать")}</Button>
           </div>
           <div className="hrow">
-            <Button onClick={() => go('smart')}>Умные плейлисты</Button>
-            <Button onClick={() => go('tools')}>Качество и дубли</Button>
+            <Button onClick={() => go('smart')}>{tr("Умные плейлисты")}</Button>
+            <Button onClick={() => go('tools')}>{tr("Качество и дубли")}</Button>
           </div>
           <div className="section">
             <h2>
@@ -1409,31 +1384,30 @@ function App({ warning }) {
             </h2>
             {account ? (
               <Icon
-                title="Обновить плейлисты"
+                title={tr("Обновить плейлисты")}
                 icon={RefreshCw}
                 disabled={listBusy}
                 onClick={() => setRetry((n) => n + 1)}
               />
             ) : (
-              <Button onClick={login}>Войти</Button>
+              <Button onClick={login}>{tr("Войти")}</Button>
             )}
           </div>
           {listError && <p role="alert">{listError}</p>}
-          {listBusy && <p role="status">Загрузка плейлистов…</p>}
+          {listBusy && <p role="status">{tr("Загрузка плейлистов…")}</p>}
           {account && !listBusy && !listError && !cloud.playlists.length && (
-            <p className="muted">У этого аккаунта пока нет плейлистов.</p>
+            <p className="muted">{tr("У этого аккаунта пока нет плейлистов.")}</p>
           )}
           {sharedGrid}
           <div className="cloudGrid">{Grid({ items: cloud.playlists })}</div>
           <div className="section">
-            <h2>
-              На компьютере <small>{lists.length}</small>
+            <h2>{tr("На компьютере ")}<small>{lists.length}</small>
             </h2>
           </div>
           <PlaylistFiles {...{ files, lists, saveList, notice }} />
           <div className="hrow actions folders">
-            <select aria-label="Папка" value={folder} onChange={(e) => chooseFolder(e.target.value)}>
-              <option value="">Все папки</option>
+            <select aria-label={tr("Папка")} value={folder} onChange={(e) => chooseFolder(e.target.value)}>
+              <option value="">{tr("Все папки")}</option>
               {folders.map((f) => (
                 <option key={f}>{f}</option>
               ))}
@@ -1444,9 +1418,7 @@ function App({ warning }) {
                 setModalText('')
                 show({ kind: 'folder' })
               }}
-            >
-              Папка
-            </Button>
+            >{tr("Папка")}</Button>
             {folder && (
               <Button
                 onClick={() => {
@@ -1454,15 +1426,13 @@ function App({ warning }) {
                   setLists(lists.map((l) => (l.folder === folder ? { ...l, folder: '' } : l)))
                   chooseFolder('')
                 }}
-              >
-                Расформировать
-              </Button>
+              >{tr("Расформировать")}</Button>
             )}
           </div>
           {lists.length ? (
             Grid({ items: lists.filter((l) => !folder || l.folder === folder) })
           ) : (
-            <p className="muted">Создайте плейлист из своих файлов и треков из каталога.</p>
+            <p className="muted">{tr("Создайте плейлист из своих файлов и треков из каталога.")}</p>
           )}
         </>
       )
@@ -1470,49 +1440,45 @@ function App({ warning }) {
       return (
         <>
           <div className="section">
-            <h1>Оригиналы</h1>
+            <h1>{tr("Оригиналы")}</h1>
             <Button
               icon={RefreshCw}
               onClick={() =>
                 call('refresh')
                   .then(() => {
                     setVersionsOffline(false)
-                    notice('База обновлена')
+                    notice(tr("База обновлена"))
                   })
                   .catch(failed)
               }
-            >
-              Обновить
-            </Button>
+            >{tr("Обновить")}</Button>
           </div>
           {versionsOffline && (
-            <p role="status" className="muted">
-              Обновить список не удалось. Доступны последние сохранённые версии.
-            </p>
+            <p role="status" className="muted">{tr("Обновить список не удалось. Доступны последние сохранённые версии.")}</p>
           )}
           <div className="panel settings">
             <Switch
-              label={'Подмены · ' + db.count.toLocaleString('ru') + ' записей'}
+              label={tr("Подмены · ") + db.count.toLocaleString('ru') + tr(" записей")}
               value={settings.originals}
               onChange={(originals) => change({ originals })}
             />
           </div>
           {!!rows.length && (
             <>
-              <h2>Мои подмены</h2>
+              <h2>{tr("Мои подмены")}</h2>
               {TrackRows({ items: rows })}
             </>
           )}
           {!!Object.keys(albums).length && (
             <>
-              <h2>Мои альбомы</h2>
+              <h2>{tr("Мои альбомы")}</h2>
               {Grid({ items: Object.values(albums) })}
             </>
           )}
           {settings.originals && (
             <>
               <div className="section">
-                <h2>Восстановленные альбомы</h2>
+                <h2>{tr("Восстановленные альбомы")}</h2>
               </div>
               {Grid({ items: restored })}
             </>
@@ -1537,45 +1503,41 @@ function App({ warning }) {
                 <span>{details.artist} {details.year}</span>
               )
             )}
-            {localPage && <div className="muted">Треков на устройстве · {rows.length}</div>}
+            {localPage && <div className="muted">{tr("Треков на устройстве · ")}{rows.length}</div>}
           </div>
           {page === 'files' && (
-            <Button data-start-action="" icon={FolderOpen} onClick={importFiles}>
-              Добавить файлы
-            </Button>
+            <Button data-start-action="" icon={FolderOpen} onClick={importFiles}>{tr("Добавить файлы")}</Button>
           )}
           {page === 'likes' &&
             (!account ? (
-              <Button onClick={login}>Войти в Яндекс</Button>
+              <Button onClick={login}>{tr("Войти в Яндекс")}</Button>
             ) : (
               <Icon
-                title="Обновить любимые треки"
+                title={tr("Обновить любимые треки")}
                 icon={RefreshCw}
                 disabled={libraryBusy}
                 onClick={() => setRetry((n) => n + 1)}
               />
             ))}
           {page === 'history' && !!rows.length && (
-            <Icon icon={Trash2} title="Очистить историю" onClick={() => show({ kind: 'clear' })} />
+            <Icon icon={Trash2} title={tr("Очистить историю")} onClick={() => show({ kind: 'clear' })} />
           )}
           {page === 'shared' && sharedList && (
-            <Button icon={Copy} onClick={() => go(saveList(sharedList.title, sharedList.tracks))}>
-              Сохранить копию
-            </Button>
+            <Button icon={Copy} onClick={() => go(saveList(sharedList.title, sharedList.tracks))}>{tr("Сохранить копию")}</Button>
           )}
           {page === 'list' && localList && (
             <>
               <Icon
                 icon={Pin}
                 filled={localList.pinned}
-                title={localList.pinned ? 'Открепить' : 'Закрепить'}
+                title={localList.pinned ? tr("Открепить") : tr("Закрепить")}
                 onClick={() =>
                   setLists((all) => all.map((l) => (l.id === route.id ? { ...l, pinned: !l.pinned } : l)))
                 }
               />
               <Icon
                 icon={localList.shared ? Users : Share2}
-                title="Доступ к плейлисту"
+                title={tr("Доступ к плейлисту")}
                 onClick={() => show({ kind: 'share', item: localList })}
               />
             </>
@@ -1583,12 +1545,12 @@ function App({ warning }) {
           {page === 'list' && (
             <Icon
               icon={Pencil}
-              title="Изменить плейлист"
+              title={tr("Изменить плейлист")}
               onClick={() => show({ kind: 'listEdit', item: localList })}
             />
           )}
           {page === 'list' && (
-            <Icon icon={Trash2} title="Удалить плейлист" onClick={() => show({ kind: 'delete' })} />
+            <Icon icon={Trash2} title={tr("Удалить плейлист")} onClick={() => show({ kind: 'delete' })} />
           )}
         </div>
         {page === 'files' && (
@@ -1602,20 +1564,18 @@ function App({ warning }) {
         {page === 'shared' && (
           <p className="muted">
             {sharedList
-              ? 'Автор · ' + sharedList.by + ' · Только прослушивание и копирование'
-              : 'Доступ закрыт'}
+              ? tr("Автор · ") + sharedList.by + tr(" · Только прослушивание и копирование")
+              : tr("Доступ закрыт")}
           </p>
         )}
         {page === 'list' && localList && (
-          <label className="field">
-            Папка
-            <select
+          <label className="field">{tr("Папка")}<select
               value={localList.folder || ''}
               onChange={(e) =>
                 setLists(lists.map((l) => (l === localList ? { ...l, folder: e.target.value } : l)))
               }
             >
-              <option value="">Без папки</option>
+              <option value="">{tr("Без папки")}</option>
               {folders.map((f) => (
                 <option key={f}>{f}</option>
               ))}
@@ -1634,31 +1594,28 @@ function App({ warning }) {
               })
             }
           >
-            {experience.follow[route.id] ? 'Не следить за релизами' : 'Следить за релизами'}
+            {experience.follow[route.id] ? tr("Не следить за релизами") : tr("Следить за релизами")}
           </button>
         )}
         {page === 'history' && (
-          <p className="muted">
-            Прослушано {p.counts.played} · Подменено {p.counts.replaced} · Ошибок {p.counts.failed}
+          <p className="muted">{tr("Прослушано ")}{p.counts.played}{tr(" · Подменено ")}{p.counts.replaced}{tr(" · Ошибок ")}{p.counts.failed}
           </p>
         )}
         {page === 'search' && (
           <div className="searchOptions">
             <Tabs
-              label="Источник"
+              label={tr("Источник")}
               values={['Все', 'На устройстве', 'Яндекс']}
               value={source}
               onChange={chooseSource}
             />
-            {busy && source !== 'На устройстве' && <span role="status">Ищу в каталоге…</span>}
+            {busy && source !== 'На устройстве' && <span role="status">{tr("Ищу в каталоге…")}</span>}
             {error && source !== 'На устройстве' && (
-              <div role="alert" className="hrow">
-                Каталог недоступен. Локальные файлы доступны без сети.
-                <Button onClick={() => retrySearch((v) => v + 1)}>Повторить</Button>
+              <div role="alert" className="hrow">{tr("Каталог недоступен. Локальные файлы доступны без сети.")}<Button onClick={() => retrySearch((v) => v + 1)}>{tr("Повторить")}</Button>
               </div>
             )}
             <Tabs
-              label="Что искать"
+              label={tr("Что искать")}
               values={localOnly ? localSearchTabs : Object.keys(searchKeys)}
               value={searchTab}
               onChange={setTab}
@@ -1666,14 +1623,14 @@ function App({ warning }) {
             {source !== 'На устройстве' && (
               <div className="hrow">
                 <Icon
-                  title="Предыдущая страница"
+                  title={tr("Предыдущая страница")}
                   icon={ChevronLeft}
                   disabled={!route.number}
                   onClick={() => go({ ...route, searchTab: tab, number: route.number - 1 })}
                 />
                 <span>{route.number + 1}</span>
                 <Icon
-                  title="Следующая страница"
+                  title={tr("Следующая страница")}
                   icon={ChevronRight}
                   disabled={!found.length || busy}
                   onClick={() => go({ ...route, searchTab: tab, number: route.number + 1 })}
@@ -1681,7 +1638,7 @@ function App({ warning }) {
               </div>
             )}
             {suggestion && (
-              <Button onClick={() => runSearch(suggestion)}>Искать «{suggestion}» на устройстве</Button>
+              <Button onClick={() => runSearch(suggestion)}>{tr("Искать «")}{suggestion}{tr("» на устройстве")}</Button>
             )}
             {!visible.length &&
               !busy &&
@@ -1692,9 +1649,7 @@ function App({ warning }) {
                     setTab('Треки')
                     if (route.number) runSearch(route.text)
                   }}
-                >
-                  Сбросить фильтры
-                </Button>
+                >{tr("Сбросить фильтры")}</Button>
               )}
           </div>
         )}
@@ -1702,30 +1657,28 @@ function App({ warning }) {
           results.length ? (
             Grid({ items: results.slice(0, pageSize) })
           ) : (
-            <div className="empty">Ничего не найдено</div>
+            <div className="empty">{tr("Ничего не найдено")}</div>
           )
         ) : (
           <>
             {!!rows.length && (
               <div className="actions hrow">
-                <Button primary icon={Play} disabled={!visible.length} onClick={playRows}>
-                  Слушать
-                </Button>
-                <Icon icon={Shuffle} title="Перемешать" onClick={() => p.play(shuffleRows(visible))} />
-                {!isQueue && <Icon icon={Timer} title="Микс на время" onClick={openMix} />}
+                <Button primary icon={Play} disabled={!visible.length} onClick={playRows}>{tr("Слушать")}</Button>
+                <Icon icon={Shuffle} title={tr("Перемешать")} onClick={() => p.play(shuffleRows(visible))} />
+                {!isQueue && <Icon icon={Timer} title={tr("Микс на время")} onClick={openMix} />}
                 {['list', 'likes', 'album', 'playlist'].includes(page) && (
-                  <Icon title="Собрать без цензуры" icon={Star} onClick={() => versionsList(heading, rows)} />
+                  <Icon title={tr("Собрать без цензуры")} icon={Star} onClick={() => versionsList(heading, rows)} />
                 )}
                 {page === 'album' && (
                   <Icon
-                    title="Подменить альбом"
+                    title={tr("Подменить альбом")}
                     icon={Pencil}
                     onClick={() => show({ kind: 'albumEdit', item: details })}
                   />
                 )}
                 {page === 'list' && (
                   <Icon
-                    title="Сохранить в Яндекс Музыке"
+                    title={tr("Сохранить в Яндекс Музыке")}
                     icon={CloudUpload}
                     onClick={() => {
                       if (!account) login()
@@ -1739,14 +1692,12 @@ function App({ warning }) {
                     onClick={() => {
                       p.keepCurrent()
                     }}
-                  >
-                    Оставить текущий
-                  </button>
+                  >{tr("Оставить текущий")}</button>
                 )}
                 {!isQueue && rows.length > 8 && (
                   <input
                     className="filter"
-                    placeholder="Фильтр"
+                    placeholder={tr("Фильтр")}
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
                   />
@@ -1756,7 +1707,7 @@ function App({ warning }) {
             {page === 'likes' && likesError && (
               <div role="alert" className="hrow">
                 {likesError}
-                <Button onClick={reload}>Повторить</Button>
+                <Button onClick={reload}>{tr("Повторить")}</Button>
               </div>
             )}
             {visible.length ? (
@@ -1764,46 +1715,46 @@ function App({ warning }) {
             ) : (
               <div className="empty">
                 {libraryBusy && page === 'likes'
-                  ? 'Загрузка…'
+                  ? tr("Загрузка…")
                   : page === 'search' || filter
                     ? indexPending || (busy && source !== 'На устройстве')
-                      ? 'Ищу музыку…'
-                      : 'Ничего не найдено'
+                      ? tr("Ищу музыку…")
+                      : tr("Ничего не найдено")
                     : page === 'files'
                       ? libraryScan.job
                         ? ''
-                        : 'Добавьте аудиофайлы или папку с музыкой.'
+                        : tr("Добавьте аудиофайлы или папку с музыкой.")
                       : page === 'likes'
-                        ? 'Отметьте трек сердцем, чтобы сохранить его здесь.'
+                        ? tr("Отметьте трек сердцем, чтобы сохранить его здесь.")
                         : page === 'queue'
-                          ? 'Выберите трек, чтобы начать слушать.'
+                          ? tr("Выберите трек, чтобы начать слушать.")
                           : page === 'history'
-                            ? 'Здесь появятся прослушанные треки.'
-                            : 'Пока нет треков'}
+                            ? tr("Здесь появятся прослушанные треки.")
+                            : tr("Пока нет треков")}
               </div>
             )}
           </>
         )}
         {gridSearch && visible.length > pageSize && (
-          <Button onClick={() => setPageSize((n) => n + 100)}>Показать ещё</Button>
+          <Button onClick={() => setPageSize((n) => n + 100)}>{tr("Показать ещё")}</Button>
         )}
         {(page === 'artist' || page === 'localArtist') && (
           <>
             {!!details?.albums?.length && (
               <>
-                <h2>Альбомы</h2>
+                <h2>{tr("Альбомы")}</h2>
                 {Grid({ items: details.albums })}
               </>
             )}
             {!!details?.artists?.length && (
               <>
-                <h2>Похожие исполнители</h2>
+                <h2>{tr("Похожие исполнители")}</h2>
                 {Grid({ items: details.artists })}
               </>
             )}
             {details?.bio && (
               <>
-                <h2>Об исполнителе</h2>
+                <h2>{tr("Об исполнителе")}</h2>
                 <p>{details.bio}</p>
               </>
             )}
@@ -1826,7 +1777,7 @@ function App({ warning }) {
     if (kind === 'reindex') return <ReindexTags {...{ files, replaceFiles, close, notice }} />
     if (kind === 'health')
       return wrap(
-        'Проверка медиатеки',
+        tr("Проверка медиатеки"),
         <LibraryHealth
           {...{ files, close }}
           rules={fileRules}
@@ -1873,7 +1824,7 @@ function App({ warning }) {
       )
     if (kind === 'folder')
       return wrap(
-        'Новая папка',
+        tr("Новая папка"),
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -1889,25 +1840,23 @@ function App({ warning }) {
             autoFocus
             required
             maxLength={70}
-            placeholder="Название папки"
+            placeholder={tr("Название папки")}
             value={modalText}
             onChange={(e) => setModalText(e.target.value)}
           />
-          <Button primary type="submit">
-            Создать
-          </Button>
+          <Button primary type="submit">{tr("Создать")}</Button>
         </form>,
       )
     if (kind === 'listen')
       return wrap(
-        'Управление треком',
+        tr("Управление треком"),
         <>
           <Tools {...{ p, analysis }} />
           <div className="actions hrow">
-            <Button onClick={() => configure('vocal')}>Вокал</Button>
-            <Button onClick={() => configure('fx')}>Эффекты</Button>
+            <Button onClick={() => configure('vocal')}>{tr("Вокал")}</Button>
+            <Button onClick={() => configure('fx')}>{tr("Эффекты")}</Button>
             <Button onClick={experience.toggleOverlay}>
-              {experience.overlay ? 'Убрать текст' : 'Текст поверх окон'}
+              {experience.overlay ? tr("Убрать текст") : tr("Текст поверх окон")}
             </Button>
           </div>
         </>,
@@ -1915,7 +1864,7 @@ function App({ warning }) {
       )
     if (kind === 'versions')
       return wrap(
-        'Версия трека',
+        tr("Версия трека"),
         <>
           <Versions
             track={item}
@@ -1925,7 +1874,7 @@ function App({ warning }) {
             choose={(value) => {
               setChoices((s) => ({ ...s, [item.id]: value }))
               close()
-              notice('Версия выбрана')
+              notice(tr("Версия выбрана"))
             }}
           />
           <Compare
@@ -1948,7 +1897,7 @@ function App({ warning }) {
               setCustom((s) => ({ ...s, [item.id]: { ...s[item.id], ...patch, compareOffset: offset } }))
               setChoices((s) => ({ ...s, [item.id]: variant }))
               close()
-              notice('Версия выбрана')
+              notice(tr("Версия выбрана"))
             }}
           />
         </>,
@@ -1968,7 +1917,7 @@ function App({ warning }) {
       )
     if (kind === 'timed')
       return wrap(
-        'Микс на время',
+        tr("Микс на время"),
         <Mix
           sources={modal.sources}
           history={p.history}
@@ -1981,33 +1930,29 @@ function App({ warning }) {
           save={(title, rows) => go(saveList(title, rows))}
         />,
       )
-    if (kind === 'sleep') return wrap('Таймер сна', <Sleep player={p} close={close} />)
+    if (kind === 'sleep') return wrap(tr("Таймер сна"), <Sleep player={p} close={close} />)
     if (kind === 'sound')
       return wrap(
-        'Информация о звуке',
+        tr("Информация о звуке"),
         <>
           <SignalPath {...{ p, settings, integration }} />
           <div className="hrow">
-            <Button icon={SlidersVertical} onClick={() => show({ kind: 'eq' })}>
-              Эквалайзер
-            </Button>
-            <Button icon={Settings2} onClick={() => configure('audio')}>
-              Качество
-            </Button>
+            <Button icon={SlidersVertical} onClick={() => show({ kind: 'eq' })}>{tr("Эквалайзер")}</Button>
+            <Button icon={Settings2} onClick={() => configure('audio')}>{tr("Качество")}</Button>
           </div>
         </>,
       )
-    if (kind === 'eq') return wrap('Эквалайзер', <Equalizer player={p} />, true)
+    if (kind === 'eq') return wrap(tr("Эквалайзер"), <Equalizer player={p} />, true)
     if (kind === 'lyrics')
       return wrap(
-        'Текст песни',
+        tr("Текст песни"),
         now ? (
           <>
             <div className="actions hrow">
               <Button onClick={experience.toggleOverlay}>
-                {experience.overlay ? 'Убрать текст' : 'Текст поверх окон'}
+                {experience.overlay ? tr("Убрать текст") : tr("Текст поверх окон")}
               </Button>
-              <Button onClick={() => configure('vocal')}>Вокал</Button>
+              <Button onClick={() => configure('vocal')}>{tr("Вокал")}</Button>
             </div>
             <Lyrics track={now} elapsed={p.elapsed} seek={p.seek} />
           </>
@@ -2015,13 +1960,12 @@ function App({ warning }) {
       )
     if (kind === 'mix')
       return wrap(
-        'Подборка',
+        tr("Подборка"),
         <div className="menu">
           <button onClick={() => show({ kind: 'sense' })}>
-            <AudioLines />Sense · из своих файлов
-          </button>
+            <AudioLines />{tr("Sense · из своих файлов")}</button>
           <input
-            placeholder="Опишите музыку или настроение"
+            placeholder={tr("Опишите музыку или настроение")}
             value={mood}
             onChange={(e) => setMood(e.target.value)}
           />
@@ -2032,7 +1976,7 @@ function App({ warning }) {
               setFinding(true)
               try {
                 const tracks = await discover(call, mood, p.journal, settings.noRepeat)
-                if (!tracks.length) return notice('Попробуйте другой запрос или сократите срок без повторов')
+                if (!tracks.length) return notice(tr("Попробуйте другой запрос или сократите срок без повторов"))
                 if (current()) {
                   close()
                   p.play(tracks, 0, true)
@@ -2045,15 +1989,13 @@ function App({ warning }) {
             }}
           >
             <Search />
-            {finding ? 'Подбираю…' : 'Собрать по описанию'}
+            {finding ? tr("Подбираю…") : tr("Собрать по описанию")}
           </button>
-          <label className="field">
-            Без повторов
-            <select value={settings.noRepeat || 0} onChange={(e) => change({ noRepeat: +e.target.value })}>
-              <option value="0">Выкл.</option>
-              <option value="1">Сутки</option>
-              <option value="7">Неделя</option>
-              <option value="30">Месяц</option>
+          <label className="field">{tr("Без повторов")}<select value={settings.noRepeat || 0} onChange={(e) => change({ noRepeat: +e.target.value })}>
+              <option value="0">{tr("Выкл.")}</option>
+              <option value="1">{tr("Сутки")}</option>
+              <option value="7">{tr("Неделя")}</option>
+              <option value="30">{tr("Месяц")}</option>
             </select>
           </label>
           <button
@@ -2062,7 +2004,7 @@ function App({ warning }) {
               startWave()
             }}
           >
-            <Radio /> {account ? 'Моя волна' : 'На основе чарта'}
+            <Radio /> {account ? tr("Моя волна") : tr("На основе чарта")}
           </button>
           {favorites.length > 0 && (
             <button
@@ -2071,8 +2013,7 @@ function App({ warning }) {
                 p.play(shuffleRows(favorites), 0, true)
               }}
             >
-              <Heart /> Из любимых
-            </button>
+              <Heart />{tr(" Из любимых")}</button>
           )}
           {now && !now.file && (
             <button
@@ -2081,49 +2022,45 @@ function App({ warning }) {
                 startWave(now)
               }}
             >
-              <AudioLines /> Похожие на «{now.title}»
+              <AudioLines />{tr(" Похожие на «")}{now.title}»
             </button>
           )}
           {!account && (
             <button onClick={login}>
-              <UserRound />
-              Войти для персональной подборки
-            </button>
+              <UserRound />{tr("Войти для персональной подборки")}</button>
           )}
         </div>,
       )
     if (kind === 'login')
       return wrap(
-        'noctlume · Вход через Яндекс',
+        tr("noctlume · Вход через Яндекс"),
         code?.error ? (
           <>
             <p>{code.error}</p>
-            <Button onClick={login}>Новый код</Button>
+            <Button onClick={login}>{tr("Новый код")}</Button>
           </>
         ) : code ? (
           <div className="auth">
-            <p>Подтвердите вход на ya.ru/device. После подтверждения плеер подключится автоматически.</p>
+            <p>{tr("Подтвердите вход на ya.ru/device. После подтверждения плеер подключится автоматически.")}</p>
             <CopyCode key={code.code} value={code.code} />
-            <Button primary onClick={() => call('open', 'login').catch(failed)}>
-              Открыть Яндекс
-            </Button>
-            <small>Ожидание подтверждения…</small>
-            <Button onClick={login}>Новый код</Button>
+            <Button primary onClick={() => call('open', 'login').catch(failed)}>{tr("Открыть Яндекс")}</Button>
+            <small>{tr("Ожидание подтверждения…")}</small>
+            <Button onClick={login}>{tr("Новый код")}</Button>
           </div>
         ) : (
-          <p>Запрашиваю код…</p>
+          <p>{tr("Запрашиваю код…")}</p>
         ),
       )
     if (kind === 'dj')
       return wrap(
-        'Диджей',
+        tr("Диджей"),
         <form
           onSubmit={async (e) => {
             e.preventDefault()
             if (!modalText.trim()) return
             try {
               const result = { tracks: await discover(call, modalText, p.journal, settings.noRepeat) }
-              if (!result.tracks.length) return notice('Попробуйте другой запрос')
+              if (!result.tracks.length) return notice(tr("Попробуйте другой запрос"))
               const mix = shuffleRows(result.tracks)
               close()
               if (settings.voice && window.speechSynthesis) {
@@ -2141,7 +2078,7 @@ function App({ warning }) {
           }}
         >
           <input
-            placeholder="Жанр, артист или настроение"
+            placeholder={tr("Жанр, артист или настроение")}
             required
             autoFocus
             value={modalText}
@@ -2155,32 +2092,28 @@ function App({ warning }) {
             ))}
           </div>
           <Switch
-            label="Автосведение по ритму"
+            label={tr("Автосведение по ритму")}
             value={settings.autoDJ}
             onChange={(autoDJ) => change({ autoDJ })}
           />
           <Switch
-            label="Голосовое вступление"
+            label={tr("Голосовое вступление")}
             value={settings.voice}
             onChange={(voice) => change({ voice })}
           />
-          <Button primary type="submit" icon={Play}>
-            Включить подборку
-          </Button>
+          <Button primary type="submit" icon={Play}>{tr("Включить подборку")}</Button>
           <button
             type="button"
             onClick={() => {
               close()
               startWave()
             }}
-          >
-            Выбрать за меня
-          </button>
+          >{tr("Выбрать за меня")}</button>
         </form>,
       )
     if (kind === 'create')
       return wrap(
-        'Новый плейлист',
+        tr("Новый плейлист"),
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -2190,13 +2123,11 @@ function App({ warning }) {
           <input
             autoFocus
             required
-            placeholder="Название"
+            placeholder={tr("Название")}
             value={modalText}
             onChange={(e) => setModalText(e.target.value)}
           />
-          <Button primary type="submit">
-            Создать
-          </Button>
+          <Button primary type="submit">{tr("Создать")}</Button>
         </form>,
       )
     if (kind === 'delete' || kind === 'clear')
@@ -2212,19 +2143,15 @@ function App({ warning }) {
               close()
             }
           }}
-        >
-          Подтвердить
-        </Button>,
+        >{tr("Подтвердить")}</Button>,
       )
     if (kind === 'upload') {
       const eligible = rows.map(resolve).filter((t) => t.file || t.audio || t.albumId)
       const uploads = eligible.filter((t) => t.file || t.audio).length
       return wrap(
-        'Сохранить в Яндекс Музыке',
+        tr("Сохранить в Яндекс Музыке"),
         <>
-          <p>
-            В приватный плейлист «{heading}» попадут {eligible.length} из {rows.length} треков. Аудиофайлов
-            для загрузки в ваш аккаунт — {uploads}.
+          <p>{tr("В приватный плейлист «")}{heading}{tr("» попадут ")}{eligible.length}{tr(" из ")}{rows.length}{tr(" треков. Аудиофайлов для загрузки в ваш аккаунт — ")}{uploads}.
           </p>
           <Button
             disabled={!eligible.length || !!progress}
@@ -2238,14 +2165,14 @@ function App({ warning }) {
                 .catch(failed)
             }
           >
-            {progress || 'Создать плейлист'}
+            {progress || tr("Создать плейлист")}
           </Button>
         </>,
       )
     }
     if (kind === 'listEdit')
       return wrap(
-        'Изменить плейлист',
+        tr("Изменить плейлист"),
         <Editor
           item={item}
           isAlbum
@@ -2270,7 +2197,7 @@ function App({ warning }) {
             update((prev) => ({ ...prev, [item.id]: v }))
             change({ originals: true })
             close()
-            notice('Подмена сохранена')
+            notice(tr("Подмена сохранена"))
           }}
           reset={() => {
             update((prev) => {
@@ -2285,12 +2212,10 @@ function App({ warning }) {
     }
     if (kind === 'add')
       return wrap(
-        'Добавить в плейлист',
+        tr("Добавить в плейлист"),
         <div className="menu">
           <button onClick={() => create(item)}>
-            <Plus />
-            Новый плейлист
-          </button>
+            <Plus />{tr("Новый плейлист")}</button>
           {lists.map((l) => (
             <button key={l.id} onClick={() => addTo(l, item)}>
               <ListMusic />
@@ -2306,33 +2231,27 @@ function App({ warning }) {
           onClick={() => {
             p.enqueue(item)
             close()
-            notice('Добавлено в очередь')
+            notice(tr("Добавлено в очередь"))
           }}
         >
-          <ListEnd />В очередь
-        </button>
+          <ListEnd />{tr("В очередь")}</button>
         <button
           onClick={() => {
             p.enqueue(item, true)
             close()
-            notice('Трек будет следующим')
+            notice(tr("Трек будет следующим"))
           }}
         >
-          <ListPlus />
-          Играть следующим
-        </button>
+          <ListPlus />{tr("Играть следующим")}</button>
         <button onClick={() => show({ kind: 'add', item })}>
-          <ListMusic />В плейлист
-        </button>
+          <ListMusic />{tr("В плейлист")}</button>
         {albumTarget(t) && (
           <button onClick={() => openAlbum(t)}>
-            <Disc3 />К альбому
-          </button>
+            <Disc3 />{tr("К альбому")}</button>
         )}
         {artistTarget(t) && (
           <button onClick={() => openArtist(t)}>
-            <UserRound />К исполнителю
-          </button>
+            <UserRound />{tr("К исполнителю")}</button>
         )}
         {!t.file && (
           <button
@@ -2341,18 +2260,12 @@ function App({ warning }) {
               startWave(t)
             }}
           >
-            <Radio />
-            Похожие треки
-          </button>
+            <Radio />{tr("Похожие треки")}</button>
         )}
         <button onClick={() => show({ kind: 'versions', item })}>
-          <Disc3 />
-          Версия трека
-        </button>
+          <Disc3 />{tr("Версия трека")}</button>
         <button onClick={() => show({ kind: 'edit', item })}>
-          <Pencil />
-          Подменить
-        </button>
+          <Pencil />{tr("Подменить")}</button>
         {page === 'list' && (
           <button
             onClick={() => {
@@ -2364,9 +2277,7 @@ function App({ warning }) {
               close()
             }}
           >
-            <Trash2 />
-            Убрать из плейлиста
-          </button>
+            <Trash2 />{tr("Убрать из плейлиста")}</button>
         )}
         {page === 'files' && (
           <button
@@ -2376,9 +2287,7 @@ function App({ warning }) {
               close()
             }}
           >
-            <Trash2 />
-            Убрать из медиатеки
-          </button>
+            <Trash2 />{tr("Убрать из медиатеки")}</button>
         )}
       </div>,
     )
@@ -2390,8 +2299,8 @@ function App({ warning }) {
         <strong>noctlume</strong>
       </div>
       <div className="hrow arrows">
-        <Icon title="Назад" icon={ChevronLeft} onClick={back} disabled={stack.length < 2 && !focus} />
-        <Icon title="Вперёд" icon={ChevronRight} onClick={forward} disabled={!future.length} />
+        <Icon title={tr("Назад")} icon={ChevronLeft} onClick={back} disabled={stack.length < 2 && !focus} />
+        <Icon title={tr("Вперёд")} icon={ChevronRight} onClick={forward} disabled={!future.length} />
       </div>
       <form
         data-glass-host=""
@@ -2405,7 +2314,7 @@ function App({ warning }) {
         <Search />
         <input
           ref={search}
-          aria-label="Поиск музыки"
+          aria-label={tr("Поиск музыки")}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown' && page === 'search') {
               e.preventDefault()
@@ -2413,13 +2322,13 @@ function App({ warning }) {
               else main.current?.querySelector('.track .artButton,.gridArt button')?.focus()
             }
           }}
-          placeholder="Поиск музыки"
+          placeholder={tr("Поиск музыки")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         {query ? (
           <Icon
-            title="Очистить"
+            title={tr("Очистить")}
             icon={X}
             onClick={() => {
               setQuery('')
@@ -2434,12 +2343,10 @@ function App({ warning }) {
       </form>
       <div className="spacer" />
       <button className="quickLink" onClick={() => go({ kind: 'live', karaoke: true })}>
-        <Mic2 />
-        Караоке
-      </button>
-      <Icon title="Качество и дубли" icon={ScanLine} onClick={() => go('tools')} />
-      <Icon title="Статистика" icon={History} onClick={() => go('stats')} />
-      <Icon title="Визуализатор" icon={Disc3} onClick={() => go('live')} />
+        <Mic2 />{tr("Караоке")}</button>
+      <Icon title={tr("Качество и дубли")} icon={ScanLine} onClick={() => go('tools')} />
+      <Icon title={tr("Статистика")} icon={History} onClick={() => go('stats')} />
+      <Icon title={tr("Визуализатор")} icon={Disc3} onClick={() => go('live')} />
     </div>
   )
   const sidebar =
@@ -2454,12 +2361,12 @@ function App({ warning }) {
       />
     ) : (
       <aside className="panel">
-        <nav aria-label="Медиатека">
+        <nav aria-label={tr("Медиатека")}>
           <GlassTabs
             className="libraryTabs"
             rail
             staticLens={reduced || settings.solid}
-            aria-label="Раздел"
+            aria-label={tr("Раздел")}
             orientation="vertical"
             size="lg"
             options={navigation}
@@ -2470,8 +2377,8 @@ function App({ warning }) {
           />
         </nav>
         <div className="section playlists">
-          <small>Плейлисты</small>
-          <Icon title="Создать плейлист" icon={Plus} onClick={() => create()} />
+          <small>{tr("Плейлисты")}</small>
+          <Icon title={tr("Создать плейлист")} icon={Plus} onClick={() => create()} />
         </div>
         <nav className="saved">
           {[...lists.filter((l) => l.pinned), ...lists.filter((l) => !l.pinned), ...cloud.playlists].map(
@@ -2490,27 +2397,23 @@ function App({ warning }) {
             ),
           )}
           {!lists.length && !cloud.playlists.length && (
-            <button title="Новый плейлист" onClick={() => create()}>
-              <Plus />
-              Создать плейлист
-            </button>
+            <button title={tr("Новый плейлист")} onClick={() => create()}>
+              <Plus />{tr("Создать плейлист")}</button>
           )}
         </nav>
         <div className="bottom">
           <button
-            aria-label="Настройки"
-            title="Настройки"
+            aria-label={tr("Настройки")}
+            title={tr("Настройки")}
             className={page === 'settings' ? 'on' : ''}
             onClick={() => go('settings')}
           >
-            <Settings2 />
-            Настройки
-          </button>
-          <button className="profile" aria-label="Сменить профиль" onClick={() => show({ kind: 'people' })}>
+            <Settings2 />{tr("Настройки")}</button>
+          <button className="profile" aria-label={tr("Сменить профиль")} onClick={() => show({ kind: 'people' })}>
             <Avatar account={account} />
             <div className="names grow">
               <strong>{accountName}</strong>
-              <small>{account ? service : 'Локальный профиль'}</small>
+              <small>{account ? service : tr("Локальный профиль")}</small>
             </div>
             <ChevronRight />
           </button>
@@ -2539,7 +2442,7 @@ function App({ warning }) {
       <div className="currentTrack hrow">
         <button
           className="artButton"
-          aria-label="Открыть трек"
+          aria-label={tr("Открыть трек")}
           disabled={!now}
           onClick={() => setFocus(!focus)}
         >
@@ -2554,7 +2457,7 @@ function App({ warning }) {
             <button
               className="sourceInfo"
               title={p.tag}
-              aria-label="Информация о звуке"
+              aria-label={tr("Информация о звуке")}
               onClick={() => show({ kind: 'sound' })}
             >
               {p.tag}
@@ -2563,11 +2466,11 @@ function App({ warning }) {
           )}
         </div>
         {now && (
-          <Icon icon={AudioLines} title="Инструменты трека" onClick={() => show({ kind: 'listen' })} />
+          <Icon icon={AudioLines} title={tr("Инструменты трека")} onClick={() => show({ kind: 'listen' })} />
         )}
         {now && (
           <Icon
-            title="Лайк"
+            title={tr("Лайк")}
             icon={Heart}
             active={liked(now)}
             filled={liked(now)}
@@ -2578,16 +2481,16 @@ function App({ warning }) {
       <div className="centerPlayer">
         <div className="hrow controls">
           <Icon
-            title="Перемешать очередь"
+            title={tr("Перемешать очередь")}
             icon={Shuffle}
             active={p.shuffle}
             onClick={() => p.setShuffle(!p.shuffle)}
           />
-          <Icon title="Предыдущий" icon={SkipBack} filled onClick={() => p.step(-1)} />
+          <Icon title={tr("Предыдущий")} icon={SkipBack} filled onClick={() => p.step(-1)} />
           <button
             data-glass-host=""
             className="mainPlay"
-            aria-label={p.playing ? 'Пауза' : 'Играть'}
+            aria-label={p.playing ? tr("Пауза") : tr("Играть")}
             disabled={!now}
             onClick={p.toggle}
           >
@@ -2600,16 +2503,16 @@ function App({ warning }) {
               <Play fill="currentColor" />
             )}
           </button>
-          <Icon title="Следующий" icon={SkipForward} filled onClick={() => p.step()} />
+          <Icon title={tr("Следующий")} icon={SkipForward} filled onClick={() => p.step()} />
           <Icon
-            title="Повтор"
+            title={tr("Повтор")}
             icon={p.repeat === 2 ? Repeat1 : Repeat}
             active={!!p.repeat}
             onClick={() => p.setRepeat((p.repeat + 1) % 3)}
           />
         </div>
         <div className="progress hrow">
-          <button title="Управление треком" onClick={() => show({ kind: 'listen' })}>
+          <button title={tr("Управление треком")} onClick={() => show({ kind: 'listen' })}>
             {p.loop.b ? 'A–B' : clock(p.elapsed)}
           </button>
           <div className={'waveSeek ' + (settings.waveform && analysis.info ? 'peaks' : '')}>
@@ -2626,7 +2529,7 @@ function App({ warning }) {
             <input
               type="range"
               disabled={!p.duration || p.loading}
-              aria-label="Позиция"
+              aria-label={tr("Позиция")}
               min="0"
               max={p.duration || now?.seconds || 1}
               step=".1"
@@ -2641,20 +2544,20 @@ function App({ warning }) {
       <div className="hrow tools">
         {window.speechSynthesis?.speaking && (
           <Icon
-            title="Пропустить вступление"
+            title={tr("Пропустить вступление")}
             icon={SkipForward}
             onClick={() => speechSynthesis.cancel()}
           />
         )}
         <Icon
-          title="Текст песни"
+          title={tr("Текст песни")}
           icon={Mic2}
           active={drawer === 'lyrics'}
           disabled={!now}
           onClick={() => inspect('lyrics')}
         />
         <Icon
-          title="О треке"
+          title={tr("О треке")}
           icon={Info}
           active={drawer === 'info'}
           disabled={!now}
@@ -2662,22 +2565,22 @@ function App({ warning }) {
         />
         <Icon
           icon={Moon}
-          title="Таймер сна"
+          title={tr("Таймер сна")}
           active={!!p.sleep}
           filled={!!p.sleep}
           onClick={() => show({ kind: 'sleep' })}
         />
-        <Icon title="Диджей" icon={Headphones} onClick={() => show({ kind: 'dj' })} />
+        <Icon title={tr("Диджей")} icon={Headphones} onClick={() => show({ kind: 'dj' })} />
         <Icon
-          title="Очередь"
+          title={tr("Очередь")}
           icon={ListMusic}
           active={drawer === 'queue'}
           onClick={() => inspect('queue')}
         />
-        <Icon title="Эквалайзер" icon={SlidersVertical} onClick={() => configure('eq')} />
-        <Icon title="Звук" icon={p.volume ? Volume2 : VolumeX} onClick={p.toggleMute} />
+        <Icon title={tr("Эквалайзер")} icon={SlidersVertical} onClick={() => configure('eq')} />
+        <Icon title={tr("Звук")} icon={p.volume ? Volume2 : VolumeX} onClick={p.toggleMute} />
         <input
-          aria-label="Громкость"
+          aria-label={tr("Громкость")}
           type="range"
           min="0"
           max="1"
@@ -2687,7 +2590,7 @@ function App({ warning }) {
           style={{ '--fill': p.volume * 100 + '%' }}
         />
         <Icon
-          title="Мини-плеер"
+          title={tr("Мини-плеер")}
           icon={PictureInPicture2}
           data-mini-button=""
           onClick={() => call('window', 'mini').catch(failed)}
@@ -2750,7 +2653,7 @@ function App({ warning }) {
       )}
       {player}
       {!mini && page !== 'live' && (
-        <nav aria-label="Быстрый доступ" className="touchNav panel">
+        <nav aria-label={tr("Быстрый доступ")} className="touchNav panel">
           {nav.slice(0, 3).map(([key, I]) => (
             <button
               key={key}
@@ -2760,13 +2663,11 @@ function App({ warning }) {
               onClick={() => go(key)}
             >
               <I />
-              {titles[key]}
+              {tr(titles[key])}
             </button>
           ))}
           <button aria-current={page === 'settings' ? 'page' : undefined} onClick={() => go('settings')}>
-            <Settings2 />
-            Настройки
-          </button>
+            <Settings2 />{tr("Настройки")}</button>
         </nav>
       )}
       {!mini && modal && modalBody()}
@@ -2791,10 +2692,8 @@ window.music.events(async (event) => {
     closing = false
     await call('showSaveError')
     root.render(
-      <div className="empty" role="alert">
-        Данные не сохранены. Освободите место и повторите сохранение.
-        <Button onClick={() => call('window', 'close')}>Повторить и выйти</Button>
-        <Button onClick={() => call('exitAfterSave')}>Выйти без сохранения</Button>
+      <div className="empty" role="alert">{tr("Данные не сохранены. Освободите место и повторите сохранение.")}<Button onClick={() => call('window', 'close')}>{tr("Повторить и выйти")}</Button>
+        <Button onClick={() => call('exitAfterSave')}>{tr("Выйти без сохранения")}</Button>
       </div>,
     )
     return
@@ -2811,22 +2710,23 @@ async function start() {
         <div className="libraryStatus" role="status">
           <img src="/icon.png" alt="" width="68" height="68" />
           <strong>noctlume</strong>
-          <p>Открываем медиатеку…</p>
+          <p>{tr("Открываем медиатеку…")}</p>
         </div>,
       ),
     450,
   )
   try {
     const warning = await initialize()
+    selectLanguage(storedValue('settings', {}).language)
     root.render(<App warning={warning} />)
   } catch (e) {
     root.render(
       <div className="libraryStatus" role="alert">
-        <strong>Не удалось открыть медиатеку</strong>
+        <strong>{tr("Не удалось открыть медиатеку")}</strong>
         <p>{e.message}</p>
         <div className="hrow">
-          <Button onClick={start}>Повторить</Button>
-          <Button onClick={() => call('exitAfterSave')}>Закрыть</Button>
+          <Button onClick={start}>{tr("Повторить")}</Button>
+          <Button onClick={() => call('exitAfterSave')}>{tr("Закрыть")}</Button>
         </div>
       </div>,
     )

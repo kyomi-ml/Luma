@@ -1,3 +1,4 @@
+import { tr } from './uiText.mjs'
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { keyboardSlot, trackRange, trackSlot } from './trackRange.mjs'
 
@@ -107,7 +108,7 @@ function Windowed({ items, control, render }) {
     <div
       className="trackRows"
       role="list"
-      aria-label="Треки"
+      aria-label={tr("Треки")}
       ref={host}
       style={{ position: 'relative', height: count * range.pitch, overflowAnchor: 'none' }}
       onKeyDown={onKeyDown}
