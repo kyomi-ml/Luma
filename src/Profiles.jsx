@@ -208,7 +208,7 @@ export function Transfer({ profile, files, queue, close, profiles }) {
   )
 }
 
-export function Sharing({ list, close, toggle }) {
+export function Sharing({ list, cloudOnly, close, toggle }) {
   return (
     <Modal title={tr("Доступ к плейлисту")} close={close}>
       <div className="people">
@@ -218,6 +218,9 @@ export function Sharing({ list, close, toggle }) {
             ? tr("Другие профили смогут сохранить уже сделанные копии.")
             : tr("Другие профили на этом компьютере смогут слушать плейлист и сохранить личную копию. Менять оригинал можете только вы. При закрытии доступа копии останутся.")}
         </p>
+        {cloudOnly > 0 && (
+          <p role="status">{tr("Без локальной копии · ")}{cloudOnly}. {tr("Эти записи смогут слушать только профили со своей копией файла.")}</p>
+        )}
         <Button primary icon={list.shared ? LockKeyhole : Share2} onClick={toggle}>
           {list.shared ? tr("Закрыть доступ") : tr("Открыть доступ")}
         </Button>

@@ -2,39 +2,9 @@
 // silent WAV from memory. No native host, cloud account or listening port.
 import assert from 'node:assert/strict'
 import { access } from 'node:fs/promises'
-import { resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
-import { byteRange } from '../cloud/input.mjs'
-import { silence } from '../cloud/test-helpers.mjs'
-
-const root = resolve(import.meta.dirname, '../dist')
-const origin = 'http://127.0.0.1:48245'
-const audio = silence(33 * 88200 + 44)
-async function serve(route) {
-  const request = route.request()
-  const url = new URL(request.url())
-  if (url.origin !== origin || request.method() !== 'GET') return route.abort()
-  if (url.pathname === '/fixture.wav') {
-    // A non-seekable 200 response can silently reset currentTime to zero.
-    const range = request.headers().range
-    const { start, end } = byteRange(range, audio.length)
-    const headers = { 'accept-ranges': 'bytes' }
-    if (range) headers['content-range'] = 'bytes ' + start + '-' + end + '/' + audio.length
-    return route.fulfill({
-      status: range ? 206 : 200,
-      contentType: 'audio/wav',
-      headers,
-      body: audio.subarray(start, end + 1),
-    })
-  }
-  const file = resolve(root, url.pathname === '/' ? 'index.html' : url.pathname.slice(1))
-  if (!file.startsWith(root + sep)) return route.abort()
-  try {
-    await route.fulfill({ path: file })
-  } catch {
-    await route.abort()
-  }
-}
+import { root, origin, serve } from './web-audio-fixture.mjs'
 
 function installBridge(language) {
   const account = { uid: '123', name: 'Test' }
@@ -79,11 +49,18 @@ function installBridge(language) {
       case 'copies':
         return { backups: [] }
       case 'state':
+        if (request.confirmQueue === fixture.revision) fixture.confirmed = request.confirmQueue
         return snapshot()
+      case 'owned':
+        return []
+      case 'save':
+        fixture.manual = request.data
+        return { revision: ++fixture.revision, data: fixture.manual }
       case 'queueConsent':
         fixture.enabled = request.enabled
         return { enabled: fixture.enabled }
       case 'syncQueue':
+        if (fixture.failSync) throw Error('Synthetic send failed')
         fixture.time = state.resume?.time
         fixture.writes.push({ ...request, position: state.position, time: fixture.time })
         fixture.revision++
@@ -162,6 +139,15 @@ async function check(browser, language) {
         : 'Передавать очередь и позицию с этого ПК',
     })
     assert.equal(await sync.isChecked(), false)
+    const manual = cloud.locator('details').filter({ hasText: en ? 'Playlists and queue' : 'Плейлисты и очередь' })
+    await manual.locator('summary').click()
+    await button(manual, en ? 'Upload playlists and queue' : 'Отправить списки и очередь').click()
+    await button(manual, en ? 'Confirm' : 'Подтвердить').click()
+    await page.waitForFunction(() => window.fixture.manual)
+    const published = await page.evaluate(() => window.fixture.manual)
+    assert.equal(published.queue[published.position].id, 'prev')
+    assert.equal(published.time, 4, 'Publish must preserve the saved position before the first Play')
+    await manual.locator('summary').click()
     await sync.click()
     await page.waitForFunction(() => window.fixture.enabled)
     const panel = cloud.locator('.queueOffer')
@@ -191,7 +177,7 @@ async function check(browser, language) {
     await cloud.getByText(en ? /The cloud queue has been updated/ : /Очередь в облаке обновилась/).waitFor()
     await confirm()
     await page.waitForFunction(() => window.fixture.writes.length > 0)
-    const { backups, streams, writes } = await page.evaluate(() => window.fixture)
+    const { backups, streams, writes, confirmed } = await page.evaluate(() => window.fixture)
     assert.deepEqual(
       backups.map((queue) => queue[0].id),
       ['prev', 'prev'],
@@ -199,15 +185,30 @@ async function check(browser, language) {
     assert.deepEqual(streams, ['21'])
     assert.equal(writes.length, 1)
     assert.equal(writes[0].deviceId, 'a'.repeat(32))
-    assert.equal(writes[0].adopt, 2)
+    assert.equal(confirmed, 3)
+    assert.equal(writes[0].adopt, confirmed)
     assert.equal(writes[0].position, 1)
     assert(writes[0].time >= 8 && writes[0].time < 33, 'The track must resume at the saved seek point')
+    const success = cloud.getByText(en ? /Playback position saved to the cloud/ : /Позиция сохранена в облаке/)
+    await success.waitFor()
+    await page.evaluate(() => { window.fixture.failSync = true })
     await button(page.locator('.centerPlayer'), en ? 'Pause' : 'Пауза').click()
+    assert.equal(await success.isVisible(), false, 'An earlier success must not confirm a pending pause')
+    await cloud.getByText('Synthetic send failed').waitFor()
+    assert.equal(await success.isVisible(), false)
+    await page.evaluate(() => { window.fixture.failSync = false })
+    await button(cloud, en ? 'Retry' : 'Повторить').click()
     await page.waitForFunction(() => window.fixture.writes.length === 2)
     const paused = await page.evaluate(() => window.fixture.writes[1])
     assert.equal(paused.adopt, undefined)
     assert.equal(paused.position, 1)
     assert(paused.time >= writes[0].time)
+    await success.waitFor()
+    const { history, journal, counts, listening } = await page.evaluate(() => window.fixture.state)
+    assert.equal(history[0].id, '21')
+    assert.equal(journal[0].title, 'Remote')
+    assert.equal(counts.played, 1)
+    assert(Object.values(listening).some((v) => v.track === '21' && v.played > 0))
     const privacy = page.getByRole('switch', { name: en ? 'Private listening' : 'Приватное прослушивание' })
     await privacy.click()
     await panel.waitFor({ state: 'hidden' })

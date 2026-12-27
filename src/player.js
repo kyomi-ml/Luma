@@ -113,6 +113,9 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       }
     } else listening.resume()
   }
+  function loweredInDirect(state) {
+    return state?.levelEdited && state.volume < volume
+  }
   function directExit(state, reason, error) {
     listening.end()
     const time = reason === 'ended' ? 0 : state.elapsed
@@ -123,7 +126,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     setPlaying(false)
     setDirect(null)
     if (sleep === 'track') setSleep(null)
-    if (state.levelEdited && state.volume < volume) setVolume(state.volume)
+    if (loweredInDirect(state)) setVolume(state.volume, state.beforeMute)
     if (reason === 'failed') notice(tr(error.message))
     if (reason === 'lost') notice(tr('WASAPI Direct остановлен. Проверьте устройство вывода.'))
     if (reason === 'ended') notice(tr('Запись завершена. WASAPI Direct отключён.'))
@@ -138,9 +141,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     setLoop({})
     setPlaying(false)
     nativeStarted.current = false
-    const at = (lastStart.current === active.id ? engine.current.currentTime
-      : resume.current?.id === active.id ? resume.current.time : elapsed) || 0
-    native.start(active,device.id,at,volume)
+    native.start(active, device.id, playbackTime(), volume)
   }
   useEffect(() => {
     const close = () => native.stop()
@@ -159,8 +160,12 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const sound = useRef()
   sound.current = settings.outputSound || {}
   function setDevice(next) {
-    if (native.current() && native.current().device !== next.id) native.stop('lost')
-    const target = outputLevel(settings, next, volume, beforeMute)
+    // Stopping Direct queues React updates. Use the actual outgoing level now,
+    // before applying a remembered volume for the new device.
+    const current = native.current()
+    const outgoing = loweredInDirect(current) ? current : { volume, beforeMute }
+    if (current && current.device !== next.id) native.stop('lost')
+    const target = outputLevel(settings, next, outgoing.volume, outgoing.beforeMute)
     identify(next)
     storeVolume(target.volume)
     saveVolume(target.beforeMute)
@@ -189,7 +194,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     change({ outputSound: sound.current })
     return true
   }
-  function setVolume(value) {
+  function setVolume(value, previous = volume) {
     if (!Number.isFinite(value)) return
     if (native.current()) {
       if (native.current().loading) return native.stop()
@@ -197,7 +202,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     }
     const level = Math.min(1, Math.max(0, value))
     if (level) updateOutput({ volume: level })
-    else if (volume) saveVolume(volume)
+    else if (previous) saveVolume(previous)
     storeVolume(level)
   }
   function setCenter(next) {
@@ -226,18 +231,27 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     }, 40)
     return () => clearInterval(id)
   }, [loop, playing, playId])
+  // Until the first play the media element has no position. A live zero after a seek
+  // is intentional and must take precedence over a previously saved resume point.
+  function playbackTime() {
+    if (!active) return 0
+    const output = native.current()
+    let time = 0
+    if (output && output.track.id === active.id) time = output.elapsed
+    else if (lastStart.current === active.id) time = engine.current.currentTime
+    else if (point.current?.id === active.id) time = point.current.time
+    return Number.isFinite(time) && time >= 0 ? time : 0
+  }
   // The slot and resume point always travel together. Ordinary ticks never rewrite the list.
   useEffect(() => {
     if (privateTrack || settings.privateMode) return
     const checkpoint = () => {
       listening.save()
       if (settings.resume === false || !active) point.current = null
-      else if (native.current()) {
-        point.current = { id: active.id, time: native.current().elapsed }
-      } else if (duration && lastStart.current === active.id) {
-        const t = engine.current.currentTime
-        if (Number.isFinite(t) && t >= 0) point.current = { id: active.id, time: t >= duration - 1 ? 0 : t }
-      }
+      else if (native.current() || (duration && lastStart.current === active.id)) {
+        const t = playbackTime()
+        point.current = { id: active.id, time: !native.current() && t >= duration - 1 ? 0 : t }
+      } else if (point.current?.id !== active.id) point.current = null
       const patch = { position: index, resume: point.current }
       if (persistedQueue.current !== queue) {
         patch.queue = queue
@@ -402,7 +416,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     }))
   }
   const interrupted = useRef(null)
-  async function play(list, i = 0, radio = false, transition = false, restoreAt = null) {
+  async function play(list, i = 0, radio = false, transition = false, { at, reconnect = false } = {}) {
     if (!list[i]) return
     if (native.current()) {
       native.stop()
@@ -414,7 +428,9 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     }
     if (sleep === 'track' && list[i].id !== active?.id) setSleep(null)
     const key = ++serial.current
-    if (restoreAt === null) listening.end()
+    // Starting at a position received from another PC is a new local listen.
+    // Only the same interrupted transport may resume an existing interval.
+    if (!reconnect) listening.end()
     setPlayId(key)
     proposal.current = null
     suggest(null)
@@ -423,8 +439,8 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     setLoop({})
     analysis.current = null
     const startAt =
-      restoreAt !== null
-        ? restoreAt
+      at != null
+        ? at
         : list === queue &&
             i === index &&
             resume.current?.id === t.id &&
@@ -434,7 +450,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
           : 0
     resume.current = null
     point.current = startAt ? { id: t.id, time: startAt } : null
-    markPrivate(!!settings.privateMode)
+    markPrivate(!!settings.privateMode || (reconnect && privateTrack))
     setQueue(list)
     setIndex(i)
     setWave(radio)
@@ -490,7 +506,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       startedSource.current = { file: t.file, audio: t.audio }
       lastStart.current = t.id
       setPlaying(true)
-      if (restoreAt !== null) listening.resume()
+      if (reconnect) listening.resume()
       else {
         if (!settings.privateMode && !event.current.settings.privateMode) listening.begin(t.id, source.tag)
         record(t, source.tag)
@@ -587,11 +603,18 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     return () => clearTimeout(timer)
   }, [playing, loading, offerKey, canSuggest])
   async function step(delta = 1, automatic = false) {
-    if (native.current()) {
-      if (automatic) return
-      if (delta < 0 && native.current().elapsed > 4) return seek(0)
-      native.stop()
-    }
+    const output = native.current()
+    if (output && automatic) return
+    if (delta < 0 && (output?.elapsed ?? elapsed) > 4) return seek(0)
+    // Both stopping Direct and awaiting a continuation can change the current
+    // transport. Capture the outgoing session now, commit only on a real move.
+    const started = output ? nativeStarted.current : lastStart.current
+    const remaining = output ? output.duration - output.elapsed : duration - engine.current.currentTime
+    const skipped =
+      !automatic && delta > 0 && !privateTrack && !settings.privateMode && started && remaining > 3
+        ? latestStart.current
+        : null
+    if (output) native.stop()
     if (automatic && sleep === 'track') {
       setSleep(null)
       setPlaying(false)
@@ -599,10 +622,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       return
     }
     if (!queue.length) return play(chart)
-    if (delta < 0 && elapsed > 4) {
-      seek(0)
-      return
-    }
     if (delta > 0 && finiteQueue.current === queue && index === queue.length - 1) {
       if (!automatic) return notice('Конец микса')
       setGoal(null)
@@ -630,19 +649,9 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
         target++
     }
     const markSkip = () => {
-      if (
-        automatic ||
-        delta < 1 ||
-        privateTrack ||
-        settings.privateMode ||
-        !lastStart.current ||
-        duration - engine.current.currentTime <= 3
-      )
-        return
-      const start = latestStart.current
-      setJournal((j) => markSkipped(j, start))
+      if (skipped && latestStart.current === skipped) setJournal((j) => markSkipped(j, skipped))
     }
-    if ((target >= 0 && target < queue.length) || repeat === 1) markSkip()
+    if ((target >= 0 && target < queue.length) || (repeat === 1 && queue.length > 1)) markSkip()
     if (target >= 0 && target < queue.length) return play(queue, target, wave, automatic)
     if (delta < 0 || repeat === 1) return play(queue, delta < 0 ? queue.length - 1 : 0, wave, automatic)
     if (source !== 'stop') {
@@ -810,7 +819,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       if (native.current()) return native.stop('lost')
       prepared.current = null
       if (!active || interrupted.current || (!playing && !loading && !lastStart.current)) return
-      const time = engine.current.currentTime || elapsed || 0
+      const time = playbackTime()
       interrupted.current = { key: ++serial.current, id: active.id, time, autoplay: playing }
       window.dispatchEvent(new Event('checkpoint'))
       listening.pause()
@@ -824,7 +833,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       const old = interrupted.current
       interrupted.current = null
       if (old && old.key === serial.current && old.id === active?.id && old.autoplay)
-        play(queue, index, wave, false, old.time)
+        play(queue, index, wave, false, { at: old.time, reconnect: true })
     },
     device,
     direct,
@@ -896,6 +905,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       if (engine.current.src === url) setTag(label)
     },
     elapsed: direct?.elapsed ?? elapsed,
+    playbackTime,
     duration: direct?.duration ?? duration,
     wave,
     editQueue,

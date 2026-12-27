@@ -46,9 +46,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   const [deviceId, setDeviceId] = useState('')
   const [syncLists, setSyncLists] = useState(false)
   const [syncQueue, setSyncQueue] = useState(false)
-  const [queueReport, setQueueReport] = useState('')
+  const [queueReport, setQueueReport] = useState(null)
   const selectedQueue = useRef(null)
   const playingQueue = useRef(null)
+  const retryQueue = useRef(null)
   const [listReport, setListReport] = useState('')
   const [fileReport, setFileReport] = useState('')
   const changingConsent = useRef(false)
@@ -81,6 +82,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
         notice(tr('Облако · ') + tr(label) + tr(' — готово'))
     } catch (e) {
       if (action.cancelled) return
+      if (action.queue === 'write') setQueueReport({ status: 'failed' })
       warn(e.message)
       try {
         const status = await rpc('status')
@@ -123,7 +125,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       if (activeProfile.current !== account?.uid) return
       if (type === 'queueConsent') {
         setSyncQueue(enabled)
-        setQueueReport('')
+        setQueueReport(null)
       } else {
         setSyncLists(enabled)
         setListReport('')
@@ -237,7 +239,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     setDeviceId('')
     setSyncLists(false)
     setSyncQueue(false)
-    setQueueReport('')
+    setQueueReport(null)
     selectedQueue.current = null
     playingQueue.current = null
     setInfo(null)
@@ -319,6 +321,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     }
   }, [ready, account?.uid, connected, deviceId, auto, files, follow, paused, syncLists, syncLists && lists])
   useEffect(() => {
+    setQueueReport(null)
     if (!syncQueue || !ready || !connected || queuePaused) {
       playingQueue.current = null
       selectedQueue.current = null
@@ -328,25 +331,33 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     if (p.loading) return
     if (p.playing) playingQueue.current = p.playId
     const justPaused = !p.playing && playingQueue.current === p.playId
+    // Hide the previous acknowledgement immediately, including the debounce
+    // window after pausing or seeking. Idle clients can only read offers.
+    let sending = p.playing || justPaused
+    if (sending) setQueueReport({ status: 'pending' })
     let active = true
     let timer
     const tick = async () => {
       clearTimeout(timer)
-      if (!active || !navigator.onLine || blocked.current) return
+      if (!active || blocked.current) return
+      if (!navigator.onLine) {
+        if (sending) setQueueReport({ status: 'failed' })
+        return
+      }
       if (task.current || changingConsent.current) {
         timer = setTimeout(tick, 4000)
         return
       }
-      const sending = p.playing || playingQueue.current === p.playId
       if (!sending && document.hidden) return
       await run('Обмен очередью', async (job) => {
-        job.queue = true
+        job.queue = sending ? 'write' : 'read'
         if (!sending) {
           // A restarted or idle player can read an offer but never claim the queue.
           const state = await rpc('state')
           if (active && !job.cancelled) setSnapshot(state)
           return
         }
+        setQueueReport({ status: 'pending' })
         window.dispatchEvent(new Event('checkpoint'))
         await writer.flush()
         if (!active || job.cancelled || blocked.current) return
@@ -355,25 +366,30 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
         const result = await rpc('syncQueue', { deviceId, adopt })
         if (!active || job.cancelled || blocked.current) return
         selectedQueue.current = null
-        if (!p.playing) playingQueue.current = null
+        if (!p.playing) sending = false
         setSnapshot(result.snapshot)
-        setQueueReport(result.status === 'changed'
-          ? 'Очередь в облаке изменилась. Выберите её для продолжения или сохраните свою версию вручную.'
-          : 'Позиция сохранена в облаке.')
+        setQueueReport({
+          status: result.status,
+          time: result.snapshot.data.time,
+          at: new Date().toLocaleTimeString(uiLocale()),
+        })
       }, true)
     }
+    retryQueue.current = tick
     // Debounce rapid skips. A short wait on pause lets the SQLite checkpoint commit.
     timer = setTimeout(tick, justPaused ? 800 : 5000)
     const repeat = setInterval(tick, 90000)
     window.addEventListener('online', tick)
     return () => {
       active = false
+      retryQueue.current = null
       clearTimeout(timer)
       clearInterval(repeat)
       window.removeEventListener('online', tick)
       if (task.current?.queue && task.current.automatic) stop()
     }
-  }, [ready, connected, deviceId, syncQueue, queuePaused, p.playId, p.playing, p.loading, p.queue, p.index])
+  }, [ready, connected, deviceId, syncQueue, queuePaused, p.playId, p.playing, p.loading, p.queue, p.index,
+    p.playing ? null : p.elapsed])
   useEffect(() => {
     if (!connected || !receive) return
     let live = true
@@ -422,7 +438,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     }
     // The local backup may take time. Verify both the selection and server
     // revision again before touching the local transport.
-    const confirmed = await rpc('state')
+    const confirmed = await rpc('state', syncQueue ? { confirmQueue: snapshot.revision, deviceId } : {})
     check()
     setSnapshot(confirmed)
     if (confirmed.revision !== snapshot.revision)
@@ -430,24 +446,31 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     const { queue, position, time } = confirmed.data
     const rows = queue.map(asTrack)
     selectedQueue.current = syncQueue ? { queue: rows, revision: confirmed.revision } : null
-    setQueueReport('')
-    await current.play(rows, position, false, false, time)
+    setQueueReport(null)
+    await current.play(rows, position, false, false, { at: time })
   }
-  async function publish() {
+  async function publish(job) {
     if (!snapshot || blocked.current) return
+    setQueueReport(null)
+    const selected = p.watchSelection()
     const owned = new Set(await rpc('owned'))
+    const current = player.current
+    if (job.cancelled) return
+    if (blocked.current || activeProfile.current !== account?.uid || activeLists.current !== lists ||
+        !selected() || current.loading || current.queue !== p.queue ||
+        current.index !== p.index || current.playId !== p.playId)
+      throw Error('Выбор изменился. Откройте облачную очередь заново.')
     const available = new Set(remote.filter((t) => !t.localOnly).map((t) => t.id))
     const convert = (t) => pack(t, available, owned)
     const data = {
       playlists: lists.map((l) => ({ id: String(l.id), title: l.title, tracks: l.tracks.map(convert) })),
-      queue: p.queue.map(convert),
-      position: Math.max(0, p.index),
-      time: p.elapsed || 0,
+      queue: current.queue.map(convert),
+      position: Math.max(0, current.index),
+      time: current.playbackTime(),
     }
-    if (blocked.current || activeProfile.current !== account?.uid || p.queue !== player.current.queue)
-      throw Error('Выбор изменился. Откройте облачную очередь заново.')
     await rpc('save', { revision: snapshot.revision, data })
-    setQueueReport('')
+    if (job.cancelled) return
+    selectedQueue.current = null
     await refresh()
   }
   async function confirm(invite) {
@@ -472,7 +495,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     stoppable: task.current?.automatic || busy === 'Передача файлов' || busy === 'На устройство' ||
       busy.startsWith(tr('На устройство · ')) || busy.startsWith(tr('Отправка · проверено ')),
     problem,
-    stop,
+    stop() {
+      if (task.current?.queue === 'write') setQueueReport({ status: 'failed' })
+      stop()
+    },
     refresh,
     async remove(id) {
       await rpc('remove', { id })
@@ -486,6 +512,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     syncLists,
     syncQueue,
     queueReport,
+    retryQueue: () => retryQueue.current?.(),
     queuePaused,
     continueQueue,
     toggleLists: (value) => toggleConsent('playlistConsent', value),
@@ -667,7 +694,21 @@ export function CloudPanel({ cloud: c }) {
             <p role="status">{tr("Автоматический обмен приостановлен в приватном режиме и без сети.")}</p>
           )}
           {c.queuePaused && !c.paused && <p>{tr('Для обмена запустите трек вне приватного режима.')}</p>}
-          {c.syncQueue && !c.queuePaused && c.queueReport && <p role="status">{tr(c.queueReport)}</p>}
+          {c.syncQueue && !c.queuePaused && c.queueReport && (
+            <p role="status">
+              {c.queueReport.status === 'pending' ? tr('Сохранение…')
+                : c.queueReport.status === 'changed'
+                  ? tr('Очередь в облаке изменилась. Выберите её для продолжения или сохраните свою версию вручную.')
+                  : c.queueReport.status === 'failed' ? (
+                    <>
+                      {tr('Позиция не сохранена в облаке.')}{' '}
+                      <button className="link" disabled={!!busy} onClick={c.retryQueue}>{tr('Повторить')}</button>
+                    </>
+                  ) : (
+                    <>{tr('Позиция сохранена в облаке.')} {clock(c.queueReport.time)} · {c.queueReport.at}</>
+                  )}
+            </p>
+          )}
           {c.syncQueue && resume}
           {c.listReport && <p role="status">{c.listReport}</p>}
         </>
@@ -730,7 +771,7 @@ export function CloudPanel({ cloud: c }) {
             <summary>{tr("Плейлисты и очередь · версия ")}{snapshot.revision}</summary>
             <p>{tr("Отправка заменит списки и позицию на сервере. Сохраните копию текущей версии перед заменой. Файлы должны быть загружены заранее.")}</p>
             <div className="field">
-              {danger('save-' + snapshot.revision, 'Отправить списки и очередь', () => c.run('Сохранение списков', c.publish), c.queuePaused)}
+              {danger('save-' + snapshot.revision, 'Отправить списки и очередь', () => c.run('Сохранение списков', c.publish), c.queuePaused || c.p.loading)}
             </div>
             {!c.syncQueue && resume}
             {snapshot.data.playlists.map((l) => (

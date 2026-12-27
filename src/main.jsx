@@ -3,6 +3,7 @@ import { coverUrl } from './host'
 import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { useListView } from './views'
 import { canIndex, otherLayout } from './librarySearch.mjs'
+import { activeSlot, sharedTracks } from './playlistView.mjs'
 import { TrackWindow } from './TrackWindow.jsx'
 import { createRoot } from 'react-dom/client'
 import {
@@ -274,13 +275,6 @@ function App({ warning }) {
   const focusStart = useRef(false)
   const [draft, setDraft] = useState(null)
   const [drawer, setDrawer] = useState('')
-  const source = ['Яндекс', 'На устройстве'].includes(settings.searchSource) ? settings.searchSource : 'Все'
-  const localOnly = source === 'На устройстве'
-  const chooseSource = (value) => {
-    change({ searchSource: value })
-    if (value === 'На устройстве' && !localSearchTabs.includes(tab)) setTab('Треки')
-    if (route.number) runSearch(route.text)
-  }
   const [searchRetry, retrySearch] = useState(0)
   const [libTab, setLibTab] = useState('Списки')
   const [albumOrder, setAlbumOrder] = useState('title')
@@ -336,6 +330,10 @@ function App({ warning }) {
   const [future, setFuture] = useState([])
   const route = stack.at(-1),
     page = route.kind
+  // A local query must stay local when history is revisited after a source change.
+  const defaultSource = ['Яндекс', 'На устройстве'].includes(settings.searchSource) ? settings.searchSource : 'Все'
+  const source = page === 'search' ? route.searchSource : defaultSource
+  const localOnly = source === 'На устройстве'
   const localPage = isLocalPage(page)
   const localDetails = useMemo(() => localCatalog.page(route), [localCatalog, route])
   const [content, setContent] = useState(null)
@@ -421,19 +419,6 @@ function App({ warning }) {
     show(null)
     setModalText('')
   }
-  const { remember, focusIn, trackWindow } = useListView(
-    main,
-    route,
-    filter,
-    setFilter,
-    pageSize,
-    setPageSize,
-    tab,
-    setTab,
-    busy,
-    content,
-    error,
-  )
   useLayoutEffect(() => {
     if (focus || !beforeRoom.current) return
     const saved = beforeRoom.current
@@ -481,10 +466,18 @@ function App({ warning }) {
     setStack([...stack, future[0]])
     setFuture(future.slice(1))
   }
+  function chooseSource(value) {
+    if (value === source) return
+    change({ searchSource: value })
+    if (page === 'search') {
+      const searchTab = value === 'На устройстве' && !localSearchTabs.includes(tab) ? 'Треки' : tab
+      go({ ...route, searchTab, searchSource: value, number: 0 })
+    }
+  }
   function runSearch(text = query) {
     if (!text.trim()) return
     setQuery(text)
-    go({ kind: 'search', searchTab: 'Треки', text: text.trim(), number: 0 })
+    go({ kind: 'search', searchTab: 'Треки', searchSource: source, text: text.trim(), number: 0 })
   }
   const login = () => {
     setCode(null)
@@ -787,7 +780,7 @@ function App({ warning }) {
     return list
   }
   function addTo(list, t) {
-    saveList(list.title, unique([...list.tracks, t]), list)
+    saveList(list.title, [...list.tracks, t], list)
     close()
     notice(tr('Добавлено в «') + list.title + tr('»'))
   }
@@ -823,7 +816,22 @@ function App({ warning }) {
     else notice(tr("Нет новых треков. Уменьшите срок без повторов."))
   }
   const localList = lists.find((l) => l.id === route.id)
-  const sharedList = profile.shared.find((l) => l.owner === route.owner && l.id === route.id)
+  const sharedSource = page === 'shared'
+    ? profile.shared.find((l) => l.owner === route.owner && l.id === route.id)
+    : null
+  const sharedList = useMemo(() => sharedSource && {
+    ...sharedSource,
+    ...sharedTracks(
+      sharedSource.tracks,
+      files,
+      personal.local,
+      personal.connected && !account?.offline ? personal.remote : [],
+    ),
+  }, [sharedSource, files, personal.local, personal.remote, personal.connected, account?.offline])
+  const publishing = modal?.kind === 'share' && !modal.item.shared ? modal.item.tracks : null
+  const cloudOnly = useMemo(() => publishing
+    ? publishing.length - sharedTracks(publishing, files).available.length
+    : 0, [publishing, files])
   const details = localPage
     ? localDetails
     : page === 'shared'
@@ -877,6 +885,20 @@ function App({ warning }) {
     return () => { live = false }
   }, [files, localCatalog, indexed, localQuery])
   const indexPending = indexed && (hit?.files !== files || hit.text !== localQuery)
+  // Restore focus and scroll once the saved search actually has rows to focus.
+  const { remember, focusIn, trackWindow } = useListView(
+    main,
+    route,
+    filter,
+    setFilter,
+    pageSize,
+    setPageSize,
+    tab,
+    setTab,
+    busy || indexPending,
+    content,
+    error,
+  )
   const localMatches = useMemo(() => {
     if (localQuery === null || indexPending) return []
     return indexed ? hit.items : localCatalog.search(category, localQuery)
@@ -914,12 +936,29 @@ function App({ warning }) {
     }[page] ||
     details?.tracks ||
     []
-  const visible = useMemo(
-    () => (filter && !gridSearch ? rows.filter((t) => match(resolve(t), filter)) : rows),
-    [rows, filter, gridSearch, settings.originals, choices, db.tracks, custom, localIndex],
-  )
+  const { visible, slots } = useMemo(() => {
+    if (!filter || gridSearch) return { visible: rows }
+    // Imported repeats can reference the very same object. Remember their original slots.
+    const slots = page === 'list' ? [] : null
+    const visible = rows.filter((t, i) => {
+      if (!match(resolve(t), filter)) return false
+      slots?.push(i)
+      return true
+    })
+    return { visible, slots }
+  }, [page, rows, filter, gridSearch, settings.originals, choices, db.tracks, custom, localIndex])
   const heading = page === 'shared' ? sharedList?.title : tr(titles[page]) || details?.title || route.title
   const isQueue = page === 'queue'
+  const { playable, positions } = useMemo(() => {
+    if (!sharedList?.missing.size) return { playable: visible }
+    const playable = []
+    const positions = visible.map((t) => sharedList.missing.has(t) ? -1 : playable.push(t) - 1)
+    return { playable, positions }
+  }, [visible, sharedList])
+  const playingSlot = useMemo(
+    () => ['list', 'shared', 'playlist', 'queue'].includes(page) ? activeSlot(playable, p.queue, p.index) : null,
+    [page, playable, p.queue, p.index],
+  )
   const artistTarget = (item) => catalogRoute(item, 'artist', localIndex)
   const albumTarget = (item) => catalogRoute(item, 'album', localIndex)
   function openArtist(t) {
@@ -934,11 +973,23 @@ function App({ warning }) {
     return (
       <TrackWindow items={items} control={trackWindow}>
         {(raw, i, layout) => {
+          const position = positions?.[i] ?? i + offset
+          if (position === -1) return (
+            <div {...layout} key={i + '-' + raw.id} data-track={raw.id} className="track">
+              <Icon title={tr("Нет доступа к записи")} icon={Info}
+                onClick={() => notice("Добавьте свою копию файла в медиатеку. Доступ к облаку автора не передаётся.")} />
+              <div className="names grow"><strong className="title">{raw.title}</strong><small>{raw.artist}</small></div>
+              <small>{tr("Нет доступа")}</small>
+            </div>
+          )
           const t = resolve(raw)
-          const current = t.id === p.active?.id && (!isQueue || i === p.index)
+          const current = playingSlot === null ? t.id === p.active?.id : position === playingSlot
           function start() {
             if (current) p.toggle()
-            else p.play(context, i + offset)
+            else p.play(context, position)
+          }
+          function openMenu() {
+            show({ kind: 'track', item: raw, index: slots?.[i] ?? i, entries: page === 'list' ? rows : null })
           }
           return (
             <div
@@ -951,7 +1002,7 @@ function App({ warning }) {
               }}
               onContextMenu={(e) => {
                 e.preventDefault()
-                show({ kind: 'track', item: raw, index: i })
+                openMenu()
               }}
             >
               {numbered && <span className="rank">{i + 1 + offset}</span>}
@@ -1005,7 +1056,7 @@ function App({ warning }) {
               <Icon
                 title={tr("Ещё")}
                 icon={Ellipsis}
-                onClick={() => show({ kind: 'track', item: raw, index: i })}
+                onClick={openMenu}
               />
             </div>
           )
@@ -1051,12 +1102,12 @@ function App({ warning }) {
     setRetry((n) => n + 1)
     refreshChart()
   }
-  const playRows = () => p.play(visible)
+  const playRows = () => p.play(playable)
   function openMix() {
     show({
       kind: 'timed',
       sources: [
-        ...(page !== 'home' ? [{ title: tr('Открытая подборка'), rows: visible }] : []),
+        ...(page !== 'home' ? [{ title: tr('Открытая подборка'), rows: playable }] : []),
         { title: tr('Чарт и любимые'), rows: [...favorites, ...chart] },
         { title: tr('Мне нравится'), rows: favorites },
         { title: tr('Мои файлы'), rows: files },
@@ -1523,7 +1574,10 @@ function App({ warning }) {
             <Icon icon={Trash2} title={tr("Очистить историю")} onClick={() => show({ kind: 'clear' })} />
           )}
           {page === 'shared' && sharedList && (
-            <Button icon={Copy} onClick={() => go(saveList(sharedList.title, sharedList.tracks))}>{tr("Сохранить копию")}</Button>
+            <Button icon={Copy} disabled={!sharedList.available.length}
+              onClick={() => go(saveList(sharedList.title, sharedList.available))}>
+              {sharedList.missing.size ? tr("Скопировать доступные") : tr("Сохранить копию")}
+            </Button>
           )}
           {page === 'list' && localList && (
             <>
@@ -1566,6 +1620,11 @@ function App({ warning }) {
             {sharedList
               ? tr("Автор · ") + sharedList.by + tr(" · Только прослушивание и копирование")
               : tr("Доступ закрыт")}
+            {!!sharedList?.missing.size && (
+              <span role="status"> {tr("Недоступные записи пропускаются при прослушивании и копировании · ")}
+                {sharedList.tracks.length - sharedList.available.length}
+              </span>
+            )}
           </p>
         )}
         {page === 'list' && localList && (
@@ -1663,8 +1722,8 @@ function App({ warning }) {
           <>
             {!!rows.length && (
               <div className="actions hrow">
-                <Button primary icon={Play} disabled={!visible.length} onClick={playRows}>{tr("Слушать")}</Button>
-                <Icon icon={Shuffle} title={tr("Перемешать")} onClick={() => p.play(shuffleRows(visible))} />
+                <Button primary icon={Play} disabled={!playable.length} onClick={playRows}>{tr("Слушать")}</Button>
+                <Icon icon={Shuffle} title={tr("Перемешать")} disabled={!playable.length} onClick={() => p.play(shuffleRows(playable))} />
                 {!isQueue && <Icon icon={Timer} title={tr("Микс на время")} onClick={openMix} />}
                 {['list', 'likes', 'album', 'playlist'].includes(page) && (
                   <Icon title={tr("Собрать без цензуры")} icon={Star} onClick={() => versionsList(heading, rows)} />
@@ -1694,7 +1753,7 @@ function App({ warning }) {
                     }}
                   >{tr("Оставить текущий")}</button>
                 )}
-                {!isQueue && rows.length > 8 && (
+                {!isQueue && (rows.length > 8 || filter) && (
                   <input
                     className="filter"
                     placeholder={tr("Фильтр")}
@@ -1711,7 +1770,7 @@ function App({ warning }) {
               </div>
             )}
             {visible.length ? (
-              TrackRows({ items: visible, numbered: page === 'chart' })
+              TrackRows({ items: visible, context: playable, numbered: page === 'chart' })
             ) : (
               <div className="empty">
                 {libraryBusy && page === 'likes'
@@ -1814,6 +1873,7 @@ function App({ warning }) {
       return (
         <Sharing
           list={item}
+          cloudOnly={cloudOnly}
           close={close}
           toggle={() => {
             setLists((all) => all.map((l) => (l.id === item.id ? { ...l, shared: !l.shared } : l)))
@@ -2266,12 +2326,12 @@ function App({ warning }) {
           <Disc3 />{tr("Версия трека")}</button>
         <button onClick={() => show({ kind: 'edit', item })}>
           <Pencil />{tr("Подменить")}</button>
-        {page === 'list' && (
+        {page === 'list' && modal.entries === rows && rows[modal.index] === item && (
           <button
             onClick={() => {
               saveList(
                 heading,
-                rows.filter((x) => x.id !== t.id),
+                rows.filter((_, i) => i !== modal.index),
                 details,
               )
               close()

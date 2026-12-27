@@ -164,6 +164,73 @@ test('Передача очереди на двух ПК требует согл
   assert.deepEqual(await b.run('state'), latest)
 })
 
+test('Принятая очередь продолжает играть при смене трека и правке плейлистов, но уступает новому прослушиванию', async (t) => {
+  const { device } = await setup(t)
+  let compete
+  const sender = device('sender')
+  const listener = device('listener', '123', async (url, opts) => {
+    if (compete && url.endsWith('/state') && opts.method === 'PUT') {
+      const otherWrite = compete
+      compete = null
+      await otherWrite()
+    }
+    return fetch(url, opts)
+  })
+  await sender.login()
+  const deviceId = await listener.login()
+  await listener.run('queueConsent', { deviceId, enabled: true })
+  const track = { id: '21', title: 'Repeat', artist: 'Test', seconds: 120 }
+  const queue = [track, track]
+  const initial = { playlists: [], queue, position: 0, time: 118 }
+  const first = await sender.run('save', { revision: 0, data: initial })
+  const choose = (revision) => listener.run('state', { confirmQueue: revision, deviceId })
+  const sync = (adopt, time, rows = queue) =>
+    listener.run('syncQueue', { deviceId, adopt }, {
+      privateMode: false, owned: [], queue: rows, position: 1, resume: { id: track.id, time },
+    })
+  assert.deepEqual(await choose(first.revision), first)
+  // The repeated track advanced to its second occurrence before the first timer.
+  const advanced = await sync(first.revision, 3)
+  assert.equal(advanced.status, 'sent')
+  assert.deepEqual(advanced.snapshot.data, { ...initial, position: 1, time: 3 })
+
+  await listener.run('queueConsent', { deviceId, enabled: false })
+  await listener.run('queueConsent', { deviceId, enabled: true })
+  const selection = await choose(advanced.snapshot.revision)
+  const edit = (snapshot, title) => sender.run('save', {
+    revision: snapshot.revision,
+    data: { ...snapshot.data, playlists: [{ id: 'p', title, tracks: [] }] },
+  })
+  const edited = await edit(selection, 'Before the first update')
+  const resumed = await sync(selection.revision, 7)
+  assert.equal(resumed.status, 'sent')
+  assert.deepEqual(resumed.snapshot.data, { ...edited.data, time: 7 })
+
+  // A playlist edit can also land between GET and PUT. Preserve both edits.
+  compete = () => edit(resumed.snapshot, 'In flight')
+  const merged = await sync(undefined, 9)
+  assert.equal(merged.status, 'sent')
+  assert.equal(merged.snapshot.data.playlists[0].title, 'In flight')
+  assert.equal(merged.snapshot.data.time, 9)
+
+  const accepted = await choose(merged.snapshot.revision)
+  const moved = await sender.run('save', {
+    revision: accepted.revision,
+    data: { ...accepted.data, position: 0, time: 9 },
+  })
+  assert.equal((await sync(accepted.revision, 12)).status, 'changed')
+  assert.deepEqual(await listener.run('state'), moved)
+  await choose(moved.revision)
+  const wrongRows = [{ ...track, id: '22' }, track]
+  assert.equal((await sync(moved.revision, 14, wrongRows)).status, 'changed')
+  assert.deepEqual(await listener.run('state'), moved)
+  await choose(moved.revision)
+  await listener.run('queueConsent', { deviceId, enabled: false })
+  await listener.run('queueConsent', { deviceId, enabled: true })
+  assert.equal((await sync(moved.revision, 16)).status, 'changed')
+  assert.deepEqual(await listener.run('state'), moved)
+})
+
 test('ПК проверяет Яндекс ID до расходования приглашения и сохраняет сеанс отдельно для каждого профиля', async (t) => {
   const { app, device, secrets } = await setup(t)
   const pc = device('a')

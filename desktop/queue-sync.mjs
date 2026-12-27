@@ -9,7 +9,7 @@ export function queueHead({ queue, position, time }) {
   return createHash('sha256').update(JSON.stringify([rows, position, time])).digest('hex')
 }
 
-export async function exchangeQueue(context, head, adopt, api) {
+export async function exchangeQueue(context, head, adopt, api, selectedHead) {
   const { queue, position, resume, owned } = context
   if (context.privateMode !== false) throw Error('Обмен очередью недоступен в приватном режиме.')
   if (context.tooLarge || queue?.length > 10000)
@@ -34,33 +34,37 @@ export async function exchangeQueue(context, head, adopt, api) {
   const tracks = cloudTracks(queue, new Map(owned), available)
   if (!tracks)
     throw Error('Для обмена очередью загрузите свои записи в облако и уберите чужие файлы.')
-  const data = { ...remote, queue: tracks, position, time: Math.floor(resume.time * 10) / 10 }
-  const canonical = parseState(data, available)
+  let data = { ...remote, queue: tracks, position, time: Math.floor(resume.time * 10) / 10 }
+  let canonical = parseState(data, available)
   const next = queueHead(data)
   const current = queueHead(remote)
   // A new PC never takes ownership of an existing queue just by starting.
   // Acknowledgement is only valid for a queue the listener actually selected.
-  const accepted =
-    adopt === snapshot.revision &&
-    position === remote.position &&
-    queueHead({ ...data, time: remote.time }) === current
+  const sameRows = () => queueHead({ ...data, position: remote.position, time: remote.time }) === current
   const initial = head == null && !remote.queue.length
-  if (!initial && head !== current && !accepted) return { snapshot, status: 'changed' }
+  const accepted = selectedHead
+    ? selectedHead === current && sameRows()
+    : initial || head === current || (adopt === snapshot.revision && position === remote.position && sameRows())
+  if (!accepted) return { snapshot, status: 'changed' }
   if (next === current) return { snapshot, status: 'current', head: next }
-  try {
-    const saved = await api('/state', 'PUT', { revision: snapshot.revision, data })
-    if (
-      saved.revision !== snapshot.revision + 1 ||
-      parseState(saved.data, available) !== canonical
-    )
-      throw Error('Сервер не подтвердил новую очередь. Обновите облако.')
-    return { snapshot: saved, status: 'sent', head: next }
-  } catch (error) {
-    // Never auto-replay a stale write after another listener has taken over.
-    if (error.code !== 'conflict') throw error
-    const latest = await api('/state')
-    if (!Number.isSafeInteger(latest.revision) || latest.revision <= snapshot.revision) throw error
-    parseState(latest.data, available)
-    return { snapshot: latest, status: 'changed' }
+  let revision = snapshot.revision
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const saved = await api('/state', 'PUT', { revision, data })
+      if (saved.revision !== revision + 1 || parseState(saved.data, available) !== canonical)
+        throw Error('Сервер не подтвердил новую очередь. Обновите облако.')
+      return { snapshot: saved, status: 'sent', head: next }
+    } catch (error) {
+      if (error.code !== 'conflict') throw error
+      const latest = await api('/state')
+      if (!Number.isSafeInteger(latest.revision) || latest.revision <= revision) throw error
+      const update = JSON.parse(parseState(latest.data, available))
+      // Rebase at most once on an unrelated playlist edit. Never replay a
+      // stale write after another device changed the track, occurrence or time.
+      if (attempt || queueHead(update) !== current) return { snapshot: latest, status: 'changed' }
+      revision = latest.revision
+      data = { ...data, playlists: update.playlists }
+      canonical = parseState(data, available)
+    }
   }
 }

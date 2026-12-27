@@ -52,6 +52,7 @@ export function createPersonalCloud({
   let pending = null,
     transfer = null,
     exchanging = null,
+    queueSelection = null,
     session = new AbortController()
   const current = () => String(account()?.uid ?? '')
   const root = (uid) => join(data, 'cloud-v1', uid)
@@ -91,6 +92,7 @@ export function createPersonalCloud({
   function disconnect(forget = true) {
     const uid = current()
     pending = null
+    queueSelection = null
     session.abort()
     session = new AbortController()
     transfer?.abort()
@@ -173,8 +175,11 @@ export function createPersonalCloud({
     const me = await api('/me')
     requireValue(me.account?.id === uid && me.deviceId === deviceId, 'Сменился профиль облака.')
     if (type === 'queue') {
-      const { head, ...result } = await exchangeQueue(context, previous.head, adopt, api)
+      const selected = queueSelection?.uid === uid && queueSelection.deviceId === deviceId &&
+        queueSelection.revision === adopt ? queueSelection : null
+      const { head, ...result } = await exchangeQueue(context, previous.head, adopt, api, selected?.head)
       check()
+      if (selected === queueSelection) queueSelection = null
       if (head && previous.head !== head) writeConsent(uid, deviceId, true, head, type)
       return result
     }
@@ -339,9 +344,10 @@ export function createPersonalCloud({
           resource.test(deviceId) && saved(uid)?.deviceId === deviceId && typeof enabled === 'boolean',
         )
         exchanging?.abort()
-        if (q.op === 'queueConsent')
+        if (q.op === 'queueConsent') {
+          queueSelection = null
           writeConsent(uid, deviceId, enabled, enabled ? consent(uid, deviceId, 'queue')?.head ?? null : null, 'queue')
-        else writeConsent(uid, deviceId, enabled, consent(uid, deviceId)?.seen || [])
+        } else writeConsent(uid, deviceId, enabled, consent(uid, deviceId)?.seen || [])
         return { enabled }
       }
       case 'syncQueue':
@@ -424,11 +430,20 @@ export function createPersonalCloud({
       case 'archive':
         requireValue(validId.test(id))
         return api('/files/' + id, 'DELETE')
-      case 'state':
-        return api('/state')
+      case 'state': {
+        const snapshot = await api('/state')
+        // Capture the verified queue at the explicit hand-off. A later playlist
+        // refresh must neither grant permission nor replace this selection.
+        if (Number.isSafeInteger(q.confirmQueue) && q.confirmQueue === snapshot.revision &&
+            snapshot.data.queue.length && q.deviceId === saved(uid)?.deviceId &&
+            consent(uid, q.deviceId, 'queue')?.enabled)
+          queueSelection = { uid, deviceId: q.deviceId, revision: snapshot.revision, head: queueHead(snapshot.data) }
+        return snapshot
+      }
       case 'save': {
         const deviceId = saved(uid)?.deviceId
         const result = await api('/state', 'PUT', { revision: q.revision, data: q.data })
+        queueSelection = null
         if (deviceId && saved(uid)?.deviceId === deviceId && consent(uid, deviceId, 'queue')?.enabled)
           writeConsent(uid, deviceId, true, queueHead(result.data), 'queue')
         return result
