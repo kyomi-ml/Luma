@@ -33,6 +33,7 @@ Open **Sense** on Home, choose an activity and set a duration. The player builds
 ## Try these in 3.0
 
 - **Put on a record.** Open the cover and choose Vinyl. Switch between black, graphite and silver, then use the album artwork as the center label.
+- **Resize the window.** In compact mode, select More next to the queue for lyrics, the sleep timer, DJ and EQ.
 - **Return to your mix.** Home shows your latest Sense mix and seven days of Replay. Expand the list to play the available tracks, or select a day on the chart. Private mode hides both summaries.
 - **Organize an album.** Open the library check in My Files, select multiple tracks and preview the changes. The edits belong to your profile. The original audio files stay intact.
 - **Fine-tune a band.** The parametric equalizer plots the response as you edit frequency, gain and Q. Bypass individual bands or compare the entire curve with PEQ off.

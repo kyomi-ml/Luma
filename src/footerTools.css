@@ -1,0 +1,55 @@
+footer .tools.compactTools {
+  position: relative;
+  gap: 4px;
+}
+footer .compactTools .icon {
+  width: 34px;
+  height: 34px;
+}
+footer .compactTools input {
+  width: 66px;
+  margin-inline: 1px 5px;
+}
+.footerMore {
+  display: flex;
+}
+/* Keep the popover above the floating queue at narrow desktop widths. */
+footer.panel:has(.footerToolsMenu) {
+  z-index: 20;
+}
+.tools .footerToolsMenu.panel {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 36px);
+  width: 100%;
+  max-height: calc(100dvh - 136px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  background-color: #191919f7;
+  box-shadow:
+    var(--rim),
+    0 12px 30px #0006;
+}
+.footerToolsMenu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  text-align: start;
+  padding: 6px 10px;
+  border-radius: var(--control);
+  outline-offset: -2px;
+}
+.footerToolsMenu button:enabled:is(:hover, :focus-visible) {
+  background: var(--lens);
+  color: white;
+}
+.footerToolsMenu button:disabled {
+  opacity: 0.5;
+}
+.footerToolsMenu button .lucide-check {
+  margin-inline-start: auto;
+  width: 16px;
+}

@@ -1004,7 +1004,7 @@ main > [role='radiogroup'] {
   .bar > .icon,
   .bar .spacer,
   .shell:not(.theater, .mini) footer .tools,
-  .shell:not(.theater, .mini) footer .controls .icon:not([title='Следующий']),
+  .shell:not(.theater, .mini) footer .controls .icon:not([data-next-track]),
   .shell:not(.theater, .mini) footer .currentTrack > .icon {
     display: none;
   }

@@ -38,8 +38,6 @@ import {
   Shuffle,
   Repeat,
   Repeat1,
-  Volume2,
-  VolumeX,
   Mic2,
   SlidersVertical,
   Ellipsis,
@@ -53,13 +51,10 @@ import {
   Radio,
   LoaderCircle,
   Timer,
-  Moon,
   CloudUpload,
   Pencil,
   RefreshCw,
-  PictureInPicture2,
   ChevronDown,
-  Headphones,
   LogOut,
   CheckCircle2,
   Copy,
@@ -102,6 +97,7 @@ import { PlaylistFiles } from './PlaylistFiles'
 import { Backups, FolderTools, ReindexTags, useLibraryScan, ServiceStatus } from './LibraryCare'
 import { WindowButtons } from './WindowButtons'
 import { Island } from './Island'
+import { FooterTools } from './FooterTools'
 import { Preferences, SettingsRail, Tools } from './settings'
 import { useExperience } from './events'
 import { CloudPanel, usePersonalCloud } from './CloudPanel'
@@ -2618,7 +2614,7 @@ function App({ warning }) {
               <Play fill="currentColor" />
             )}
           </button>
-          <Icon title={tr("Следующий")} icon={SkipForward} filled onClick={() => p.step()} />
+          <Icon data-next-track="" title={tr("Следующий")} icon={SkipForward} filled onClick={() => p.step()} />
           <Icon
             title={tr("Повтор")}
             icon={p.repeat === 2 ? Repeat1 : Repeat}
@@ -2656,61 +2652,10 @@ function App({ warning }) {
           <small>{clock(p.duration || now?.seconds)}</small>
         </div>
       </div>
-      <div className="hrow tools">
-        {window.speechSynthesis?.speaking && (
-          <Icon
-            title={tr("Пропустить вступление")}
-            icon={SkipForward}
-            onClick={() => speechSynthesis.cancel()}
-          />
-        )}
-        <Icon
-          title={tr("Текст песни")}
-          icon={Mic2}
-          active={drawer === 'lyrics'}
-          disabled={!now}
-          onClick={() => inspect('lyrics')}
-        />
-        <Icon
-          title={tr("О треке")}
-          icon={Info}
-          active={drawer === 'info'}
-          disabled={!now}
-          onClick={() => inspect('info')}
-        />
-        <Icon
-          icon={Moon}
-          title={tr("Таймер сна")}
-          active={!!p.sleep}
-          filled={!!p.sleep}
-          onClick={() => show({ kind: 'sleep' })}
-        />
-        <Icon title={tr("Диджей")} icon={Headphones} onClick={() => show({ kind: 'dj' })} />
-        <Icon
-          title={tr("Очередь")}
-          icon={ListMusic}
-          active={drawer === 'queue'}
-          onClick={() => inspect('queue')}
-        />
-        <Icon title={tr("Эквалайзер")} icon={SlidersVertical} onClick={() => configure('eq')} />
-        <Icon title={tr("Звук")} icon={p.volume ? Volume2 : VolumeX} onClick={p.toggleMute} />
-        <input
-          aria-label={tr("Громкость")}
-          type="range"
-          min="0"
-          max="1"
-          step=".01"
-          value={p.volume}
-          onChange={(e) => p.setVolume(+e.target.value)}
-          style={{ '--fill': p.volume * 100 + '%' }}
-        />
-        <Icon
-          title={tr("Мини-плеер")}
-          icon={PictureInPicture2}
-          data-mini-button=""
-          onClick={() => call('window', 'mini').catch(failed)}
-        />
-      </div>
+      <FooterTools
+        {...{ p, now, drawer, inspect, show, configure }}
+        onMini={() => call('window', 'mini').catch(failed)}
+      />
     </footer>
   )
   return (
