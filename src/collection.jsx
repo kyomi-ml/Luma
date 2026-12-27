@@ -638,7 +638,7 @@ export function SmartList({ library, formats, rules, setRules, p, renderRows, sa
       <div className="section">
         <Button primary disabled={!rows.length} onClick={() => p.play(rows)}>{tr("Слушать · ")}{rows.length}
         </Button>
-        <Button disabled={!rows.length} onClick={() => save(name || 'Подборка', rows)}>{tr("Сохранить копию")}</Button>
+        <Button disabled={!rows.length} onClick={() => save(name || tr('Подборка'), rows)}>{tr("Сохранить копию")}</Button>
       </div>
       {renderRows(rows)}
     </div>

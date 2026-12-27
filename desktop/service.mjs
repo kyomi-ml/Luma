@@ -39,6 +39,7 @@ const models = createModels({ root: __dirname, data, send })
 const personal = createPersonalCloud({data,safeStorage,account:methods.account,files})
 const audioTools = helpers({
   root: __dirname,
+  files,
   send,
   utilityProcess: {
     fork(file) {
@@ -210,6 +211,7 @@ const actions = {
   },
   __mount(paths, append = false) {
     if (!append) {
+      audioTools.stopDirect()
       byPath.clear()
       for (const id of Object.keys(files)) delete files[id]
     }
@@ -255,6 +257,7 @@ lines.on('line', async (line) => {
     if (!Object.hasOwn(actions, msg.name) || !Array.isArray(msg.args)) throw Error('Нет команды')
     if (['login', 'stopLogin', 'logout'].includes(msg.name)) code = null
     if (msg.name === 'logout') {
+      audioTools.stopDirect()
       personal.disconnect()
       sources.clear()
       remote.close()

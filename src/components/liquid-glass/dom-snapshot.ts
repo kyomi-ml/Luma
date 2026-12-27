@@ -89,6 +89,11 @@ function placeOf(position: string, freeX: number, freeY: number): [number, numbe
 
 // ── Sources: loading, and keeping the canvas readable ────────────────────────
 
+// These two procedural WebGL renderers sample no external images. A readback of
+// their entire graphics queue for a 1px origin check can stall the next frame.
+// Keep the browser's normal origin check for all user images, video and other canvases.
+export const proceduralCanvases = new WeakSet<HTMLCanvasElement>()
+
 const verdicts = new WeakMap<Drawable, { key: string; ok: boolean }>()
 
 /**
@@ -990,7 +995,7 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
       return
     }
     if (element instanceof HTMLCanvasElement) {
-      if (element.width && element.height && isClean(element)) ctx.drawImage(element, box.x, box.y, box.w, box.h)
+      if (element.width && element.height && (proceduralCanvases.has(element) || isClean(element))) ctx.drawImage(element, box.x, box.y, box.w, box.h)
       return
     }
     if (element instanceof HTMLImageElement) {

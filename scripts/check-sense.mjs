@@ -26,6 +26,66 @@ assert.equal(parse('Только любимые на 1 ч 15 мин').minutes, 7
 assert.equal(parse('Без повторов', { noRepeat: 30 }).days, 30)
 console.log('PASS Russian scenarios, durations, midnight, quotes, genres and invalid requests')
 
+// Parse either language independently from the UI so a saved mix survives language changes.
+for (const [english, russian] of [
+  ['Road trip for 27 minutes, no repeats from the last week', 'В дорогу на 27 минут, без повторов за неделю'],
+  ['Calm jazz for work for half an hour', 'Спокойный джаз для работы на полчаса'],
+  ['Workout from 105 to 140 BPM', 'Тренировка от 105 до 140 BPM'],
+  ['Gym for 1 hour and 15 minutes without rap', 'На тренировку на 1 ч 15 мин без рэпа'],
+  ['Liked tracks only for a drive until 12:15 AM', 'Из любимых в дорогу до 00:15'],
+  ['An hour and a half of lo-fi for studying', 'Лоу-фай для учебы на полтора часа'],
+  ['Evening without vocals', 'Вечер без вокала'],
+  ['Focus for 30 min around 92 BPM', 'Для работы на 30 минут около 92 BPM'],
+  ['Favourite tracks up to 110 bpm', 'Только любимые до 110 BPM'],
+  ['A 45-minute run with at least 125 BPM', 'Пробежка на 45 минут от 125 BPM'],
+  ['Rock with no repeats in the past 5 days', 'Рок без повторов за 5 дней'],
+  ['For me, no pop or rap', 'Для меня без поп и рэпа'],
+]) {
+  const expected = parse(russian, { language: 'en' })
+  assert.deepEqual(parse(english, { language: 'ru' }), expected, english)
+  assert.deepEqual(parse(english, { language: 'en' }), expected, english)
+}
+assert.deepEqual(parse('1 час джаза'), parse('1 hour of jazz'))
+assert.equal(parse('1h15m for a workout').minutes, 75)
+assert.deepEqual(parse('No vocals or lyrics'), parse('Без вокала'))
+assert.deepEqual(parse('One and a half hours for focused work'), parse('90 минут для работы'))
+assert.deepEqual(parse('Music by “The Road” for an hour'), parse('Музыка «The Road» на час'))
+assert.deepEqual(parse('Without repeating tracks from the last week'), parse('Без повторов за неделю'))
+assert.deepEqual(parse('No recent plays'), parse('Без недавних'))
+assert.equal(parse('Twenty-five minutes').minutes, 25)
+assert.equal(parse('Two hours and a half').minutes, 150)
+assert.equal(parse('One hour and ten minutes').minutes, 70)
+assert.throws(() => parse('7 hours'), /от 1 минуты/)
+assert.deepEqual(parse('For work, between 88 and 96 BPM'), parse('Для работы от 88 до 96 BPM'))
+assert.deepEqual(parse('At most 90 BPM'), parse('До 90 BPM'))
+assert.equal(parse('Below 100 BPM').max, 99)
+assert.equal(parse('Above 85 BPM').min, 86)
+assert.throws(() => parse('Workout for -1 hour'), /от 1 минуты/)
+assert.equal(parse('1.5 hours of ambient').minutes, 90)
+assert.equal(parse('Road trip by 12 am').minutes, 15)
+assert.equal(parseSense({ ...initialSense, query: 'Work until 3:30 pm' }, {}, +new Date(2027, 0, 1, 14)).minutes, 90)
+assert.equal(parse('No repeats for a month').days, 30)
+assert.equal(parse('No repeats in the previous seven days').days, 7)
+assert.equal(parse('Without repeating songs for two weeks').days, 14)
+assert.deepEqual(parse('“Seven Days” with no repeats').terms, ['seven days'])
+assert.equal(parse('No repeats for the past week', { privateMode: true }).days, 0)
+assert.deepEqual(parse('No hip-hop or pop').exclude, ['рэп', 'поп'])
+assert.deepEqual(parse('“A Night at Work” for 1 hour').terms, ['a night at work'])
+assert.deepEqual(parse('“A Night at Work” for 1 hour').scene, 'personal')
+assert.deepEqual(parse('Roadhouse ambient').terms, ['roadhouse'])
+assert.equal(parse('No recent tracks', { noRepeat: 7 }).days, 7)
+assert.throws(() => parse('Workout for 40 min by 00:30'), /или время/)
+assert.throws(() => parse('Study until 13:15 PM'), /время окончания/)
+assert.throws(() => parse('Road until 25:00'), /время окончания/)
+assert.throws(() => parse('Until 12:01 AM by 12:30 AM'), /время окончания/)
+assert.throws(() => parse('Workout from 150 to 100 BPM'), /диапазон/)
+assert.throws(() => parse('Workout at 301 BPM'), /темп/)
+assert.throws(() => parse('Rock for 0 hours'), /от 1 минуты/)
+assert.throws(() => parse('Focus for 6 hours and 1 minute'), /от 1 минуты/)
+assert.throws(() => parse('No repeats for 366 days'), /365/)
+assert.throws(() => parse('Jazz without jazz'), /жанр/)
+console.log('PASS English and Russian scenario parity, AM/PM, ranges, quotes, exclusions and invalid requests')
+
 const file = (id, fields = {}) => Object.freeze({
   id: 'local-' + id, file: String(id), title: 'Track ' + id, artist: 'Band ' + id, seconds: 180, ...fields,
 })
@@ -47,6 +107,8 @@ assert(train.points.some((p) => p.reason.includes('тег')))
 assert.deepEqual((await plan('На полчаса для работы без рэпа')).rows.includes(quick), false)
 const jazz = await plan('Джаз на 15 минут')
 assert.deepEqual(jazz.rows, [calm, low])
+assert.deepEqual(await plan('Jazz for 15 minutes'), jazz)
+assert.deepEqual((await plan('No rap or jazz')).rows, [unknown, analysed])
 assert.deepEqual((await plan('Джаз до 85 BPM')).rows, [low])
 assert.equal((await plan('МетаданныеКоторыхНет')).rows.length, 0)
 const sparse = await plan('', { files: [unknown] })
@@ -70,6 +132,10 @@ assert.equal((await plan('На 1 минуту')).rows.length, 0)
 console.log('PASS local-only candidates, timed transitions, skips, private history, labels and missing BPM')
 
 const saved = saveScenario({}, 'Дорога', { ...initialSense, query: 'В дорогу на 27 минут' })
+const englishPreset = saveScenario({}, 'For work', { ...initialSense, query: 'Jazz for work for 15 min' })
+const [restored] = sensePresets(JSON.parse(JSON.stringify({ sensePresets: englishPreset })))
+assert.deepEqual(restored, englishPreset[0])
+assert.deepEqual((await planSense({ input: restored, ...opts, settings: { language: 'ru' } })).rows, [calm, low])
 assert.deepEqual(sensePresets(JSON.parse(JSON.stringify({ sensePresets: saved }))), saved)
 assert.deepEqual(sensePresets({ sensePresets: saved, privateMode: true }), [])
 assert.throws(() => saveScenario({ sensePresets: saved }, 'дорога', initialSense), /уже есть/)

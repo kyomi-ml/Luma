@@ -1,8 +1,8 @@
-import { tr } from './uiText.mjs'
+import { tr, uiLocale } from './uiText.mjs'
 import { useState, useRef, useEffect } from 'react'
 import { Cloud, RefreshCw, Play, Download, Pause, SkipBack, SkipForward } from 'lucide-react'
 import { Button, IconButton, Switch } from './panels'
-import { call } from './player'
+import { call, clock } from './player'
 import { writer } from './storage.mjs'
 import './cloud.css'
 
@@ -45,6 +45,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   const [ready, setReady] = useState(false)
   const [deviceId, setDeviceId] = useState('')
   const [syncLists, setSyncLists] = useState(false)
+  const [syncQueue, setSyncQueue] = useState(false)
+  const [queueReport, setQueueReport] = useState('')
+  const selectedQueue = useRef(null)
+  const playingQueue = useRef(null)
   const [listReport, setListReport] = useState('')
   const [fileReport, setFileReport] = useState('')
   const changingConsent = useRef(false)
@@ -59,6 +63,9 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   const receive = settings.personalRemote === true
   const follow = settings.personalList || ''
   const paused = !!account?.offline || !!settings.privateMode
+  const queuePaused = paused || !!p.privateTrack
+  const blocked = useRef(queuePaused)
+  blocked.current = queuePaused
   const stop = () => {
     if (task.current) task.current.cancelled = true
     rpc('cancel').catch(() => {})
@@ -70,7 +77,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     warn('')
     try {
       await fn(action)
-      if (!action.cancelled && !automatic) notice('Облако · ' + label + ' — готово')
+      if (!action.cancelled && !automatic && fn !== continueQueue)
+        notice(tr('Облако · ') + tr(label) + tr(' — готово'))
     } catch (e) {
       if (action.cancelled) return
       warn(e.message)
@@ -90,6 +98,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     setConnected(status.connected)
     setDeviceId(status.deviceId || '')
     setSyncLists(status.playlistEnabled === true)
+    setSyncQueue(status.queueEnabled === true)
     setRemote(status.cached || [])
     setLocal(status.local)
   }
@@ -105,15 +114,20 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     applyStatus(status)
     return { files: media.files, state }
   }
-  async function toggleLists(enabled) {
+  async function toggleConsent(type, enabled) {
     if (changingConsent.current) return
     changingConsent.current = true
     if (!enabled && task.current?.automatic) stop()
     try {
-      await rpc('playlistConsent', { enabled, deviceId })
+      await rpc(type, { enabled, deviceId })
       if (activeProfile.current !== account?.uid) return
-      setSyncLists(enabled)
-      setListReport('')
+      if (type === 'queueConsent') {
+        setSyncQueue(enabled)
+        setQueueReport('')
+      } else {
+        setSyncLists(enabled)
+        setListReport('')
+      }
       warn('')
     } catch (error) {
       warn(error.message)
@@ -141,15 +155,15 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       }))
       setLists((current) => (current === lists ? [...additions, ...current] : current))
     }
-    const time = new Date().toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
+    const time = new Date().toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit' })
     setListReport(
       time +
-        ' · отправлено ' +
+        tr(' · отправлено ') +
         sent +
-        ' · получено ' +
+        tr(' · получено ') +
         incoming.length +
-        (conflicts ? ' · версий с совпадающими названиями или ключами ' + conflicts : '') +
-        (skipped ? ' · пропущено ' + skipped + '. Проверьте владельцев, загрузку файлов и названия.' : ''),
+        (conflicts ? tr(' · версий с совпадающими названиями или ключами ') + conflicts : '') +
+        (skipped ? tr(' · пропущено ') + skipped + tr('. Проверьте владельцев, загрузку файлов и названия.') : ''),
     )
   }
   async function upload(job) {
@@ -172,7 +186,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
         skipped++
         continue
       }
-      progress('Отправка · проверено ' + checked + ' / ' + records.length + ' · отправлено ' + sent)
+      progress(tr('Отправка · проверено ') + checked + ' / ' + records.length + tr(' · отправлено ') + sent)
       try {
         const { id } = await rpc('upload', {
           key: t.file,
@@ -190,18 +204,18 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     }
     if (activeProfile.current !== account?.uid) return
     setFileReport(
-      'Мои файлы · проверено ' +
+      tr('Мои файлы · проверено ') +
         checked +
         ' / ' +
         records.length +
-        ' · отправлено ' +
+        tr(' · отправлено ') +
         sent +
-        (skipped ? ' · требуется пересканировать ' + skipped : '') +
-        (errors.length ? ' · ошибок ' + errors.length : ''),
+        (skipped ? tr(' · требуется пересканировать ') + skipped : '') +
+        (errors.length ? tr(' · ошибок ') + errors.length : ''),
     )
     if (job.cancelled) return
     if (sent || !job.automatic) await refresh()
-    if (errors.length) throw Error('Не всё отправлено. ' + errors[0])
+    if (errors.length) throw Error(tr('Не всё отправлено. ') + tr(errors[0]))
     if (!records.length && !job.automatic) throw Error('Нет файлов, добавленных этим профилем.')
   }
   async function download(rows, job) {
@@ -211,7 +225,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       if (job.cancelled) break
       count++
       if (ids.has(t.id)) continue
-      progress('На устройство · ' + count + ' / ' + rows.length)
+      progress(tr('На устройство · ') + count + ' / ' + rows.length)
       await rpc('download', { id: t.id, type: t.type, size: t.size })
       ids.add(t.id)
       setLocal([...ids])
@@ -222,6 +236,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     setConnected(false)
     setDeviceId('')
     setSyncLists(false)
+    setSyncQueue(false)
+    setQueueReport('')
+    selectedQueue.current = null
+    playingQueue.current = null
     setInfo(null)
     setSnapshot(null)
     setRemote([])
@@ -270,7 +288,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
             try {
               await operation()
             } catch (error) {
-              failures.push(error.message)
+              failures.push(tr(error.message))
             }
           }
           if (auto) await attempt(() => upload(job))
@@ -301,6 +319,62 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     }
   }, [ready, account?.uid, connected, deviceId, auto, files, follow, paused, syncLists, syncLists && lists])
   useEffect(() => {
+    if (!syncQueue || !ready || !connected || queuePaused) {
+      playingQueue.current = null
+      selectedQueue.current = null
+      if (task.current?.queue) stop()
+      return
+    }
+    if (p.loading) return
+    if (p.playing) playingQueue.current = p.playId
+    const justPaused = !p.playing && playingQueue.current === p.playId
+    let active = true
+    let timer
+    const tick = async () => {
+      clearTimeout(timer)
+      if (!active || !navigator.onLine || blocked.current) return
+      if (task.current || changingConsent.current) {
+        timer = setTimeout(tick, 4000)
+        return
+      }
+      const sending = p.playing || playingQueue.current === p.playId
+      if (!sending && document.hidden) return
+      await run('Обмен очередью', async (job) => {
+        job.queue = true
+        if (!sending) {
+          // A restarted or idle player can read an offer but never claim the queue.
+          const state = await rpc('state')
+          if (active && !job.cancelled) setSnapshot(state)
+          return
+        }
+        window.dispatchEvent(new Event('checkpoint'))
+        await writer.flush()
+        if (!active || job.cancelled || blocked.current) return
+        const selected = selectedQueue.current
+        const adopt = selected?.queue === p.queue ? selected.revision : undefined
+        const result = await rpc('syncQueue', { deviceId, adopt })
+        if (!active || job.cancelled || blocked.current) return
+        selectedQueue.current = null
+        if (!p.playing) playingQueue.current = null
+        setSnapshot(result.snapshot)
+        setQueueReport(result.status === 'changed'
+          ? 'Очередь в облаке изменилась. Выберите её для продолжения или сохраните свою версию вручную.'
+          : 'Позиция сохранена в облаке.')
+      }, true)
+    }
+    // Debounce rapid skips. A short wait on pause lets the SQLite checkpoint commit.
+    timer = setTimeout(tick, justPaused ? 800 : 5000)
+    const repeat = setInterval(tick, 90000)
+    window.addEventListener('online', tick)
+    return () => {
+      active = false
+      clearTimeout(timer)
+      clearInterval(repeat)
+      window.removeEventListener('online', tick)
+      if (task.current?.queue && task.current.automatic) stop()
+    }
+  }, [ready, connected, deviceId, syncQueue, queuePaused, p.playId, p.playing, p.loading, p.queue, p.index])
+  useEffect(() => {
     if (!connected || !receive) return
     let live = true
     let timer
@@ -330,8 +404,37 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       clearTimeout(timer)
     }
   }, [connected, receive, account?.uid])
+  async function continueQueue(job) {
+    const current = player.current
+    if (!snapshot?.data.queue.length || blocked.current || current.loading) return
+    const selected = current.watchSelection()
+    const check = () => {
+      if (job.cancelled || blocked.current || activeProfile.current !== account?.uid ||
+          !selected() || current.queue !== player.current.queue || current.index !== player.current.index)
+        throw Error('Выбор изменился. Откройте облачную очередь заново.')
+    }
+    if (current.queue.length) {
+      window.dispatchEvent(new Event('checkpoint'))
+      await writer.flush()
+      check()
+      await call('backupCreate')
+      check()
+    }
+    // The local backup may take time. Verify both the selection and server
+    // revision again before touching the local transport.
+    const confirmed = await rpc('state')
+    check()
+    setSnapshot(confirmed)
+    if (confirmed.revision !== snapshot.revision)
+      throw Error('Очередь в облаке обновилась. Проверьте трек и позицию ещё раз.')
+    const { queue, position, time } = confirmed.data
+    const rows = queue.map(asTrack)
+    selectedQueue.current = syncQueue ? { queue: rows, revision: confirmed.revision } : null
+    setQueueReport('')
+    await current.play(rows, position, false, false, time)
+  }
   async function publish() {
-    if (!snapshot) return
+    if (!snapshot || blocked.current) return
     const owned = new Set(await rpc('owned'))
     const available = new Set(remote.filter((t) => !t.localOnly).map((t) => t.id))
     const convert = (t) => pack(t, available, owned)
@@ -341,7 +444,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       position: Math.max(0, p.index),
       time: p.elapsed || 0,
     }
+    if (blocked.current || activeProfile.current !== account?.uid || p.queue !== player.current.queue)
+      throw Error('Выбор изменился. Откройте облачную очередь заново.')
     await rpc('save', { revision: snapshot.revision, data })
+    setQueueReport('')
     await refresh()
   }
   async function confirm(invite) {
@@ -363,6 +469,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     snapshot,
     run,
     busy,
+    stoppable: task.current?.automatic || busy === 'Передача файлов' || busy === 'На устройство' ||
+      busy.startsWith(tr('На устройство · ')) || busy.startsWith(tr('Отправка · проверено ')),
     problem,
     stop,
     refresh,
@@ -376,7 +484,12 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     fileReport,
     listReport,
     syncLists,
-    toggleLists,
+    syncQueue,
+    queueReport,
+    queuePaused,
+    continueQueue,
+    toggleLists: (value) => toggleConsent('playlistConsent', value),
+    toggleQueue: (value) => toggleConsent('queueConsent', value),
     paused,
     publish,
     download,
@@ -393,7 +506,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
 }
 
 export function CloudPanel({ cloud: c }) {
-  const [name, rename] = useState('Мой ПК')
+  const [name, rename] = useState(() => tr('Мой ПК'))
   const [invite, setInvite] = useState('')
   const [query, filter] = useState('')
   const [limit, more] = useState(25)
@@ -406,11 +519,11 @@ export function CloudPanel({ cloud: c }) {
       (!offline || cached.has(t.id)) &&
       (t.artist + ' ' + t.title).toLowerCase().includes(query.toLowerCase()),
   )
-  const danger = (key, label, action) => (
+  const danger = (key, label, action, disabled = false) => (
     <button
       type="button"
       className="link"
-      disabled={!!busy}
+      disabled={!!busy || disabled}
       onClick={() => {
         if (confirm === key) {
           ask('')
@@ -419,7 +532,7 @@ export function CloudPanel({ cloud: c }) {
       }}
       onBlur={() => ask('')}
     >
-      {confirm === key ? tr("Подтвердить") : label}
+      {confirm === key ? tr("Подтвердить") : tr(label)}
     </button>
   )
   const mutate = (label, op, data) =>
@@ -427,6 +540,21 @@ export function CloudPanel({ cloud: c }) {
       await rpc(op, data)
       await c.refresh()
     })
+  const offer = snapshot?.data.queue[snapshot?.data.position]
+  const resume = offer && !c.queuePaused && (
+    <div className="queueOffer">
+      <strong>{tr('Очередь в облаке')}</strong>
+      <span className="truncate" dir="auto">{offer.title} · {offer.artist}</span>
+      <small>
+        {clock(snapshot.data.time)} · {snapshot.data.position + 1}{tr(' из ')}{snapshot.data.queue.length}
+      </small>
+      {!!c.p.queue.length && (
+        <p>{tr('Перед заменой сохраним локальную копию профиля в настройках хранилища.')}</p>
+      )}
+      {danger('queue-' + snapshot.revision, 'Продолжить очередь',
+        () => c.run('Продолжить очередь', c.continueQueue), c.p.loading)}
+    </div>
+  )
   return (
     <section className="personalCloud">
       <h3>
@@ -491,11 +619,11 @@ export function CloudPanel({ cloud: c }) {
           )}
         </>
       )}
-      {c.problem && <p role="alert">{c.problem}</p>}
+      {c.problem && <p role="alert">{tr(c.problem)}</p>}
       {busy && (
         <div className="field" role="status">
-          {busy}
-          {/Отправка|устройство|файлов|Обмен плейлистами/.test(busy) && (
+          {tr(busy)}
+          {c.stoppable && (
             <button className="link" onClick={c.stop}>{tr("Остановить")}</button>
           )}
         </div>
@@ -528,10 +656,19 @@ export function CloudPanel({ cloud: c }) {
             value={c.syncLists}
             onChange={c.toggleLists}
           />
-          <p>{tr("Новые и изменённые плейлисты добавляются отдельными версиями. Общие списки пропускаются. Личные файлы должны быть в облаке. Очередь и позиция сохраняются вручную.")}</p>
-          {c.paused && (c.auto || c.syncLists || c.follow) && (
+          <p>{tr('Новые и изменённые плейлисты добавляются отдельными версиями. Общие списки пропускаются. Личные файлы должны быть в облаке.')}</p>
+          <Switch
+            label={tr('Передавать очередь и позицию с этого ПК')}
+            value={c.syncQueue}
+            onChange={c.toggleQueue}
+          />
+          <p>{tr('Сохраняем очередь во время прослушивания и при паузе. На другом ПК воспроизведение начнётся только после подтверждения.')}</p>
+          {c.paused && (c.auto || c.syncLists || c.follow || c.syncQueue) && (
             <p role="status">{tr("Автоматический обмен приостановлен в приватном режиме и без сети.")}</p>
           )}
+          {c.queuePaused && !c.paused && <p>{tr('Для обмена запустите трек вне приватного режима.')}</p>}
+          {c.syncQueue && !c.queuePaused && c.queueReport && <p role="status">{tr(c.queueReport)}</p>}
+          {c.syncQueue && resume}
           {c.listReport && <p role="status">{c.listReport}</p>}
         </>
       )}
@@ -593,27 +730,15 @@ export function CloudPanel({ cloud: c }) {
             <summary>{tr("Плейлисты и очередь · версия ")}{snapshot.revision}</summary>
             <p>{tr("Отправка заменит списки и позицию на сервере. Сохраните копию текущей версии перед заменой. Файлы должны быть загружены заранее.")}</p>
             <div className="field">
-              {danger('save', 'Отправить списки и очередь', () => c.run('Сохранение списков', c.publish))}
-              <button
-                className="link"
-                disabled={!snapshot.data.queue.length}
-                onClick={() =>
-                  c.p.play(
-                    snapshot.data.queue.map(asTrack),
-                    snapshot.data.position,
-                    false,
-                    false,
-                    snapshot.data.time,
-                  )
-                }
-              >{tr("Продолжить очередь")}</button>
+              {danger('save-' + snapshot.revision, 'Отправить списки и очередь', () => c.run('Сохранение списков', c.publish), c.queuePaused)}
             </div>
+            {!c.syncQueue && resume}
             {snapshot.data.playlists.map((l) => (
               <div key={l.id} className="field">
                 <span className="truncate">
                   {l.title} · {l.tracks.length}
                 </span>
-                <Button onClick={() => c.saveList(l.title + ' · копия', l.tracks.map(asTrack))}>{tr("Копировать")}</Button>
+                <Button onClick={() => c.saveList(l.title + tr(' · копия'), l.tracks.map(asTrack))}>{tr("Копировать")}</Button>
               </div>
             ))}
             <label className="field">{tr("Обновлять офлайн")}<select value={c.follow} onChange={(e) => change({ personalList: e.target.value })}>
@@ -633,7 +758,7 @@ export function CloudPanel({ cloud: c }) {
             {c.copies.map((b) => (
               <div className="field" key={b.id}>
                 <span>
-                  {new Date(b.createdAt).toLocaleString('ru')} · v{b.revision}
+                  {new Date(b.createdAt).toLocaleString(uiLocale())} · v{b.revision}
                 </span>
                 {danger('restore' + b.id, 'Восстановить', () =>
                   mutate('Восстановление', 'restore', { id: b.id, revision: snapshot.revision }),
@@ -669,7 +794,7 @@ export function CloudPanel({ cloud: c }) {
                     key={action}
                     icon={Icon}
                     disabled={!!busy}
-                    title={title + ' · ' + d.name}
+                    title={tr(title) + ' · ' + d.name}
                     onClick={() => c.run('Отправка команды', () => rpc('command', { id: d.id, action }))}
                   />
                 ))}

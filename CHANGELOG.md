@@ -1,5 +1,17 @@
 # История выпусков
 
+## 2.1.0 · Винил, очередь между ПК и прямой вывод WAV
+
+[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) · [Видео со звуком](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/preview.mp4)
+
+- Откройте трек и выберите **Винил**. Нажмите на пластинку, чтобы приостановить или продолжить воспроизведение. При перемотке игла перемещается к выбранному фрагменту.
+- В **Sense** можно написать «В дорогу на 27 минут без повторов за неделю» или «Road trip for 27 minutes, no repeats from the last week». Язык запроса не зависит от языка интерфейса. Обработка локальная.
+- В **Настройки → Аккаунт → Облако noctlume** можно включить передачу очереди вместе с позицией трека. На втором ПК нажмите **Продолжить очередь**, проверьте трек и время, затем подтвердите. Для локальных файлов заранее загрузите записи в облако. Нужны приглашение и Яндекс ID.
+- В **Настройки → Звук** появился **WASAPI Direct** для одного локального стереофайла WAV с целочисленным PCM 16, 24 или 32 бит. Убавьте громкость усилителя перед включением. Устройство может стать недоступным для других приложений до завершения сеанса.
+- Переведены дополнительные сообщения интерфейса и статусы операций. При переходах между вкладками плеер повторно использует карты преломления стекла.
+
+Сборки для Windows x64 без подписи издателя. Перед запуском сверьте [SHA-256](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/SHA256SUMS.txt).
+
 ## 2.0.0 · Своя медиатека, персональная главная и английский интерфейс
 
 [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Offline.exe)

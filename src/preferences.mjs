@@ -10,7 +10,7 @@ export function preferences(settings, eq, center) {
   if (['en', 'ru'].includes(settings.language)) out.language = settings.language
   if (range(settings.glass, 0, 100)) out.glass = settings.glass
   if (['black', 'graphite', 'silver'].includes(settings.silver)) out.silver = settings.silver
-  if (['Обложка', 'Текст', 'Спектр', 'Караоке'].includes(settings.stage)) out.stage = settings.stage
+  if (['Обложка', 'Винил', 'Текст', 'Спектр', 'Караоке'].includes(settings.stage)) out.stage = settings.stage
   for (const k of flags) if (typeof settings[k] === 'boolean') out[k] = settings[k]
   if (['best', 128, 192, 320].includes(settings.quality)) out.quality = settings.quality
   if (['adaptive', 'track', 'album'].includes(settings.replayGain)) out.replayGain = settings.replayGain

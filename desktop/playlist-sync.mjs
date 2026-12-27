@@ -16,9 +16,9 @@ function fingerprint(list) {
     .digest('hex')
 }
 
-function localVersion(list, owned, available) {
+export function cloudTracks(rows, owned, available) {
   const tracks = []
-  for (const t of list.tracks) {
+  for (const t of rows) {
     const row = { title: t.title || 'Без названия', artist: t.artist ?? '', seconds: t.seconds ?? 0 }
     if (t.file) {
       const digest = t.digest
@@ -30,6 +30,12 @@ function localVersion(list, owned, available) {
       tracks.push({ ...row, id: String(t.id) })
     }
   }
+  return tracks
+}
+
+function localVersion(list, owned, available) {
+  const tracks = cloudTracks(list.tracks, owned, available)
+  if (!tracks) return
   // An imported conflict gets a local-only title suffix. Renaming or editing
   // the copy through the playlist editor creates a regular new version.
   const title =
@@ -50,8 +56,7 @@ function uniqueId(ids, id) {
   return key
 }
 
-// The automatic path is additive. Manual replacement, queue and seek position
-// remain the responsibility of the existing, explicitly confirmed controls.
+// Playlist exchange is additive and never writes a different queue or seek point.
 export function planPlaylists({ state, playlists, available, owned, seen }) {
   if (!Number.isSafeInteger(state?.revision) || state.revision < 0 || !Array.isArray(playlists))
     throw Error('Не удалось проверить версию плейлистов. Обновите облако.')

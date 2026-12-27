@@ -53,7 +53,7 @@ export function LayoutTransfer({ value, change }) {
         change(layout)
         report(tr("Открыт предпросмотр. Нажмите «Готово», чтобы сохранить."))
       } catch (error) {
-        report(error.message)
+        report(tr(error.message))
       }
     } catch {
       report(

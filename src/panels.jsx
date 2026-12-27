@@ -217,7 +217,7 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
     }
     try {
       for (const [i, t] of input.entries()) {
-        showStatus('Перевод · ' + (i + 1) + ' / ' + input.length)
+        showStatus(tr('Перевод · ') + (i + 1) + ' / ' + input.length)
         const line = await call('infer', 'translate', t.slice(0, 480))
         if (job.current !== key) return
         setLines((s) => ({ ...s, [t]: line }))
@@ -236,14 +236,14 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
     setFollow(true)
     let live = true
     set('')
-    if (track.file) set(track.lyrics || 'В файле нет текста')
+    if (track.file) set(track.lyrics || tr('В файле нет текста'))
     else
       call('lyrics', track.id, !!track.audio)
         .then((v) => {
           if (live) set(v)
         })
         .catch(() => {
-          if (live) set('Текст недоступен для этой записи')
+          if (live) set(tr('Текст недоступен для этой записи'))
         })
     return () => {
       live = false
@@ -280,7 +280,7 @@ export function Lyrics({ track, elapsed, seek, karaoke }) {
           <button className="link" onClick={() => toggle(!phonetic)}>
             {phonetic ? tr("Скрыть чтение") : tr("Чтение EN → РУ")}
           </button>
-          <small>{status}</small>
+          <small>{tr(status)}</small>
         </div>
       )}
       <div className="lyrics">

@@ -35,7 +35,7 @@ export function HomeWidgets({ rows, go }) {
             <div className="widgetButtons">
               {widget.actions.map((key) => (
                 <Button key={key} onClick={() => go(key)}>
-                  {widgetActions[key]}
+                  {tr(widgetActions[key])}
                 </Button>
               ))}
             </div>
@@ -90,7 +90,7 @@ export function WidgetManager({ records, change }) {
       <Button icon={FilePlus2} onClick={select} disabled={busy || current.length >= widgetLimit}>
         {busy ? tr("Читаю файл…") : tr("Выбрать JSON")}
       </Button>
-      <p role="status">{message}</p>
+      <p role="status">{tr(message)}</p>
       {current.map(({ widget, enabled }) => (
         <div className="widgetRow" key={widget.id}>
           <Switch
@@ -112,7 +112,7 @@ export function WidgetManager({ records, change }) {
           <p>
             {candidate.actions.length
               ? tr("Кнопки откроют разделы только по нажатию — ") +
-                candidate.actions.map((key) => widgetActions[key]).join(', ') +
+                candidate.actions.map((key) => tr(widgetActions[key])).join(', ') +
                 '.'
               : tr("У этой карточки нет кнопок.")}
           </p>
@@ -126,7 +126,7 @@ export function WidgetManager({ records, change }) {
       {removing && (
         <Modal title={tr("Удалить виджет?")} close={() => confirmRemove(null)}>
           <p className="widgetText">
-            «{removing.title}{tr("» исчезнет из этого профиля. Файл JSON останется на компьютере.")}</p>
+            {tr('«')}{removing.title}{tr("» исчезнет из этого профиля. Файл JSON останется на компьютере.")}</p>
           <div className="widgetButtons">
             <Button onClick={() => confirmRemove(null)}>{tr("Отмена")}</Button>
             <Button

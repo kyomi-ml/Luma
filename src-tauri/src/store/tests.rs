@@ -378,7 +378,37 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
     assert_eq!(context["owned"], json!([["x", "mine"]]));
     assert_eq!(context["playlists"], lists);
     assert!(!context.to_string().contains("track.wav"));
+    let sync_queue = |profile: &Value| json!({"epoch":profile["epoch"],"op":"syncQueue","queue":[{"id":"forged"}],"position":0});
+    let queue = json!([{"id":"42"},{"id":"local-y","file":"x"},{"id":"42"}]);
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":a["epoch"],"value":{"queue":queue,"position":2,
+            "resume":{"id":"42","time":31.5}}}),
+    )?;
+    let context = hub.run(&v5, "cloudContext", sync_queue(&a))?;
+    assert_eq!(context["queue"], queue);
+    assert_eq!(context["position"], 2);
+    assert_eq!(context["resume"]["time"], 31.5);
+    assert_eq!(context["privateMode"], false);
+    assert_eq!(context["owned"], json!([["x", "mine"]]));
+    assert!(context.get("playlists").is_none());
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":a["epoch"],"value":{"settings":{"privateMode":true}}}),
+    )?;
+    let private = hub.run(&v5, "cloudContext", sync_queue(&a))?;
+    assert_eq!(private["privateMode"], true);
+    for key in ["queue", "position", "resume", "owned"] {
+        assert!(private.get(key).is_none());
+    }
     let b = hub.run(&v5, "profileOpen", open(78))?;
+    assert!(hub.run(&v5, "cloudContext", sync_queue(&a)).is_err());
+    assert_eq!(
+        hub.run(&v5, "cloudContext", sync_queue(&b))?["queue"],
+        json!([])
+    );
     assert!(hub.run(&v5, "cloudContext", sync(&a)).is_err());
     let context = hub.run(&v5, "cloudContext", sync(&b))?;
     assert_eq!(context["owned"], json!([]));

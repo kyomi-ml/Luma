@@ -737,6 +737,7 @@ export function GlassLens({ value, orientation, rail = false, disabled = false }
       )}
       <canvas
         ref={canvasRef}
+        data-glass-skip=""
         aria-hidden
         style={{ position: 'absolute', zIndex: 30, maxWidth: 'none', pointerEvents: 'none', width: 0, height: 0 }}
       />

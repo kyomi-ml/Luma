@@ -1,4 +1,4 @@
-import { tr } from './uiText.mjs'
+import { tr, uiLocale } from './uiText.mjs'
 import { useState, useEffect, useRef } from 'react'
 import {
   Archive,
@@ -20,7 +20,7 @@ import { labels, readMissingTags, mergeMissingTags } from './reindexTags.mjs'
 import './libraryCare.css'
 
 const when = (ms) =>
-  new Date(ms).toLocaleString('ru-RU', {
+  new Date(ms).toLocaleString(uiLocale(), {
     day: 'numeric',
     month: 'long',
     hour: '2-digit',
@@ -28,7 +28,7 @@ const when = (ms) =>
     second: '2-digit',
     year: 'numeric',
   })
-const bytes = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' МБ' : Math.ceil(n / 1024) + ' КБ')
+const bytes = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + tr(' МБ') : Math.ceil(n / 1024) + tr(' КБ'))
 
 export function Backups({ close, name }) {
   const [rows, setRows] = useState(null)
@@ -79,7 +79,7 @@ export function Backups({ close, name }) {
         {confirm ? (
           <>
             <h3>
-              {confirm.action === 'restore' ? tr("Восстановить профиль «") + name + '»?' : tr("Удалить эту копию?")}
+              {confirm.action === 'restore' ? tr("Восстановить профиль «") + name + tr('»?') : tr("Удалить эту копию?")}
             </h3>
             <p>
               {confirm.row.damaged ? tr("Повреждённая копия") : when(confirm.row.createdAt)} ·{' '}
@@ -101,7 +101,7 @@ export function Backups({ close, name }) {
           <>
             <div className="backupHead">
               <div className="grow">
-                <h3>{tr("Профиль «")}{name}»</h3>
+                <h3>{tr("Профиль «")}{name}{tr('»')}</h3>
                 <p>{tr("Копии хранятся на этом компьютере. В них входят списки, очередь, история, настройки и ссылки на ваши файлы. Аудиофайлы и данные входа в копию не входят.")}</p>
               </div>
               <Button icon={Archive} primary disabled={busy} onClick={() => act('create')}>{tr("Создать копию")}</Button>
@@ -115,7 +115,7 @@ export function Backups({ close, name }) {
                   <small>
                     {row.damaged
                       ? tr("Проверка не пройдена")
-                      : (row.automatic ? 'До восстановления' : 'Вручную') +
+                      : tr(row.automatic ? 'До восстановления' : 'Вручную') +
                         tr(" · Плейлисты ") +
                         row.lists +
                         tr(" · Файлы ") +
@@ -144,7 +144,7 @@ export function Backups({ close, name }) {
         {busy && <p role="status">{tr("Работаем с копиями…")}</p>}
         {error && (
           <div role="alert">
-            {error} {!confirm && <Button onClick={() => act('list')}>{tr("Обновить")}</Button>}
+            {tr(error)} {!confirm && <Button onClick={() => act('list')}>{tr("Обновить")}</Button>}
           </div>
         )}
       </div>
@@ -222,10 +222,10 @@ export function useLibraryScan({ setFiles, notice }) {
         save(null)
         const label = job.mode === 'add' ? 'Добавлено файлов' : 'Обновлено путей'
         notice(
-          label +
+          tr(label) +
             ' · ' +
             result.changed +
-            (result.conflicts ? ' · Владелец сохранён для ' + result.conflicts + ' файлов' : ''),
+            (result.conflicts ? tr(' · Владелец сохранён для ') + result.conflicts + tr(' файлов') : ''),
         )
         if (!result.mounted) await call('storageMount')
       } else if (n === seq.current) save(result)
@@ -284,7 +284,7 @@ export function ReindexTags({ files, replaceFiles, close, notice }) {
         replaceFiles(result.files)
       }
       close()
-      notice('Обновлено записей · ' + result.changed)
+      notice(tr('Обновлено записей · ') + result.changed)
     } catch (e) {
       fail(e.message)
       wait(false)
@@ -307,13 +307,13 @@ export function ReindexTags({ files, replaceFiles, close, notice }) {
         <>
           <h3>{tr("Записей к обновлению · ")}{preview.patches.size}</h3>
           {Object.entries(preview.counts).map(([field, count]) => (
-            <div className="field" key={field}>{labels[field]}<strong>{count}</strong></div>
+            <div className="field" key={field}>{tr(labels[field])}<strong>{count}</strong></div>
           ))}
           {!!preview.skipped && <p>{tr("Не удалось прочитать · ")}{preview.skipped}{tr(". Эти записи пропустим.")}</p>}
           {!preview.patches.size && <p>{tr("Новых тегов нет.")}</p>}
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{tr(error)}</p>}
       <div className="careActions">
         <Button disabled={saving} onClick={cancel}>{progress === null ? tr("Закрыть") : tr("Отменить")}</Button>
         {progress === null && (
@@ -470,7 +470,7 @@ export function FolderTools({ scan, health, owner, reindex }) {
       )}
       {error && (
         <p role="alert">
-          {error}{' '}
+          {tr(error)}{' '}
           <button className="link" onClick={load}>{tr("Повторить")}</button>
         </p>
       )}

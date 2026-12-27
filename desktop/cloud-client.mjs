@@ -14,6 +14,7 @@ import { open, stat, rm, rename } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { planPlaylists } from './playlist-sync.mjs'
+import { exchangeQueue, queueHead } from './queue-sync.mjs'
 import { parseState } from '../cloud/input.mjs'
 
 const validId = /^[a-f0-9]{64}$/
@@ -60,28 +61,30 @@ export function createPersonalCloud({
     const saved = JSON.parse(safeStorage.decryptString(readFileSync(key(uid))))
     return saved.base === base && saved.uid === uid ? saved : null
   }
-  const consentFile = (uid) => join(root(uid), 'playlist-sync.bin')
-  function consent(uid, deviceId) {
+  const consentFile = (uid, type) => join(root(uid), type + '-sync.bin')
+  function consent(uid, deviceId, type = 'playlist') {
     if (!resource.test(deviceId)) return null
     try {
-      const value = JSON.parse(safeStorage.decryptString(readFileSync(consentFile(uid))))
+      const value = JSON.parse(safeStorage.decryptString(readFileSync(consentFile(uid, type))))
       if (
         value.uid === uid &&
         value.base === base &&
         value.deviceId === deviceId &&
         typeof value.enabled === 'boolean' &&
-        Array.isArray(value.seen) &&
-        value.seen.every((hash) => validId.test(hash))
+        (type === 'queue'
+          ? value.head === null || validId.test(value.head)
+          : Array.isArray(value.seen) && value.seen.every((hash) => validId.test(hash)))
       )
         return value
     } catch {}
     return null
   }
-  function writeConsent(uid, deviceId, enabled, seen) {
-    const path = consentFile(uid)
+  function writeConsent(uid, deviceId, enabled, receipt, type = 'playlist') {
+    const path = consentFile(uid, type)
+    const field = type === 'queue' ? 'head' : 'seen'
     writeFileSync(
       path + '.tmp',
-      safeStorage.encryptString(JSON.stringify({ uid, base, deviceId, enabled, seen })),
+      safeStorage.encryptString(JSON.stringify({ uid, base, deviceId, enabled, [field]: receipt })),
     )
     renameSync(path + '.tmp', path)
   }
@@ -141,13 +144,13 @@ export function createPersonalCloud({
     requireValue(current() === uid)
     return reply
   }
-  async function exchange(context, deviceId, signal) {
+  async function exchange(context, deviceId, signal, type = 'playlist', adopt) {
     const { uid } = context
     const sessionToken = saved(uid)?.token
-    const previous = consent(uid, deviceId)
+    const previous = consent(uid, deviceId, type)
     requireValue(
-      previous?.enabled && sessionToken && Array.isArray(context.owned),
-      'Включите обмен плейлистами на этом ПК.',
+      previous?.enabled && sessionToken && (type === 'queue' || Array.isArray(context.owned)),
+      type === 'queue' ? 'Включите обмен очередью на этом ПК.' : 'Включите обмен плейлистами на этом ПК.',
     )
     const check = () => {
       signal.throwIfAborted()
@@ -157,7 +160,7 @@ export function createPersonalCloud({
           !account()?.offline &&
           now?.deviceId === deviceId &&
           now.token === sessionToken &&
-          consent(uid, deviceId)?.enabled,
+          consent(uid, deviceId, type)?.enabled,
         'Обмен приостановлен. Проверьте подключение профиля.',
       )
     }
@@ -165,8 +168,16 @@ export function createPersonalCloud({
       check()
       return send(uid, path, method, body, {}, signal)
     }
+    if (type === 'queue' && context.privateMode !== false)
+      throw Error('Обмен очередью недоступен в приватном режиме.')
     const me = await api('/me')
     requireValue(me.account?.id === uid && me.deviceId === deviceId, 'Сменился профиль облака.')
+    if (type === 'queue') {
+      const { head, ...result } = await exchangeQueue(context, previous.head, adopt, api)
+      check()
+      if (head && previous.head !== head) writeConsent(uid, deviceId, true, head, type)
+      return result
+    }
     for (let attempt = 0; ; attempt++) {
       const state = await api('/state')
       const media = await api('/files')
@@ -316,24 +327,29 @@ export function createPersonalCloud({
           connected: !!credential,
           deviceId,
           playlistEnabled: !!consent(uid, deviceId)?.enabled,
+          queueEnabled: !!consent(uid, deviceId, 'queue')?.enabled,
           local: [...disk.keys()],
           cached,
         }
       }
+      case 'queueConsent':
       case 'playlistConsent': {
         const { deviceId, enabled } = q
         requireValue(
           resource.test(deviceId) && saved(uid)?.deviceId === deviceId && typeof enabled === 'boolean',
         )
         exchanging?.abort()
-        writeConsent(uid, deviceId, enabled, consent(uid, deviceId)?.seen || [])
+        if (q.op === 'queueConsent')
+          writeConsent(uid, deviceId, enabled, enabled ? consent(uid, deviceId, 'queue')?.head ?? null : null, 'queue')
+        else writeConsent(uid, deviceId, enabled, consent(uid, deviceId)?.seen || [])
         return { enabled }
       }
+      case 'syncQueue':
       case 'syncPlaylists': {
         requireValue(!exchanging && !transfer, 'Дождитесь окончания передачи или остановите её.')
         const active = (exchanging = new AbortController())
         try {
-          return await exchange(context, q.deviceId, active.signal)
+          return await exchange(context, q.deviceId, active.signal, q.op === 'syncQueue' ? 'queue' : 'playlist', q.adopt)
         } finally {
           if (exchanging === active) exchanging = null
         }
@@ -410,8 +426,13 @@ export function createPersonalCloud({
         return api('/files/' + id, 'DELETE')
       case 'state':
         return api('/state')
-      case 'save':
-        return api('/state', 'PUT', { revision: q.revision, data: q.data })
+      case 'save': {
+        const deviceId = saved(uid)?.deviceId
+        const result = await api('/state', 'PUT', { revision: q.revision, data: q.data })
+        if (deviceId && saved(uid)?.deviceId === deviceId && consent(uid, deviceId, 'queue')?.enabled)
+          writeConsent(uid, deviceId, true, queueHead(result.data), 'queue')
+        return result
+      }
       case 'copies':
         return api('/backups')
       case 'backup':

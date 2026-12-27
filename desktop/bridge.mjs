@@ -1,4 +1,5 @@
 import { wasapi } from './wasapi.mjs'
+import { direct } from './direct.mjs'
 import { join } from 'node:path'
 import { createConnection } from 'node:net'
 import { randomUUID } from 'node:crypto'
@@ -99,9 +100,10 @@ export function presence(connect = createConnection) {
   }
 }
 
-export function helpers({ utilityProcess, root, send }) {
+export function helpers({ utilityProcess, root, send, files = {} }) {
   let child, owner, waiting, timer
   const audio = wasapi(root, send)
+  const native = direct(root, files, send)
   const rpc = presence()
   const stopped = (code) => Object.assign(Error('Обработка остановлена'), { code })
   function cancel(reason = 'AI_CANCELLED') {
@@ -118,8 +120,10 @@ export function helpers({ utilityProcess, root, send }) {
     }
   }
   return {
+    stopDirect: native.shutdown,
     cleanup() {
       cancel()
+      native.shutdown()
       audio.stop()
       rpc.close()
     },
@@ -189,7 +193,16 @@ export function helpers({ utilityProcess, root, send }) {
           }
         })
       },
-      exclusive: audio.exclusive,
+      directStart(...args) {
+        if (audio.active()) throw Error('Сначала верните обычный вывод.')
+        return native.start(...args)
+      },
+      directControl: native.control,
+      directStop: (session) => native.stop(session),
+      exclusive(rate) {
+        if (rate && native.active()) throw Error('Сначала остановите WASAPI Direct.')
+        return audio.exclusive(rate)
+      },
       pcm: audio.pcm,
     },
   }

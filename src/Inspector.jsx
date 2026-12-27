@@ -174,7 +174,7 @@ export function Inspector({
     <section className="inspector" aria-label={tr("Боковая панель")}>
       <div className="section inspectorHead">
         <h2>
-          {{ queue: 'Очередь', lyrics: 'Текст песни', info: 'О треке', home: 'Настроить главную' }[view]}
+          {tr({ queue: 'Очередь', lyrics: 'Текст песни', info: 'О треке', home: 'Настроить главную' }[view])}
         </h2>
         <Icon title={tr("Закрыть панель")} icon={X} onClick={close} />
       </div>
@@ -202,7 +202,7 @@ export function Inspector({
             </button>
             <h2>{now.title}</h2>
             <p>{now.artist}</p>
-            <label>{tr("Источник ")}<strong>{p.tag || (now.file ? 'На устройстве' : 'Яндекс Музыка')}</strong>
+            <label>{tr("Источник ")}<strong>{p.tag || tr(now.file ? 'На устройстве' : 'Яндекс Музыка')}</strong>
             </label>
             <label>{tr("Версия ")}<strong>{now.changed ? tr("Подмена") : tr("Основная")}</strong>
             </label>

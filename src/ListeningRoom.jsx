@@ -5,6 +5,7 @@ import { Button, IconButton, Tabs, Lyrics } from './panels'
 import { Spectrum } from './graphics'
 import { call, clock, engine } from './player'
 import './listening.css'
+import { Turntable } from './Turntable.jsx'
 
 export function SilverSettings({ settings, change }) {
   return (
@@ -63,7 +64,7 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
       <div className="roomBar">
         <Tabs
           label={tr("Экран трека")}
-          values={['Обложка', 'Текст', 'Спектр', 'Караоке']}
+          values={['Обложка', 'Винил', 'Текст', 'Спектр', 'Караоке']}
           value={mode}
           onChange={(stage) => change({ stage })}
         />
@@ -75,11 +76,15 @@ export function ListeningRoom({ p, now, settings, change, motion, Cover, stems, 
       </div>
       <div className="roomBody">
         <div className="roomInfo">
-          <Cover item={now} size={400} />
+          {mode === 'Винил' ? (
+            <Turntable p={p} track={now} Cover={Cover} motion={motion && settings.artMotion !== false} />
+          ) : (
+            <Cover item={now} size={400} />
+          )}
           <h1 className="truncate">{now.title}</h1>
           <p className="truncate">{now.artist}</p>
           <small>
-            {p.tag || (now.file ? 'На устройстве' : 'Яндекс Музыка')} · {clock(now.seconds || p.duration)}
+            {p.tag || tr(now.file ? 'На устройстве' : 'Яндекс Музыка')} · {clock(now.seconds || p.duration)}
           </small>
           {mode === 'Спектр' && <Spectrum engine={engine} playing={motion && p.playing} />}
           {lyrics &&
@@ -190,7 +195,7 @@ export function Compare({ track, entry, patch, p, settings, save }) {
             setVariant(e.target.value)
           }}
         >
-          <option value="custom">{other?.filename || other?.title || 'Выберите свой файл'}</option>
+          <option value="custom">{other?.filename || other?.title || tr('Выберите свой файл')}</option>
           {entry?.audio && <option value="original">{tr("Другая версия")}</option>}
         </select>
       </label>
@@ -232,8 +237,8 @@ export function Compare({ track, entry, patch, p, settings, save }) {
         >{tr("Выбрать B")}</Button>
       </div>
       <small role="status">
-        {error ||
-          (playing ? 'Играет ' + playing + ' · ' + duration + ' с' : 'Основная очередь останется на паузе.')}
+        {tr(error) ||
+          (playing ? tr('Играет ') + playing + ' · ' + duration + tr(' с') : tr('Основная очередь останется на паузе.'))}
       </small>
     </div>
   )

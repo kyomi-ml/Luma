@@ -55,3 +55,20 @@
   border-radius: 12px;
   color: white;
 }
+.personalCloud .queueOffer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.personalCloud .queueOffer small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.personalCloud .queueOffer .link {
+  justify-self: start;
+  min-height: 36px;
+}

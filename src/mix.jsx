@@ -1,4 +1,4 @@
-import { tr } from './uiText.mjs'
+import { timeInputValue, tr, uiLocale } from './uiText.mjs'
 import { useState, useMemo, useEffect } from 'react'
 import { Play, Library, RefreshCw, Moon } from 'lucide-react'
 import { deadlineAt, filterMix, genres, secondsLeft, timedMix } from './mix.mjs'
@@ -8,7 +8,7 @@ import { clock } from './player'
 import './soundNext.css'
 
 const readable = (at, seconds = false) =>
-  new Date(at).toLocaleTimeString('ru-RU', {
+  new Date(at).toLocaleTimeString(uiLocale(), {
     hour: '2-digit',
     minute: '2-digit',
     second: seconds ? '2-digit' : undefined,
@@ -18,11 +18,16 @@ function finishText(now, seconds, end) {
   const tomorrow = new Date(now).toDateString() !== new Date(finish).toDateString()
   const delta = Math.round((finish - end) / 1000)
   return (
-    (tomorrow ? 'Завтра в ' : 'В ') +
+    tr(tomorrow ? 'Завтра в ' : 'В ') +
     readable(finish, true) +
     ' · ' +
-    (delta ? 'на ' + clock(Math.abs(delta)) + (delta < 0 ? ' раньше' : ' позже') : 'точно к цели')
+    (delta ? tr('на ') + clock(Math.abs(delta)) + tr(delta < 0 ? ' раньше' : ' позже') : tr('точно к цели'))
   )
+}
+// The source filter returns a fixed hint with an optional count of additional tracks.
+function hintText(hint) {
+  const count = hint.match(/ \(\+\d+\)$/)
+  return count ? tr(hint.slice(0, count.index)) + count[0] : tr(hint)
 }
 function useTime(active) {
   const [stamp, set] = useState(Date.now)
@@ -61,7 +66,7 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
   const [source, setSource] = useState(0)
   const [fresh, setFresh] = useState(false)
   const [byClock, setByClock] = useState(false)
-  const [when, setWhen] = useState(() => readable(Date.now() + 1800000))
+  const [when, setWhen] = useState(() => timeInputValue(Date.now() + 1800000))
   const [end, setEnd] = useState(null)
   const [filters, setFilters] = useState({})
   const now = useTime(byClock)
@@ -167,12 +172,12 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
         <label>{tr("Настроение")}<select aria-label={tr("Настроение")} {...filter('mood')}>
             <option value="">{tr("Любое")}</option>
             {['Спокойное', 'Ровное', 'Бодрое'].map((v) => (
-              <option key={v}>{v}</option>
+              <option key={v} value={v}>{tr(v)}</option>
             ))}
           </select>
         </label>
         <label>{tr("Жанр")}<select aria-label={tr("Жанр")} {...filter('genre')} disabled={!styles.length}>
-            <option value="">{styles.length ? 'Любой' : 'Нет жанров'}</option>
+            <option value="">{tr(styles.length ? 'Любой' : 'Нет жанров')}</option>
             {styles.map((v) => (
               <option key={v}>{v}</option>
             ))}
@@ -237,7 +242,7 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
             {finishText(now, mix.seconds, target)}
             {short && (
               <>
-                <br />{tr("Чтобы продлить микс, ")}{filtered.hint}.
+                <br />{tr("Чтобы продлить микс, ")}{hintText(filtered.hint)}.
               </>
             )}
           </p>
@@ -262,11 +267,11 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
               icon={Play}
               onClick={() => play(mix.rows, byClock ? { end, pool: filtered.rows } : null)}
             >{tr("Слушать")}</Button>
-            <Button icon={Library} onClick={() => save('Микс · ' + clock(Math.round(mix.seconds)), mix.rows)}>{tr("Сохранить")}</Button>
+            <Button icon={Library} onClick={() => save(tr('Микс · ') + clock(Math.round(mix.seconds)), mix.rows)}>{tr("Сохранить")}</Button>
           </div>
         </>
       ) : (
-        <p className="muted" role="status">{tr("Нет подходящих треков. Увеличьте время, ")}{filtered.hint}.
+        <p className="muted" role="status">{tr("Нет подходящих треков. Увеличьте время, ")}{hintText(filtered.hint)}.
         </p>
       )}
     </div>

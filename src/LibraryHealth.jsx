@@ -1,4 +1,4 @@
-import { tr } from './uiText.mjs'
+import { tr, uiLocale } from './uiText.mjs'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, ChevronLeft, ChevronRight, Pencil, Play, Trash2 } from 'lucide-react'
 import { Button, IconButton, Tabs } from './panels'
@@ -43,7 +43,7 @@ function EditTags({ track, editTrack, finish }) {
       <small>{tr("Правки останутся в медиатеке. Исходный аудиофайл сохранится без изменений.")}</small>
       {Object.entries(fields).map(([key, label]) => (
         <label key={key}>
-          {label}
+          {tr(label)}
           <input
             autoFocus={key === 'title'}
             required={key === 'title'}
@@ -54,7 +54,7 @@ function EditTags({ track, editTrack, finish }) {
           />
         </label>
       ))}
-      {error && <small role="alert">{error}</small>}
+      {error && <small role="alert">{tr(error)}</small>}
       <div className="healthBar">
         <Button onClick={finish} disabled={busy}>{tr("Отмена")}</Button>
         <Button primary type="submit" disabled={!valid || busy}>
@@ -146,7 +146,7 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
   if (editing) return <EditTags track={editing} editTrack={editTrack} finish={() => edit(null)} />
   const filters = Object.entries(categories).map(([value, label]) => (
     <option key={value} value={value}>
-      {label}
+      {tr(label)}
     </option>
   ))
   return (
@@ -176,7 +176,7 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
           >
             {[0, 2, 3, 5, 8, 15].map((value) => (
               <option key={value} value={value}>
-                {value ? 'До ' + value + ' мин' : 'Любая длина'}
+                {value ? tr('До ') + value + tr(' мин') : tr('Любая длина')}
               </option>
             ))}
           </select>
@@ -258,10 +258,10 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
           </div>
         </form>
       )}
-      {error && <small role="alert">{error}</small>}
+      {error && <small role="alert">{tr(error)}</small>}
       <div className="healthBar">
         <small role="status">
-          {ready ? tr("Найдено · ") + rows.length.toLocaleString('ru') : tr("Проверяем файлы…")}
+          {ready ? tr("Найдено · ") + rows.length.toLocaleString(uiLocale()) : tr("Проверяем файлы…")}
         </small>
         {pages > 1 && (
           <div className="hrow">
@@ -311,7 +311,7 @@ export function LibraryHealth({ files, rules = [], saveRules, editTrack, play, c
                       {details}
                     </small>
                     {missing.length > 0 && (
-                      <small className="truncate">{tr("Нет тегов · ")}{missing.map((k) => fields[k].toLowerCase()).join(', ')}
+                      <small className="truncate">{tr("Нет тегов · ")}{missing.map((k) => tr(fields[k]).toLowerCase()).join(', ')}
                       </small>
                     )}
                   </span>

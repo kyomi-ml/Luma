@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createFabricRenderer } from './fabric-renderer'
 import { createRibbon } from './ribbon'
+import { proceduralCanvases } from './components/liquid-glass/dom-snapshot'
 // Stop requesting frames when a canvas is hidden. Resume from the last phase.
 function animate(canvas, create, step, motion, scale, eco = true) {
   let activity = performance.now()
@@ -53,6 +54,7 @@ function animate(canvas, create, step, motion, scale, eco = true) {
   })
   function restore() {
     renderer = create(canvas)
+    if (renderer && (create === createRibbon || create === createFabricRenderer)) proceduralCanvases.add(canvas)
     canvas.hidden = !renderer
     if (width && height) renderer?.resize(width, height)
     resume()
@@ -82,6 +84,7 @@ function animate(canvas, create, step, motion, scale, eco = true) {
     document.removeEventListener('visibilitychange', resume)
     canvas.removeEventListener('webglcontextlost', lost)
     canvas.removeEventListener('webglcontextrestored', restore)
+    proceduralCanvases.delete(canvas)
     renderer?.dispose()
     // Dispose detached GPU contexts even when navigation happens faster than GC.
     queueMicrotask(() => {

@@ -2817,8 +2817,11 @@ function createEngine(): GlassEngine | null {
         if (a.since && now - a.since >= a.over) settle(a)
         const over = Math.max(0, f.live ? Math.min(MIRROR.fade, AROUND_EVERY) : MIRROR.fade)
         const same = a.pic.tex !== null && a.w === aw && a.h === ah && a.reach === reach
-        const glanced = over > 0 ? glanceOf(around.canvas) : null
-        if (same && glanced && a.glance && unlike(glanced, a.glance) && mixerOf()) {
+        // A newly mounted control has no previous rim to compare. Reading a fresh
+        // texture back here stalls the whole graphics queue during navigation.
+        // On the first refresh, blend once and keep that sample for future comparisons.
+        const glanced = same && over > 0 ? glanceOf(around.canvas) : null
+        if (glanced && (!a.glance || unlike(glanced, a.glance)) && mixerOf()) {
           begun = true
           a.since = now
           a.over = over

@@ -1,9 +1,11 @@
+import { tr, trStatus } from './uiText.mjs'
+
 const host = window.__TAURI__
 const subscribers = new Set()
 if (host) {
   const invoke = (name, ...args) =>
     host.core.invoke('music', { name, args }).catch((e) => {
-      throw new Error(String(e))
+      throw new Error(trStatus(e instanceof Error ? e.message : String(e)))
     })
   let ready = invoke('init').then((base) => {
     window.musicBase = base
@@ -22,7 +24,7 @@ if (host) {
       if (name === 'exportReplay') return host.core.invoke('export_replay', args[0])
       if (name === 'pcm' || (name === 'infer' && args[0] === 'split')) {
         const pcm = name === 'pcm'
-        if (pcm && !/^[0-9a-f-]{36}$/.test(args[0])) throw Error('Вывод отключён')
+        if (pcm && !/^[0-9a-f-]{36}$/.test(args[0])) throw Error(tr('Вывод отключён'))
         const response = await fetch((await ready) + (pcm ? 'pcm/' + args[0] : 'split'), {
           method: 'POST',
           body: args.at(-1),
@@ -36,7 +38,7 @@ if (host) {
             503: 'Обработка остановлена. Повторите попытку.',
             504: 'Разделение заняло слишком много времени. Закройте другие программы и повторите.',
           }
-          throw Error(reason[response.status] || 'Не удалось обработать запись. Повторите попытку.')
+          throw Error(tr(reason[response.status] || 'Не удалось обработать запись. Повторите попытку.'))
         }
         if (name === 'infer') return new Int16Array(await response.arrayBuffer())
         return

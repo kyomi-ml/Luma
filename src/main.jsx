@@ -1,4 +1,4 @@
-import { tr, selectLanguage } from './uiText.mjs'
+import { tr, selectLanguage, trStatus, uiLocale } from './uiText.mjs'
 import { coverUrl } from './host'
 import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { useListView } from './views'
@@ -227,7 +227,7 @@ function CopyCode({ value }) {
         {value}
         {status === 'Скопировано' ? <Check /> : <Copy />}
       </button>
-      <small role="status">{status || tr("Нажмите на код, чтобы скопировать")}</small>
+      <small role="status">{trStatus(status) || tr("Нажмите на код, чтобы скопировать")}</small>
     </>
   )
 }
@@ -264,7 +264,7 @@ function App({ warning }) {
     if (Object.hasOwn(opts, 'language')) selectLanguage(opts.language)
     setSettings((s) => ({ ...s, ...opts }))
   }
-  const service = 'Яндекс Музыка'
+  const service = tr('Яндекс Музыка')
   const [chart, setChart] = useState([])
   const [versionsOffline, setVersionsOffline] = useState(false)
   const [profile, setProfile] = useState(() => storedValue('profile', {}))
@@ -362,7 +362,7 @@ function App({ warning }) {
     events = useRef()
   function notice(message) {
     clearTimeout(timer.current)
-    setToast(message?.replace(/^.*?Error: /g, '').slice(0, 200))
+    setToast(trStatus(message?.replace(/^.*?Error: /g, ''))?.slice(0, 200))
     timer.current = setTimeout(() => setToast(''), 4200)
   }
   function failed(e) {
@@ -789,7 +789,7 @@ function App({ warning }) {
   function addTo(list, t) {
     saveList(list.title, unique([...list.tracks, t]), list)
     close()
-    notice('Добавлено в «' + list.title + '»')
+    notice(tr('Добавлено в «') + list.title + tr('»'))
   }
   function create(t) {
     setModalText('')
@@ -979,7 +979,7 @@ function App({ warning }) {
               </div>
               {page === 'history' && (
                 <small>
-                  {t.source} · {new Date(t.at).toLocaleDateString('ru')}
+                  {t.source} · {new Date(t.at).toLocaleDateString(uiLocale())}
                 </small>
               )}
               {isQueue && (
@@ -1022,9 +1022,9 @@ function App({ warning }) {
             <strong>{t.title}</strong>
             <small>
               {isLocalPage(t.kind)
-                ? [t.artist, t.year, 'На устройстве', t.count].filter(Boolean).join(' · ')
+                ? [t.artist, t.year, tr('На устройстве'), t.count].filter(Boolean).join(' · ')
                 : t.kind === 'list'
-                  ? (t.shared ? 'Общий' : 'Личный') + ' · ' + t.tracks.length
+                  ? tr(t.shared ? 'Общий' : 'Личный') + ' · ' + t.tracks.length
                   : t.count != null
                     ? tr("Треков · ") + t.count
                     : t.artist || t.year}
@@ -1056,10 +1056,10 @@ function App({ warning }) {
     show({
       kind: 'timed',
       sources: [
-        ...(page !== 'home' ? [{ title: 'Открытая подборка', rows: visible }] : []),
-        { title: 'Чарт и любимые', rows: [...favorites, ...chart] },
-        { title: 'Мне нравится', rows: favorites },
-        { title: 'Мои файлы', rows: files },
+        ...(page !== 'home' ? [{ title: tr('Открытая подборка'), rows: visible }] : []),
+        { title: tr('Чарт и любимые'), rows: [...favorites, ...chart] },
+        { title: tr('Мне нравится'), rows: favorites },
+        { title: tr('Мои файлы'), rows: files },
         ...lists.map((l) => ({ title: l.title, rows: l.tracks })),
       ],
     })
@@ -1363,7 +1363,7 @@ function App({ warning }) {
     if (error && !localPage && page !== 'search')
       return (
         <div className="empty">
-          {error}
+          {trStatus(error)}
           <Button onClick={reload}>{tr("Повторить")}</Button>
         </div>
       )
@@ -1393,7 +1393,7 @@ function App({ warning }) {
               <Button onClick={login}>{tr("Войти")}</Button>
             )}
           </div>
-          {listError && <p role="alert">{listError}</p>}
+          {listError && <p role="alert">{trStatus(listError)}</p>}
           {listBusy && <p role="status">{tr("Загрузка плейлистов…")}</p>}
           {account && !listBusy && !listError && !cloud.playlists.length && (
             <p className="muted">{tr("У этого аккаунта пока нет плейлистов.")}</p>
@@ -1458,7 +1458,7 @@ function App({ warning }) {
           )}
           <div className="panel settings">
             <Switch
-              label={tr("Подмены · ") + db.count.toLocaleString('ru') + tr(" записей")}
+              label={tr("Подмены · ") + db.count.toLocaleString(uiLocale()) + tr(" записей")}
               value={settings.originals}
               onChange={(originals) => change({ originals })}
             />
@@ -1706,7 +1706,7 @@ function App({ warning }) {
             )}
             {page === 'likes' && likesError && (
               <div role="alert" className="hrow">
-                {likesError}
+                {trStatus(likesError)}
                 <Button onClick={reload}>{tr("Повторить")}</Button>
               </div>
             )}
@@ -2022,7 +2022,7 @@ function App({ warning }) {
                 startWave(now)
               }}
             >
-              <AudioLines />{tr(" Похожие на «")}{now.title}»
+              <AudioLines />{tr(" Похожие на «")}{now.title}{tr('»')}
             </button>
           )}
           {!account && (
@@ -2036,7 +2036,7 @@ function App({ warning }) {
         tr("noctlume · Вход через Яндекс"),
         code?.error ? (
           <>
-            <p>{code.error}</p>
+            <p>{trStatus(code.error)}</p>
             <Button onClick={login}>{tr("Новый код")}</Button>
           </>
         ) : code ? (
@@ -2065,9 +2065,9 @@ function App({ warning }) {
               close()
               if (settings.voice && window.speechSynthesis) {
                 const speech = new SpeechSynthesisUtterance(
-                  'Начнём с ' + mix[0].artist + ' — ' + mix[0].title,
+                  tr('Начнём с ') + mix[0].artist + ' — ' + mix[0].title,
                 )
-                speech.lang = 'ru-RU'
+                speech.lang = uiLocale()
                 speechSynthesis.cancel()
                 speechSynthesis.speak(speech)
               }
@@ -2086,8 +2086,8 @@ function App({ warning }) {
           />
           <div className="hrow">
             {['Джаз', 'Инди', 'Хип-хоп', 'Электроника'].map((v) => (
-              <button type="button" key={v} onClick={() => setModalText(v)}>
-                {v}
+              <button type="button" key={v} onClick={() => setModalText(tr(v))}>
+                {tr(v)}
               </button>
             ))}
           </div>
@@ -2132,7 +2132,7 @@ function App({ warning }) {
       )
     if (kind === 'delete' || kind === 'clear')
       return wrap(
-        kind === 'delete' ? 'Удалить «' + heading + '»?' : 'Очистить историю?',
+        kind === 'delete' ? tr('Удалить «') + heading + tr('»?') : tr('Очистить историю?'),
         <Button
           onClick={() => {
             if (kind === 'delete') {
@@ -2159,13 +2159,13 @@ function App({ warning }) {
               call('upload', heading, eligible)
                 .then(({ added, skipped }) => {
                   close()
-                  notice('Добавлено ' + added + ' · Пропущено ' + skipped)
+                  notice(tr('Добавлено ') + added + tr(' · Пропущено ') + skipped)
                   setRetry((n) => n + 1)
                 })
                 .catch(failed)
             }
           >
-            {progress || tr("Создать плейлист")}
+            {trStatus(progress) || tr("Создать плейлист")}
           </Button>
         </>,
       )
@@ -2188,7 +2188,7 @@ function App({ warning }) {
       const isAlbum = kind === 'albumEdit'
       const update = isAlbum ? setAlbums : setCustom
       return wrap(
-        isAlbum ? 'Подменить альбом' : 'Подменить трек',
+        tr(isAlbum ? 'Подменить альбом' : 'Подменить трек'),
         <Editor
           item={isAlbum ? item : t}
           isAlbum={isAlbum}
@@ -2674,7 +2674,7 @@ function App({ warning }) {
       <ServiceStatus offline={libraryScan.offline} />
       {(toast || progress) && !modal && !libraryScan.offline && (
         <div role="status" className="toast">
-          {progress || toast}
+          {trStatus(progress) || toast}
         </div>
       )}
     </div>
@@ -2723,7 +2723,7 @@ async function start() {
     root.render(
       <div className="libraryStatus" role="alert">
         <strong>{tr("Не удалось открыть медиатеку")}</strong>
-        <p>{e.message}</p>
+        <p>{trStatus(e.message)}</p>
         <div className="hrow">
           <Button onClick={start}>{tr("Повторить")}</Button>
           <Button onClick={() => call('exitAfterSave')}>{tr("Закрыть")}</Button>

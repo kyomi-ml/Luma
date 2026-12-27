@@ -15,7 +15,7 @@ const wavIn = (dir) => {
   if (files.length === 1) return join(dir, files[0])
 }
 
-// Timings are relative to the six scenes of the 1.0 film. The music is an original
+// The six scenes use the original film timing. The music is an original
 // instrumental cue. The input recordings stay outside the source distribution.
 export function mix(work) {
   const dir = join(work, 'sound')

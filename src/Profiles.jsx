@@ -1,4 +1,4 @@
-import { tr } from './uiText.mjs'
+import { tr, uiLocale } from './uiText.mjs'
 import { useMemo, useState } from 'react'
 import { Check, LogOut, UserRound, Plus, ArrowDownToLine, Share2, LockKeyhole } from 'lucide-react'
 import { Modal, Button } from './panels'
@@ -89,7 +89,7 @@ export function Profiles({ profile, close, login, transfer, fail }) {
             <Button icon={Plus} type="submit" disabled={!name.trim() || busy || duplicate}>{tr("Создать")}</Button>
           </form>
         )}
-        {error && <small role="alert">{error}</small>}
+        {error && <small role="alert">{tr(error)}</small>}
         {duplicate && <small role="alert">{tr("Это имя уже занято")}</small>}
         <p>{tr("Локальные профили доступны всем пользователям этого сеанса Windows. У каждого своя главная, история и очередь. Файлы и настройки устройства общие.")}</p>
         <div className="hrow">
@@ -159,9 +159,9 @@ export function Transfer({ profile, files, queue, close, profiles }) {
           <label key={k} className="field">
             <input type="checkbox" checked={groups.includes(k)} onChange={() => select(toggle(groups, k))} />
             <span className="grow">
-              {k === 'queue' && existing ? tr("Заменить текущую очередь и позицию") : names[k]}
+              {k === 'queue' && existing ? tr("Заменить текущую очередь и позицию") : tr(names[k])}
             </span>
-            <small>{n.toLocaleString('ru')}</small>
+            <small>{n.toLocaleString(uiLocale())}</small>
           </label>
         ))}
         {!!legacy.length && (
@@ -196,7 +196,7 @@ export function Transfer({ profile, files, queue, close, profiles }) {
           </>
         )}
         {!Object.keys(profile.groups).length && !legacy.length && <p>{tr("Нет данных для переноса.")}</p>}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{tr(error)}</p>}
         <div className="hrow">
           <Button disabled={busy} onClick={() => submit(true)}>{tr("Решить позже")}</Button>
           <Button disabled={!canImport || busy} primary onClick={() => submit(false)}>

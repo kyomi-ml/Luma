@@ -192,9 +192,7 @@ export function Sense({ p, files, likedIds, settings, change, profile, analyses,
           ))}
         </div>
         <small>{tr(scenes[input.scene].hint)}{tr(". Если в запросе указан сценарий или время, используем их.")}</small>
-        {uiLocale() === 'en-US' && (
-          <small>{tr('Введите запрос по-русски, например ')}<span lang="ru">«Джаз для работы на 30 минут»</span>.</small>
-        )}
+        <small>{tr('Можно писать по-русски или по-английски. Имена и названия берите в кавычки.')}</small>
         <input aria-label={tr("Запрос Sense")} className="filter" disabled={busy} maxLength={180}
           value={input.query} placeholder={tr("В дорогу на 27 минут без повторов за неделю")}
           onChange={(e) => edit({ query: e.target.value })} />
@@ -225,6 +223,7 @@ export function Sense({ p, files, likedIds, settings, change, profile, analyses,
       {plan && !plan.rows.length && (
         <div role="status">{tr("Подходящих записей нет. Измените запрос или увеличьте время.")}{!!plan.rejected.recent && <div>{tr("Недавних записей · ")}{plan.rejected.recent}</div>}
           {!!plan.rejected.missingBpm && <div>{tr("Без данных о темпе · ")}{plan.rejected.missingBpm}</div>}
+          {!!plan.rejected.tooLong && <div>{tr("Длиннее подборки · ")}{plan.rejected.tooLong}</div>}
           {!!plan.rejected.unknownLength && <div>{tr("Без длительности · ")}{plan.rejected.unknownLength}</div>}
         </div>
       )}

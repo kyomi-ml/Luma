@@ -1,9 +1,23 @@
 use std::io::{self, Read, Write};
 use wasapi::*;
+mod direct;
 mod pcm;
+mod wave;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let rate: usize = std::env::args().nth(1).ok_or("rate")?.parse()?;
-    if ![44100, 48000, 88200, 96000, 176400, 192000].contains(&rate) {
+    let arg = std::env::args().nth(1).ok_or("rate")?;
+    let source = match arg.as_str() {
+        "--inspect-wav" => {
+            direct::Direct::open(true)?;
+            return Ok(());
+        }
+        "--direct" => Some(direct::Direct::open(false)?),
+        _ => None,
+    };
+    let (rate, minimum) = match source.as_ref() {
+        Some(s) => (s.wave.rate, s.wave.valid),
+        None => (arg.parse()?, 0),
+    };
+    if !wave::RATES.contains(&rate) {
         return Err("rate".into());
     }
     initialize_mta().ok()?;
@@ -16,9 +30,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let _apartment = Apartment;
     let device = DeviceEnumerator::new()?.get_default_device(Direction::Render)?;
+    if let Some(s) = &source
+        && device.get_id()? != s.device
+    {
+        return Err("device changed".into());
+    }
     let mut client = device.get_iaudioclient()?;
-    let format = [(32, 24), (24, 24), (32, 32), (16, 16)]
+    let candidates = if source.is_some() {
+        [(16, 16), (24, 24), (32, 24), (32, 32)]
+    } else {
+        [(32, 24), (24, 24), (32, 32), (16, 16)]
+    };
+    let format = candidates
         .into_iter()
+        .filter(|&(_, valid)| valid >= minimum as usize)
         .find_map(|(bits, valid)| {
             client
                 .is_supported_exclusive_with_quirks(&WaveFormat::new(
@@ -54,8 +79,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("format".into());
     }
-    let mut pcm = vec![0u8; frames * 8];
-    let mut out = vec![0u8; frames * width * 2];
     let name: String = device
         .get_friendlyname()
         .unwrap_or_default()
@@ -65,6 +88,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     println!("ready {rate} {bits} {valid} {frames} {period} {name}");
     io::stdout().flush()?;
+    if let Some(s) = source {
+        return s.render(client, format, ready, render);
+    }
+    let mut pcm = vec![0u8; frames * 8];
+    let mut out = vec![0u8; frames * width * 2];
     let mut input = io::stdin().lock();
     let mut started = false;
     while input.read_exact(&mut pcm).is_ok() {

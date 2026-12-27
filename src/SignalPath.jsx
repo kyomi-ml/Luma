@@ -2,6 +2,7 @@ import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useState } from 'react'
 import { engine } from './player'
 import { filters, maxFilters, levelMode } from './dsp.mjs'
+import { Button } from './panels'
 import './signalPath.css'
 
 const fmt = (n, digits = 1) => n.toLocaleString(uiLocale(), { maximumFractionDigits: digits })
@@ -14,10 +15,69 @@ const levels = {
   album: 'ReplayGain · альбом',
 }
 
+function DirectControl({ p, integration }) {
+  const [confirm, ask] = useState(false)
+  const blocked = !p.active?.file
+    ? tr('Выберите запись WAV на этом компьютере.')
+    : !p.device?.id
+      ? tr('Дождитесь определения устройства Windows.')
+      : p.goal
+        ? tr('Сначала завершите микс на время.')
+        : integration.exclusive
+          ? tr('Сначала верните обычный вывод.')
+          : null
+  const disabled = !!blocked || integration.busy || p.loading
+  return (
+    <section aria-label="WASAPI Direct">
+      <h3>WASAPI Direct</h3>
+      <p>{tr('Одна локальная запись WAV · стерео PCM 16, 24 или 32 бита. Исходная частота, без эффектов и автоперехода.')}</p>
+      {blocked && <p className="muted">{blocked}</p>}
+      {confirm && !disabled ? (
+        <>
+          <p role="status">{tr('Убавьте громкость на наушниках или усилителе. Микшер Windows обходится. Стартовый уровень не выше 25 %.')}</p>
+          <p><bdi>{p.active.title}</bdi> · <bdi>{p.device.name}</bdi></p>
+          <div className="hrow">
+            <Button onClick={() => ask(false)}>{tr('Отмена')}</Button>
+            <Button primary onClick={() => { ask(false); p.startDirect() }}>{tr('Начать прямой вывод')}</Button>
+          </div>
+        </>
+      ) : (
+        <Button disabled={disabled} onClick={() => ask(true)}>{tr('Подготовить WASAPI Direct')}</Button>
+      )}
+    </section>
+  )
+}
+
+function DirectStatus({ p }) {
+  const { wave, format, loading, playing, gain } = p.direct
+  return (
+    <section className="signalPath" aria-label={tr('Путь сигнала')}>
+      <h3>{tr('Путь сигнала')} · WASAPI Direct</h3>
+      <p role="status">{loading ? tr('Проверяем WAV и устройство…') : playing ? tr('Запущен') : tr('Пауза')}</p>
+      <Button onClick={p.stopDirect}>{tr('Остановить WASAPI Direct')}</Button>
+      {format && wave && (
+        <dl>
+          <dt>{tr('Источник')}</dt>
+          <dd>WAV · {rateText(wave.rate)} · {wave.valid}{tr(' бит')}</dd>
+          <dt>{tr('Устройство')}</dt>
+          <dd>{format.device || tr('Устройство WASAPI')}</dd>
+          <dt>{tr('Согласованный PCM')}</dt>
+          <dd>{rateText(format.rate)} · {format.valid}{tr(' бит')}{format.valid !== format.bits && tr(' в ') + format.bits}{tr(' · стерео')}</dd>
+          <dt>{tr('Буфер / период')}</dt>
+          <dd>{format.frames}{tr(' кадров · ')}{fmt(format.periodMs, 2)}{tr(' мс')}</dd>
+          <dt>{tr('Обработка')}</dt>
+          <dd>{gain === undefined ? tr('Ожидание') : gain === 1 ? tr('Без изменения уровня PCM') : tr('Громкость плеера') + ' · ' + fmt(gain * 100, 1) + ' %'}</dd>
+        </dl>
+      )}
+      <p>{tr('Регулятор плеера меняет уровень PCM. Обработка Web Audio и переходы отключены. Пауза дольше пяти минут освобождает устройство.')}</p>
+    </section>
+  )
+}
+
 export function SignalPath({ p, settings, integration }) {
   const [, refresh] = useState(0)
   useEffect(() => {
-    if (!p.playing && !integration.exclusive) return
+    if (p.direct || (!p.playing && !integration.exclusive)) return
     const tick = () => {
       if (!document.hidden) refresh((n) => n + 1)
     }
@@ -27,7 +87,8 @@ export function SignalPath({ p, settings, integration }) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [p.playing, integration.exclusive])
+  }, [p.playing, integration.exclusive, !!p.direct])
+  if (p.direct) return <DirectStatus p={p} />
   const info = engine.diagnostics()
   const route = info?.output
   const fmtOut = route?.format
@@ -46,6 +107,8 @@ export function SignalPath({ p, settings, integration }) {
   ].filter(Boolean)
   const fallback = info?.level === 'adaptive' && ['track', 'album'].includes(levelMode(settings))
   return (
+    <>
+    <DirectControl p={p} integration={integration} key={JSON.stringify([p.active?.file, p.device?.id])} />
     <section className="signalPath" aria-label={tr("Путь сигнала")}>
       <h3>{tr("Путь сигнала")}</h3>
       <dl>
@@ -117,6 +180,7 @@ export function SignalPath({ p, settings, integration }) {
           : tr("Формат записи и выходной формат могут отличаться. Конечный формат системного микшера здесь не измеряется.")}
       </p>
     </section>
+    </>
   )
 }
 

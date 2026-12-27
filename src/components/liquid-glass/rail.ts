@@ -1,5 +1,6 @@
 // The sidebar stays translucent while moving. Refract the real backdrop instead of
 // rasterizing a second set of glyphs or covering the live background with opaque frost.
+const maps = new Map<string, string>()
 export function sizeRail(base: HTMLElement, width: number, height: number) {
   if (base.style.width === width + 'px' && base.style.height === height + 'px') return
   base.style.width = width + 'px'
@@ -10,10 +11,17 @@ export function sizeRail(base: HTMLElement, width: number, height: number) {
 
   // Encode the normal of a capsule in R/G. The rim bends the light for ~7px,
   // then eases to neutral so text stays sharp. Rebuild only on a size change.
+  const key = Math.ceil(width) + 'x' + Math.ceil(height)
+  const cached = maps.get(key)
+  if (cached) {
+    map.setAttribute('href', cached)
+    base.style.backdropFilter = 'url(#' + filter.id + ')'
+    return
+  }
   const canvas = document.createElement('canvas')
   const w = (canvas.width = Math.ceil(width))
   const h = (canvas.height = Math.ceil(height))
-  const ctx = canvas.getContext('2d')
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return
   const pixels = ctx.createImageData(w, h)
   const radius = Math.min(w, h) / 2
@@ -31,7 +39,10 @@ export function sizeRail(base: HTMLElement, width: number, height: number) {
     }
   }
   ctx.putImageData(pixels, 0, 0)
-  map.setAttribute('href', canvas.toDataURL())
+  const pixelsURL = canvas.toDataURL()
+  if (maps.size >= 48) maps.delete(maps.keys().next().value!)
+  maps.set(key, pixelsURL)
+  map.setAttribute('href', pixelsURL)
   base.style.backdropFilter = 'url(#' + filter.id + ')'
 }
 

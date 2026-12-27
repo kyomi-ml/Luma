@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
-function negotiated(line, expected) {
+export function negotiated(line, expected) {
   const match = /^ready (\d+) (\d+) (\d+) (\d+) (\d+) (.{0,320})$/u.exec(line)
   if (!match) return null
   const [rate, bits, valid, frames, period] = match.slice(1, 6).map(Number)
@@ -79,5 +79,5 @@ export function wasapi(root, send, launch = spawn) {
     input.write(Buffer.from(data.buffer, data.byteOffset, data.byteLength))
     return true
   }
-  return { stop, exclusive, pcm }
+  return { stop, exclusive, pcm, active: () => !!active }
 }

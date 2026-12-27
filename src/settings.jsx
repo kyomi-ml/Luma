@@ -1,4 +1,4 @@
-import { tr } from './uiText.mjs'
+import { tr, trStatus } from './uiText.mjs'
 import { ModelManager } from './Models'
 import { SignalPath } from './SignalPath'
 import manifest from '../package.json' with { type: 'json' }
@@ -50,7 +50,7 @@ const topic = {
   fx: '8d тональность усиление баса нормализация эхо',
   vocal: 'дорожки голос инструментал разделение',
   play: 'очередь позиция переход тишина ритм пауза автосведение автопродолжение свои файлы коллекция каталог',
-  look: 'прозрачность анимация фон обложки осциллограмма трей звуки виджеты расширения главная json',
+  look: 'прозрачность анимация фон обложки осциллограмма трей звуки виджеты расширения главная json язык русский английский',
   eco: 'экономичный режим память',
   connect: 'горячие клавиши управление телефон discord',
   data: 'модели вокал перевод кэш обновления версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап',
@@ -234,7 +234,7 @@ function Remote({ notice }) {
       <p>{tr("Только для доверенной домашней сети. Управление по HTTP, без передачи музыки и аккаунта. Ссылка действует один час.")}</p>
       <div className="field">
         {state.current ? (
-          'Пульт подключён'
+          tr('Пульт подключён')
         ) : ip ? (
           <select value={ip} onChange={(e) => choose(e.target.value)}>
             {state.addresses.map((a) => (
@@ -338,7 +338,7 @@ export function Tools({ p, analysis }) {
           {status ? tr("Отменить") : tr("Анализ трека")}
         </Button>
       </div>
-      {status && <p role="status">{status}</p>}
+      {status && <p role="status">{trStatus(status)}</p>}
       <div className="field">
         <span>{tr("Повтор A–B")}</span>
         <div className="actions hrow">
@@ -387,7 +387,7 @@ export function Preferences(props) {
   const update = async () => {
     try {
       const v = await call('checkVersion', s.repo || '')
-      display(v.update ? 'Доступна версия ' + v.latest : 'Новых версий не найдено')
+      display(v.update ? tr('Доступна версия ') + v.latest : tr('Новых версий не найдено'))
     } catch (e) {
       display(e.message)
     }
@@ -444,8 +444,8 @@ export function Preferences(props) {
             {quality}
             <h3>WASAPI Exclusive</h3>
             <p>{tr("Занимает устройство до отключения. Звук проходит через эффекты плеера. Сначала убавьте громкость.")}</p>
-            <Button disabled={integration.busy} onClick={() => integration.toggle(!integration.exclusive)}>
-              {integration.busy
+            <Button disabled={integration.busy || !!p.direct} onClick={() => integration.toggle(!integration.exclusive)}>
+              {p.direct ? 'WASAPI Direct' : integration.busy
                 ? tr("Переключение…")
                 : integration.exclusive
                   ? tr("Вернуть обычный вывод")
@@ -653,7 +653,7 @@ export function Preferences(props) {
               />
             </label>
             <Button onClick={update}>{tr("Проверить обновления")}</Button>
-            <p role="status">{result}</p>
+            <p role="status">{trStatus(result)}</p>
             <Button onClick={() => call('open', 'releases').catch((e) => notice(e.message))}>{tr("Скачать noctlume с GitHub")}</Button>
           </>
         )}

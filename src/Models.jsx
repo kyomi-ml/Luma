@@ -1,4 +1,4 @@
-import { tr } from './uiText.mjs'
+import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useState } from 'react'
 import { HardDriveDownload, CheckCircle2 } from 'lucide-react'
 import { call } from './player'
@@ -8,7 +8,7 @@ const kits = {
   split: ['Разделение вокала', ['htdemucs.onnx']],
   translate: ['Перевод с английского', ['encoder_model_quantized.onnx', 'decoder_model_quantized.onnx']],
 }
-const mb = (n) => (n / 1048576).toFixed(1).replace('.', ',') + ' МиБ'
+const mb = (n) => (n / 1048576).toLocaleString(uiLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + tr(' МиБ')
 const pending = (r) => ['downloading', 'verifying'].includes(r.state)
 
 // Share initial verification between panels, but never keep a stale result after a change.

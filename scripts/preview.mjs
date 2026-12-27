@@ -82,6 +82,8 @@ async function capture(art) {
       artist: artists[i % 6],
       seconds,
       album: 'Геометрия ночи',
+      genre: 'Electronic',
+      bpm: [110,95,88,102,124,111,118,98,90,121,99,128][i],
       cover: 'nm://app/files/' + cover,
     }
   })
@@ -89,6 +91,10 @@ async function capture(art) {
   const state = {
     settings: { originals: false, updates: false, motion: true, resume: true, eco: false },
     files: tracks,
+    journal: Array.from({ length: 1357 }, (_, i) => ({
+      ...tracks[(i * 13 + Math.floor(i / 5)) % tracks.length],
+      at: Date.now() - (Math.floor(i / 16) * 86400 + (i % 16) * 3360 + (i % 7) * 331 + 300) * 1000,
+    })),
     queue: tracks,
     position: 0,
     resume: { id: tracks[0].id, time: 58 },
@@ -110,10 +116,16 @@ async function capture(art) {
     })),
     homeLayout: {
       start: 'home',
-      order: ['wave', 'recent', 'lists', 'files'],
+      order: ['wave', 'sense', 'replay', 'recent', 'lists', 'files'],
       hidden: ['albums', 'chart', 'repeat', 'resume', 'releases'],
     },
   }
+  // Starts and measured playback are independent in Replay. Give the synthetic
+  // profile its own matching intervals so both views cover the same period.
+  state.listening = Object.fromEntries(state.journal.map(({ id, at, seconds }, i) => [
+    'demo-' + i,
+    { id: 'demo-' + i, track: id, source: 'file', started: at, at, played: (seconds - 20 - i % 92) * 1000 },
+  ]))
   await launch(
     async (p, ctx) => {
       await p.route(/^https?:\/\/(?!tauri\.localhost|127\.0\.0\.1)/, (r) => r.abort())
@@ -130,6 +142,8 @@ async function capture(art) {
       const call = (...args) => p.evaluate((args) => window.music.call(...args), args)
       await call('importSelected', { groups: [], files: true })
       await call('storageWrite', state)
+      const played = await call('listenSummary', { from: 0, to: Date.now() })
+      assert(played.ms > 50 * 3600000, 'Missing listening intervals')
       await p.reload()
       await p.locator('.homeView').waitFor()
       const sleep = (ms) => p.waitForTimeout(ms)
@@ -192,12 +206,16 @@ async function capture(art) {
           await sleep(1700)
           await shot('home')
         })
-        await scene('layout', async () => {
-          await click('Настроить главную')
-          await sleep(1150)
-          await click('Выше · Недавно слушали')
-          await sleep(1300)
-          await click('Отмена')
+        await scene('sense', async () => {
+          await click('Открыть Sense')
+          await sleep(300)
+          await click('Дорога')
+          await sleep(300)
+          await click('Собрать микс')
+          await p.locator('.senseChart').waitFor()
+          await sleep(1550)
+          await shot('sense-ru')
+          await p.keyboard.press('Escape')
         })
         await scene('collection', async () => {
           await click(nav('Мои файлы'))
@@ -205,18 +223,19 @@ async function capture(art) {
           await shot('library')
           await click(nav('Главная'))
         })
-        await scene('queue', async () => {
-          await click('Очередь')
-          await sleep(700)
-          const rows = p.locator('.qRow button[title].grow')
-          await click(btn('Играть следующим').first())
-          assert.equal(await rows.nth(1).getAttribute('title'), tracks[2].title)
-          await sleep(540)
-          await click(rows.nth(1))
-          await sleep(850)
-          assert.equal(await p.locator('.qRow.selected .names strong').innerText(), tracks[2].title)
-          await shot('queue')
-          await click('Закрыть панель')
+        await scene('replay', async () => {
+          await click('Открыть Replay')
+          const card = p.locator('.replay canvas[role="img"]')
+          await card.waitFor()
+          await sleep(550)
+          await p.getByLabel('Период Replay', { exact: true }).selectOption('Месяц')
+          await card.waitFor()
+          await sleep(500)
+          await p.getByLabel('Период Replay', { exact: true }).selectOption('Всё')
+          await card.waitFor()
+          await sleep(1750)
+          await shot('replay-ru')
+          await p.keyboard.press('Escape')
         })
         await scene('sound', async () => {
           await click('Эквалайзер')
@@ -230,8 +249,12 @@ async function capture(art) {
         })
         await scene('focus', async () => {
           await click('Открыть трек')
-          await sleep(1350)
-          await click('Следующий')
+          await sleep(500)
+          await click(p.locator('.room').getByRole('radio', { name: 'Винил', exact: true }))
+          await p.locator('.turntable[data-spin=on]').waitFor()
+          await sleep(1100)
+          assert((await p.locator('.discPlatter').boundingBox()).width > 280, 'Record must fill the shot')
+          await shot('vinyl')
         })
       } finally {
         await cdp.send('Page.stopScreencast')

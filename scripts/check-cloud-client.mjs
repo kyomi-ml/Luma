@@ -9,7 +9,7 @@ import { silence, testCloud } from '../cloud/test-helpers.mjs'
 import { digest } from '../cloud/store.mjs'
 import { MiB } from '../cloud/input.mjs'
 
-async function setup(t) {
+async function setup(t, usePlatformStorage = false) {
   const app = await testCloud()
   t.after(() => app.close())
 
@@ -26,6 +26,11 @@ async function setup(t) {
       assert(value)
       return value
     },
+  }
+  if (usePlatformStorage && process.platform === 'win32') {
+    const { Dpapi } = await import('@primno/dpapi')
+    safeStorage.encryptString = (value) => Buffer.from(Dpapi.protectData(Buffer.from(value), null, 'CurrentUser'))
+    safeStorage.decryptString = (bytes) => Buffer.from(Dpapi.unprotectData(bytes, null, 'CurrentUser')).toString()
   }
   function device(name, uid = '123', intercept = fetch) {
     const data = join(app.dir, 'client-' + name)
@@ -61,6 +66,103 @@ async function setup(t) {
   }
   return { app, device, secrets }
 }
+
+test('Передача очереди на двух ПК требует согласия, сохраняет повторы и останавливается при конфликте или отзыве', async (t) => {
+  const { app, device } = await setup(t, true)
+  let compete, writes = 0, requests = 0
+  const a = device('desk', '123', async (url, opts) => {
+    requests++
+    if (url.endsWith('/state') && opts.method === 'PUT') {
+      writes++
+      assert.doesNotMatch(opts.body, /do-not-export|private-path|private-local-id|fileKey/)
+      if (compete) await compete()
+    }
+    return fetch(url, opts)
+  })
+  const b = device('laptop')
+  const desk = await a.login()
+  const laptop = await b.login()
+  const audio = silence()
+  const id = digest(audio)
+  const source = { key: 'fileKey', path: join(app.dir, 'private-path.wav') }
+  await writeFile(source.path, audio)
+  a.files[source.key] = source.path
+  const local = { id: 'private-local-id', title: 'Sample', seconds: 1, file: source.key, digest: id }
+  const catalog = { id: '21', title: 'Catalog', seconds: 250, lyrics: 'do-not-export' }
+  const seed = { playlists: [{ id: 'p', title: 'List', tracks: [] }], queue: [] }
+  await a.run('save', { revision: 0, data: seed })
+  const ctx = {
+    queue: [catalog, local, catalog], owned: [[source.key, id]],
+    position: 2, resume: { id: catalog.id, time: 87.5 }, privateMode: false,
+  }
+  const push = (context = ctx, extra = {}) => a.run('syncQueue', { deviceId: desk, ...extra }, context)
+  assert.equal((await a.run('status')).queueEnabled, false)
+  await assert.rejects(push(), /Включите обмен/)
+  await assert.rejects(a.run('queueConsent', { deviceId: laptop, enabled: true }))
+  await a.run('queueConsent', { deviceId: desk, enabled: true })
+  assert.equal((await device('desk').run('status')).queueEnabled, true)
+  assert.equal((await b.run('status')).queueEnabled, false)
+  await b.run('queueConsent', { deviceId: laptop, enabled: true })
+  assert.equal((await a.run('status')).playlistEnabled, false)
+  requests = 0
+  await assert.rejects(push({ ...ctx, privateMode: true }), /приватном/)
+  await assert.rejects(push({ ...ctx, privateMode: undefined }), /приватном/)
+  assert.equal(requests, 0)
+  await assert.rejects(push(), /загрузите/)
+  await a.run('upload', { key: source.key, title: 'Sample', digest: id }, { source })
+  await assert.rejects(push({ ...ctx, owned: [] }), /чужие/)
+  await assert.rejects(push({ ...ctx, resume: { id: 'different', time: 3 } }), /позиции/)
+  await assert.rejects(push({ ...ctx, tooLarge: true }), /10 000/)
+  const sent = await push(ctx, { queue: [{ id: 'forged' }], position: 0, time: 0 })
+  assert.equal(sent.status, 'sent')
+  assert.equal((await push()).status, 'current')
+  assert.equal(writes, 2)
+  const first = await b.run('state')
+  assert.equal(first.data.time, 87.5)
+  assert.equal(first.data.position, 2)
+  assert.deepEqual(first.data.playlists, seed.playlists)
+  assert.deepEqual(first.data.queue.map((track) => track.id), ['21', 'personal-' + id, '21'])
+  const incoming = {
+    ...ctx, owned: [], queue: [catalog, { ...local, file: 'cloud-' + id }, catalog],
+    resume: { id: catalog.id, time: 93.75 },
+  }
+  const take = (adopt) => b.run('syncQueue', { deviceId: laptop, adopt }, incoming)
+  // An identical queue on a freshly connected device grants no right to
+  // overwrite the listening position on its next timer tick.
+  const identical = await b.run('syncQueue', { deviceId: laptop }, { ...incoming, resume: ctx.resume })
+  assert.equal(identical.status, 'changed')
+  assert.equal((await take()).status, 'changed')
+  assert.equal((await b.run('state')).revision, first.revision)
+  assert.equal((await take(first.revision - 1)).status, 'changed')
+  // Both clients have read the same revision. The laptop claims it while
+  // the desktop's PUT is in flight. Its progress must survive the race.
+  compete = async () => assert.equal((await take(first.revision)).status, 'sent')
+  const conflict = await push({ ...ctx, resume: { id: catalog.id, time: 90 } })
+  compete = null
+  assert.equal(conflict.status, 'changed')
+  assert.equal(conflict.snapshot.data.time, 93.7)
+  assert.equal(writes, 3)
+  assert.equal((await push()).status, 'changed')
+  assert.equal(writes, 3)
+  const latest = await b.run('state')
+  assert.deepEqual(latest, conflict.snapshot)
+  assert.deepEqual(latest.data.playlists, seed.playlists)
+  // Disabling consent before a pending PUT reaches the server aborts the write.
+  compete = () => a.run('queueConsent', { deviceId: desk, enabled: false })
+  await assert.rejects(push(ctx, { adopt: latest.revision }))
+  compete = null
+  assert.equal(writes, 4)
+  assert.equal((await a.run('status')).queueEnabled, false)
+  assert.deepEqual(await b.run('state'), latest)
+  await a.run('queueConsent', { deviceId: desk, enabled: true })
+  await b.run('queueConsent', { deviceId: laptop, enabled: false })
+  await assert.rejects(take(latest.revision), /Включите обмен/)
+  await b.run('revoke', { id: desk })
+  await assert.rejects(push())
+  assert.equal((await a.run('status')).queueEnabled, false)
+  assert.equal((await a.run('status')).connected, false)
+  assert.deepEqual(await b.run('state'), latest)
+})
 
 test('ПК проверяет Яндекс ID до расходования приглашения и сохраняет сеанс отдельно для каждого профиля', async (t) => {
   const { app, device, secrets } = await setup(t)

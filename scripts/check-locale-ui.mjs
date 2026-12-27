@@ -194,6 +194,19 @@ async function englishCards(p) {
   const names = await scenes.allTextContents()
   assert.equal(names.length, 5)
   assert.doesNotMatch(names.join(' '), /[а-яё]/i)
+  const body = p.locator('.senseBody')
+  const query = body.getByLabel('Sense request', { exact: true })
+  await query.fill('Focus for 7 hours')
+  await button(body, 'Build mix').click()
+  await body.getByText('Choose between 1 minute and 6 hours.', { exact: true }).waitFor()
+  await query.fill('Road trip for 27 minutes, no repeats from the last week')
+  await button(body, 'Build mix').click()
+  await body.getByText('On the road / 27 min / No repeats · 7 days', { exact: true }).waitFor()
+  // The journal contains the first track. The second keeps its original title and artist.
+  await body.locator('.senseTracks strong').first().waitFor()
+  assert.deepEqual(await body.locator('.senseTracks strong').allTextContents(), ['Звук · Настройки'])
+  const notes = await body.locator('.senseTracks small').allTextContents()
+  assert.doesNotMatch(notes.join(' '), /[а-яё]/i)
   await p.keyboard.press('Escape')
   await p.locator('.senseBody').waitFor({ state: 'hidden' })
   await button(p, 'Open Replay').click()
@@ -208,7 +221,7 @@ async function englishCards(p) {
   assert.doesNotMatch(description, /[а-яё]/i)
   await p.keyboard.press('Escape')
   await canvas.waitFor({ state: 'hidden' })
-  console.log('PASS English scenes and Replay, original period keys and no metadata in the poster')
+  console.log('PASS English Sense input, errors and matching, Replay with original period keys and no metadata in the poster')
 }
 
 async function confirmMetadata(p) {

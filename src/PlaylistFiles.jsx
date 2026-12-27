@@ -7,7 +7,7 @@ import { writer } from './storage.mjs'
 
 const fileMap = (files) => new Map(files.filter((t) => t.file).map((t) => [t.file, t]))
 const countMessage = (added, total) =>
-  added + ' из ' + total + (added < total ? ' · пропущено ' + (total - added) : '')
+  added + tr(' из ') + total + (added < total ? tr(' · пропущено ') + (total - added) : '')
 
 export function PlaylistFiles({ files, lists, saveList, notice }) {
   const [dialog, open] = useState(false)
@@ -32,7 +32,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
         const result = await call('playlistExport', { format, keys })
         if (!result) return
         open(false)
-        notice('Сохранено ' + countMessage(result.count, list.tracks.length))
+        notice(tr('Сохранено ') + countMessage(result.count, list.tracks.length))
       } else {
         const result = await call('playlistImport')
         if (!result) return
@@ -41,9 +41,9 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
           return fail(tr("Совпадений нет. Добавьте исходные записи в «Мои файлы» и повторите импорт."))
         saveList(result.title, rows)
         notice(
-          'Добавлено в «' +
+          tr('Добавлено в «') +
             result.title +
-            '» · ' +
+            tr('» · ') +
             countMessage(rows.length, result.keys.length + result.skipped),
         )
       }
@@ -70,7 +70,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
       </div>
       {!dialog &&
         (error ? (
-          <p role="alert">{error}</p>
+          <p role="alert">{tr(error)}</p>
         ) : (
           <p className="muted" role="status">
             {busy
@@ -111,7 +111,7 @@ export function PlaylistFiles({ files, lists, saveList, notice }) {
             </select>
           </label>
           <p>{tr("Плейлист сохранит пути к локальным файлам. Для записей на другом диске в нём будет полный путь.")}</p>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{tr(error)}</p>}
           <Button primary disabled={busy || !list?.tracks.length} onClick={() => perform(true)}>
             {busy ? tr("Сохраняем…") : tr("Сохранить как…")}
           </Button>

@@ -41,25 +41,130 @@ export function saveScenario(settings, name, input) {
 }
 
 const moods = [
-  ['train', /трениров\p{L}*|пробеж\p{L}*|бег\p{L}*|спорт\p{L}*|разминк\p{L}*|зал[ае]?/u],
-  ['focus', /работ\p{L}*|уч[её]б\p{L}*|концентрац\p{L}*|фокус\p{L}*|кодинг\p{L}*/u],
-  ['road', /дорог\p{L}*|поездк\p{L}*|машин\p{L}*|рул[её]м|вождени\p{L}*/u],
-  ['evening', /вечер\p{L}*|сон|сна|сном|отдых\p{L}*|ноч\p{L}*/u],
+  ['train', /трениров\p{L}*|пробеж\p{L}*|бег\p{L}*|спорт\p{L}*|разминк\p{L}*|зал[ае]?|work ?out|training|running|run|sports?|gym|warm up|exercise/u],
+  ['focus', /работ\p{L}*|уч[её]б\p{L}*|концентрац\p{L}*|фокус\p{L}*|кодинг\p{L}*|work(?:ing)?|stud(?:y|ying)|concentrat(?:ion|e)|focused work|focus(?:ing|ed)?|coding/u],
+  ['road', /дорог\p{L}*|поездк\p{L}*|машин\p{L}*|рул[её]м|вождени\p{L}*|road(?: trip)?|trip|car|driv(?:e|ing)|commut(?:e|ing)/u],
+  ['evening', /вечер\p{L}*|сон|сна|сном|отдых\p{L}*|ноч\p{L}*|evening|sleep(?:ing)?|rest(?:ing)?|night|bedtime/u],
 ]
 // Match tags in both languages, without guessing genre or vocals from the waveform.
 const tags = [
   ['джаз', /джаз\p{L}*|jazz/u],
   ['рок', /рок[ау]?|rock/u],
-  ['рэп', /рэп[ау]?|реп[ау]?|rap|hip hop|хип хоп/u],
+  ['рэп', /рэп[ау]?|реп[ау]?|rap|hip ?hop|хип хоп/u],
   ['поп', /попса|поп|pop/u],
   ['эмбиент', /эмбиент\p{L}*|ambient/u],
   ['электроника', /электрон\p{L}*|electron\p{L}*/u],
   ['классика', /классик\p{L}*|классическ\p{L}*|classical/u],
   ['лоу-фай', /лоу? ?фай|lo ?fi/u],
-  ['инструментал', /инструментал\p{L}*|instrumental/u],
+  ['инструментал', /инструментал\p{L}*|instrumentals?/u],
 ]
 const words = (re) => new RegExp('(?:^|\\s)(' + re.source + ')(?=\\s|$)', 'u')
 const styles = tags.map(([label, pattern]) => ({ label, match: words(pattern) }))
+
+// Keep query language independent from the display language. Persist the original query only.
+const filler = new Set((
+  'на для из мои моих только мне в по и музыку музыка треки треков песен песни подбери собери включи хочу микс плейлист с под перед во время за жанр ' +
+  'a an the me for of to i want my only in on during and music tracks songs play make mix playlist with genre at by please'
+).split(' '))
+
+const durationWords = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40,
+  fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+}
+
+const repeatRule = new RegExp(
+  '(?:^|\\s)(?:без (?:повторов|недавних)|(?:no|without) (?:repeats?|repeating (?:tracks|songs)|recent(?: tracks| songs| plays)?))' +
+  '(?:(?: (?:за|for|in|from|within|over))?(?: the)?(?: last| past| previous)?' +
+  '(?: (\\d+|a|' + Object.keys(durationWords).join('|') + '))? ' +
+  '(сутки|день|дня|дней|неделю|месяц|days?|weeks?|months?))?(?=\\s|$)', 'gu',
+)
+
+function timing(text, spec, now) {
+  function deadline(hour, minutes, suffix) {
+    if (spec.end || (suffix && !number(+hour, 1, 12))) throw Error('Проверьте время окончания.')
+    const h = suffix ? (+hour % 12) + (suffix === 'pm' ? 12 : 0) : +hour
+    spec.end = deadlineAt(String(h).padStart(2, '0') + ':' + minutes, now)
+    if (!spec.end) throw Error('Проверьте время окончания.')
+    return ' '
+  }
+  text = text
+    .replace(/(?<!\p{L})(?:до|к|until|till|by|end at|finish at)\s*(\d{1,2}):(\d\d)(?:\s*(am|pm))?(?![\p{L}\d])/gu,
+      (_, h, m, suffix) => deadline(h, m, suffix))
+    .replace(/\b(?:until|till|by|end at|finish at)\s+(\d{1,2})\s*(am|pm)\b/gu,
+      (_, h, suffix) => deadline(h, '00', suffix))
+  if (/\d\s*:\s*\d/.test(text)) throw Error('Проверьте время окончания.')
+  text = text
+    .replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[ -](one|two|three|four|five|six|seven|eight|nine)(?= (?:minutes?|mins?)\b)/gu,
+      (_, tens, units) => String(durationWords[tens] + durationWords[units]))
+    .replace(/\b([a-z]+)(?=(?: and a half)? (?:hours?|hrs?|minutes?|mins?)\b)/gu,
+      (word) => Object.hasOwn(durationWords, word) ? String(durationWords[word]) : word)
+    .replace(/\b(\d+) (?:and a half hours?|hours? and a half)\b/gu, '$1 hours 30 minutes')
+  let duration = 0, explicit = false
+  text = text.replace(/(?<![\p{L}\d])(?:полтора часа|полчаса|(?<!\d )час|an? hour and a half|half (?:an? )?hour|an? hour)(?!\p{L})/gu,
+    (phrase) => {
+      explicit = true
+      duration += phrase === 'полтора часа' || phrase.endsWith('and a half') ? 90
+        : phrase === 'полчаса' || phrase.startsWith('half ') ? 30 : 60
+      return ' '
+    })
+  text = text.replace(/(?<!\d)(-?\d+(?:[.,]\d+)?)[ -]*(час\p{L}*|ч|минут\p{L}*|мин|м|hours?|hrs?|h|minutes?|mins?|m)(?!\p{L})/gu,
+    (_, amount, unit) => {
+      const n = Number(amount.replace(',', '.')) * (/^[чh]/.test(unit) ? 60 : 1)
+      if (!number(n, 0, 360)) throw Error('Выберите от 1 минуты до 6 часов.')
+      explicit = true
+      duration += n
+      return ' '
+    })
+  if (spec.end && explicit) throw Error('Укажите длительность или время окончания.')
+  if (explicit) spec.minutes = duration
+  if (spec.end) spec.minutes = (spec.end - now) / 60000
+  if (spec.minutes < 1 || spec.minutes > 360 || (!spec.end && !Number.isInteger(spec.minutes)))
+    throw Error('Выберите от 1 минуты до 6 часов.')
+  return text
+}
+
+function tempoRange(text, spec) {
+  text = text.replace(/(?<![\p{L}\d])(?:(?:от|from|between)\s*)?(\d+)\s*(?:-|–|—|до|to|and)\s*(\d+)\s*(?:bpm|ударов)(?!\p{L})/u, (_, a, b) => {
+    spec.min = Number(a)
+    spec.max = Number(b)
+    if (spec.min < 30 || spec.max > 300 || spec.min > spec.max) throw Error('Проверьте диапазон BPM.')
+    return ' '
+  }).replace(/(?<![\p{L}\d])(до|от|около|up to|at most|at least|from|around|about|under|below|above|over)?\s*(\d+)\s*(?:bpm|ударов)(?!\p{L})/u, (_, mode, n) => {
+    const bpm = Number(n)
+    if (spec.min || !number(bpm, 30, 300)) throw Error('Укажите темп от 30 до 300 BPM.')
+    const near = ['около', 'around', 'about'].includes(mode)
+    const below = mode === 'under' || mode === 'below'
+    const above = mode === 'above' || mode === 'over'
+    if ((below && bpm === 30) || (above && bpm === 300)) throw Error('Проверьте диапазон BPM.')
+    spec.min = below || ['до', 'up to', 'at most'].includes(mode) ? 0
+      : above ? bpm + 1 : near ? Math.max(30, bpm - 5) : bpm
+    spec.max = above || ['от', 'at least', 'from'].includes(mode) ? 0
+      : below ? bpm - 1 : near ? Math.min(300, bpm + 5) : bpm
+    return ' '
+  })
+  if (words(/bpm|ударов/).test(text)) throw Error('Проверьте диапазон BPM.')
+  return text
+}
+
+function genresIn(text, spec) {
+  // Parse left to right so "no pop or rap" excludes both, regardless of tag order.
+  const genre = new RegExp('(?:^|\\s)(?:(без|no|without|excluding|except|or|and|и|или)\\s+)?(' +
+    tags.map(([, pattern]) => pattern.source).join('|') + ')(?=\\s|$)', 'gu')
+  let previousExclusion = -1
+  return text.replace(genre, (phrase, prefix, token, offset) => {
+    const style = styles.find((s) => s.match.test(token))
+    const negative = ['без', 'no', 'without', 'excluding', 'except'].includes(prefix) ||
+      (previousExclusion === offset && ['and', 'or', 'и', 'или'].includes(prefix))
+    previousExclusion = negative ? offset + phrase.length : -1
+    const list = negative ? spec.exclude : spec.include
+    if ((negative ? spec.include : spec.exclude).includes(style.label))
+      throw Error('Один и тот же жанр включён и исключён. Уточните запрос.')
+    if (!list.includes(style.label)) list.push(style.label)
+    return ' '
+  })
+}
 
 export function parseSense(input, settings = {}, now = Date.now()) {
   let text = clean(input.query).toLowerCase().replace(/ё/g, 'е')
@@ -69,75 +174,44 @@ export function parseSense(input, settings = {}, now = Date.now()) {
     minutes: Number(input.minutes), liked: !!input.liked, days: Number(settings.noRepeat) || 0,
     include: [], exclude: [], terms: [], min: 0, max: 0,
   }
-  text = text.replace(/[«"]([^»"]+)[»"]/gu, (_, term) => {
+  text = text.replace(/[«“"]([^»”"]+)[»”"]/gu, (_, term) => {
     spec.terms.push(normalize(term))
     return ' '
   })
-  text = text.replace(/(?:до|к)\s*(\d{1,2}:\d\d)/u, (_, time) => {
-    spec.end = deadlineAt(time.padStart(5, '0'), now)
-    if (!spec.end) throw Error('Проверьте время окончания.')
-    return ' '
-  })
-  let duration = 0, explicit = false
-  text = text.replace(/полтора\s+часа|полчаса|час(?=\s|$|,)|(\d+)\s*(час\p{L}*|ч|минут\p{L}*|мин|м)(?!\p{L})/gu,
-    (phrase, amount, unit) => {
-      explicit = true
-      duration += amount ? Number(amount) * (unit[0] === 'ч' ? 60 : 1)
-        : phrase === 'полчаса' ? 30 : phrase === 'час' ? 60 : 90
-      return ' '
-    })
-  if (spec.end && explicit) throw Error('Укажите длительность или время окончания.')
-  if (explicit) spec.minutes = duration
-  if (spec.end) spec.minutes = (spec.end - now) / 60000
-  if (spec.minutes < 1 || spec.minutes > 360 || (!spec.end && !Number.isInteger(spec.minutes)))
-    throw Error('Выберите от 1 минуты до 6 часов.')
-  text = text.replace(/(?:от\s*)?(\d+)\s*(?:-|–|—|до)\s*(\d+)\s*(?:bpm|ударов)/iu, (_, a, b) => {
-    spec.min = Number(a)
-    spec.max = Number(b)
-    if (spec.min < 30 || spec.max > 300 || spec.min > spec.max) throw Error('Проверьте диапазон BPM.')
-    return ' '
-  }).replace(/(до|от|около)?\s*(\d+)\s*(?:bpm|ударов)/iu, (_, mode, n) => {
-    const bpm = Number(n)
-    if (!number(bpm, 30, 300)) throw Error('Укажите темп от 30 до 300 BPM.')
-    spec.min = mode === 'до' ? 0 : bpm - (mode === 'около' ? 5 : 0)
-    spec.max = mode === 'от' ? 0 : bpm + (mode === 'около' ? 5 : 0)
-    return ' '
-  })
-  text = normalize(text)
-  text = text.replace(/без (?:повторов|недавних)(?: за (сутки|день|неделю|месяц))?/u, (_, term) => {
-    spec.days = Math.max(spec.days, term === 'месяц' ? 30 : term === 'неделю' ? 7 : 1)
+  text = normalize(tempoRange(timing(text, spec, now), spec))
+  text = text.replace(repeatRule, (_, amount, term = '') => {
+    const count = amount === 'a' || !amount ? 1 : durationWords[amount] ?? Number(amount)
+    const days = count *
+      (/^(месяц|month)/.test(term) ? 30 : /^(неделю|week)/.test(term) ? 7 : 1)
+    if (!number(days, 1, 365)) throw Error('Выберите срок без повторов от 1 до 365 дней.')
+    spec.days = Math.max(spec.days, days)
     return ' '
   })
   if (settings.privateMode) spec.days = 0
-  if (/без (слов|вокала)/u.test(text)) text = text.replace(/без (слов|вокала)/u, 'инструментал')
-  if (/любим\p{L}*|понравивш\p{L}*/u.test(text)) {
+  text = text.replace(/(?:^|\s)(?:без (?:слов|вокала)|(?:no|without) (?:vocals?|lyrics|words)(?: (?:or|and) (?:vocals?|lyrics|words))?)(?=\s|$)/gu, ' инструментал')
+  text = text.replace(/(?:^|\s)(?:любим\p{L}*|понравивш\p{L}*|liked|favou?rites?)(?=\s|$)/gu, () => {
     spec.liked = true
-    text = text.replace(/любим\p{L}*|понравивш\p{L}*/gu, ' ')
-  }
+    return ' '
+  })
+  text = text.replace(/(?:^|\s)(?:для меня|for me|personal)(?=\s|$)/u, () => {
+    spec.scene = 'personal'
+    return ' '
+  })
   for (const [scene, pattern] of moods) {
     if (!words(pattern).test(text)) continue
     spec.scene = scene
     text = text.replace(words(pattern), ' ')
     break
   }
-  if (/спокойн\p{L}*|медленн\p{L}*|расслаб\p{L}*/u.test(text)) {
+  text = text.replace(/(?:^|\s)(?:спокойн\p{L}*|медленн\p{L}*|расслаб\p{L}*|calm|slow|relax(?:ing)?|chill|quiet)(?=\s|$)/gu, () => {
     if (spec.scene === 'personal') spec.scene = 'evening'
-    text = text.replace(/спокойн\p{L}*|медленн\p{L}*|расслаб\p{L}*/gu, ' ')
-  }
-  if (/бодр\p{L}*|энергич\p{L}*|быстр\p{L}*/u.test(text)) {
+    return ' '
+  })
+  text = text.replace(/(?:^|\s)(?:бодр\p{L}*|энергич\p{L}*|быстр\p{L}*|energetic|upbeat|fast)(?=\s|$)/gu, () => {
     if (spec.scene === 'personal') spec.scene = 'train'
-    text = text.replace(/бодр\p{L}*|энергич\p{L}*|быстр\p{L}*/gu, ' ')
-  }
-  for (const style of styles) {
-    text = text.replace(style.match, (matched, token, position, source) => {
-      const before = source.slice(0, position)
-      const excluded = /(?:^|\s)без\s*$/u.test(before)
-      spec[excluded ? 'exclude' : 'include'].push(style.label)
-      return ' '
-    })
-  }
-  const filler = new Set('на для из мои моих только мне в по и музыку музыка треки треков песен песни подбери собери включи хочу микс плейлист с под перед во время за жанр'.split(' '))
-  if (spec.exclude.length) filler.add('без')
+    return ' '
+  })
+  text = genresIn(normalize(text), spec)
   spec.terms.push(...text.split(/\s+/).filter((term) => term && !filler.has(term)))
   return spec
 }

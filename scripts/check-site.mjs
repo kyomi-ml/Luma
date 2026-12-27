@@ -13,7 +13,7 @@ const assets = new Map([
 const live = process.argv.includes('--live')
 const host = live ? 'https://music.yukihoshi.online' : 'https://noctlume.invalid'
 const repo = 'https://github.com/kyomi-ml/noctlume'
-const version = '2.0.0'
+const version = '2.1.0'
 const errors = []
 const files = new Map()
 

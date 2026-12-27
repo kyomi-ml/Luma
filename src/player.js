@@ -1,5 +1,7 @@
 import './host'
 import { createListening } from './listening.mjs'
+import { directTransport } from './directTransport.mjs'
+import { tr } from './uiText.mjs'
 import { writer, storedValue } from './storage.mjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fresh, fingerprint } from './library.mjs'
@@ -95,9 +97,69 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const localEq = deviceEq(output, baseEq)
   const eq = specific || localEq
   const adjusted = profile !== undefined ? { ...eq, profile } : eq
+  const [direct, setDirect] = useState(null)
+  const [native] = useState(() => directTransport(window.music,
+    (state) => event.current.directUpdate(state),
+    (state, reason, error) => event.current.directExit(state, reason, error)))
+  const nativeStarted = useRef(false)
+  function directUpdate(state) {
+    setDirect(state)
+    if (!state.playing) return listening.pause()
+    if (!nativeStarted.current) {
+      nativeStarted.current = true
+      if (!settings.privateMode && !privateTrack) {
+        listening.begin(state.track.id, 'WASAPI Direct')
+        record(state.track, 'WASAPI Direct')
+      }
+    } else listening.resume()
+  }
+  function directExit(state, reason, error) {
+    listening.end()
+    const time = reason === 'ended' ? 0 : state.elapsed
+    point.current = resume.current = { id: state.track.id, time }
+    lastStart.current = null
+    startedSource.current = null
+    setElapsed(time)
+    setPlaying(false)
+    setDirect(null)
+    if (sleep === 'track') setSleep(null)
+    if (state.levelEdited && state.volume < volume) setVolume(state.volume)
+    if (reason === 'failed') notice(tr(error.message))
+    if (reason === 'lost') notice(tr('WASAPI Direct остановлен. Проверьте устройство вывода.'))
+    if (reason === 'ended') notice(tr('Запись завершена. WASAPI Direct отключён.'))
+  }
+  function startDirect() {
+    if (!active?.file || loading || goal || !device?.id || native.current() || engine.diagnostics()?.output) return
+    serial.current++
+    engine.pause()
+    listening.end()
+    prepared.current = null
+    analysis.current = null
+    setLoop({})
+    setPlaying(false)
+    nativeStarted.current = false
+    const at = (lastStart.current === active.id ? engine.current.currentTime
+      : resume.current?.id === active.id ? resume.current.time : elapsed) || 0
+    native.start(active,device.id,at,volume)
+  }
+  useEffect(() => {
+    const close = () => native.stop()
+    const off = window.music.events(native.event)
+    window.addEventListener('pagehide', close)
+    return () => {
+      off()
+      window.removeEventListener('pagehide', close)
+      close()
+    }
+  }, [native])
+  useEffect(() => {
+    const current = native.current()
+    if (current && (active?.file !== current.track.file || active?.id !== current.track.id)) native.stop()
+  }, [active?.file, active?.id])
   const sound = useRef()
   sound.current = settings.outputSound || {}
   function setDevice(next) {
+    if (native.current() && native.current().device !== next.id) native.stop('lost')
     const target = outputLevel(settings, next, volume, beforeMute)
     identify(next)
     storeVolume(target.volume)
@@ -129,6 +191,10 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   }
   function setVolume(value) {
     if (!Number.isFinite(value)) return
+    if (native.current()) {
+      if (native.current().loading) return native.stop()
+      return native.command('gain', value)
+    }
     const level = Math.min(1, Math.max(0, value))
     if (level) updateOutput({ volume: level })
     else if (volume) saveVolume(volume)
@@ -166,7 +232,9 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     const checkpoint = () => {
       listening.save()
       if (settings.resume === false || !active) point.current = null
-      else if (duration && lastStart.current === active.id) {
+      else if (native.current()) {
+        point.current = { id: active.id, time: native.current().elapsed }
+      } else if (duration && lastStart.current === active.id) {
         const t = engine.current.currentTime
         if (Number.isFinite(t) && t >= 0) point.current = { id: active.id, time: t >= duration - 1 ? 0 : t }
       }
@@ -178,7 +246,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       writer.put(patch)
     }
     checkpoint()
-    const timer = playing ? setInterval(checkpoint, 2000) : null
+    const timer = playing || direct?.playing ? setInterval(checkpoint, 2000) : null
     window.addEventListener('checkpoint', checkpoint)
     return () => {
       clearInterval(timer)
@@ -191,6 +259,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     playing,
     active?.id,
     duration,
+    direct?.playing,
     privateTrack,
     settings.privateMode,
     settings.resume,
@@ -335,6 +404,10 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const interrupted = useRef(null)
   async function play(list, i = 0, radio = false, transition = false, restoreAt = null) {
     if (!list[i]) return
+    if (native.current()) {
+      native.stop()
+      if (transition) return
+    }
     if (list !== finiteQueue.current) {
       finiteQueue.current = null
       setGoal(null)
@@ -447,6 +520,11 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     }
   }
   async function toggle() {
+    const current = native.current()
+    if (current) {
+      if (current.loading) return native.stop()
+      return native.command(current.playing ? 'pause' : 'play')
+    }
     if (loading) {
       serial.current++
       engine.pause()
@@ -509,6 +587,11 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     return () => clearTimeout(timer)
   }, [playing, loading, offerKey, canSuggest])
   async function step(delta = 1, automatic = false) {
+    if (native.current()) {
+      if (automatic) return
+      if (delta < 0 && native.current().elapsed > 4) return seek(0)
+      native.stop()
+    }
     if (automatic && sleep === 'track') {
       setSleep(null)
       setPlaying(false)
@@ -580,6 +663,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     if (!automatic) notice('Конец очереди')
   }
   function seek(t) {
+    if (native.current()) return native.command('seek', t)
     const end = Number.isFinite(engine.current.duration) ? engine.current.duration : duration
     if (!end) return
     engine.current.currentTime = Math.max(0, Math.min(t, end))
@@ -603,20 +687,22 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     manualQueue(next.queue)
   }
   event.current = {
+    directUpdate,
+    directExit,
     offerKey,
     duration,
     loop,
     step,
     toggle,
     seek,
-    loading,
+    loading: direct?.loading ?? loading,
     settings,
     repeat: queue === finiteQueue.current ? 0 : repeat,
     queue,
     index,
     wave,
     sleep,
-    playing,
+    playing: direct?.playing ?? playing,
   }
   useEffect(() => {
     const session = navigator.mediaSession
@@ -634,27 +720,33 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     for (const [name, fn] of Object.entries(handlers)) session?.setActionHandler(name, fn)
     for (const { audio } of engine.tracks) {
       audio.onplaying = () => {
+        if (native.current()) return audio.pause()
         if (audio === engine.current && !audio.paused) {
           listening.resume()
           setPlaying(true)
         }
       }
       audio.onwaiting = audio.onseeking = () => {
+        if (native.current()) return
         if (audio === engine.current) listening.pause()
       }
       audio.onseeked = () => {
+        if (native.current()) return
         if (audio === engine.current && !audio.paused && audio.readyState >= 3) listening.resume()
       }
       audio.onpause = () => {
+        if (native.current()) return
         if (audio === engine.current && audio.paused) {
           listening.pause()
           setPlaying(false)
         }
       }
       audio.ondurationchange = () => {
+        if (native.current()) return
         if (audio === engine.current && Number.isFinite(audio.duration)) setDuration(audio.duration)
       }
       audio.ontimeupdate = () => {
+        if (native.current()) return
         if (audio !== engine.current) return
         const e = event.current
         setElapsed(audio.currentTime)
@@ -694,6 +786,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
         }
       }
       audio.onended = () => {
+        if (native.current()) return
         if (audio === engine.current && !event.current.loading && lastStart.current)
           event.current.step(1, true)
       }
@@ -714,6 +807,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   return {
     playId,
     disconnect() {
+      if (native.current()) return native.stop('lost')
       prepared.current = null
       if (!active || interrupted.current || (!playing && !loading && !lastStart.current)) return
       const time = engine.current.currentTime || elapsed || 0
@@ -733,6 +827,9 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
         play(queue, index, wave, false, old.time)
     },
     device,
+    direct,
+    startDirect,
+    stopDirect: () => native.stop(),
     setDevice,
     rememberOutput,
     analyses,
@@ -758,7 +855,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     baseCenter,
     storeCenter,
     storeEq,
-    rate,
+    rate: direct ? 1 : rate,
     queue,
     setQueue: manualQueue,
     enqueue(item, next = false) {
@@ -790,20 +887,22 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     play,
     step,
     seek,
-    playing,
+    playing: direct?.playing ?? playing,
+    privateTrack,
     toggle,
-    loading,
-    tag,
+    loading: direct?.loading ?? loading,
+    tag: direct ? 'WASAPI Direct' : tag === 'Своя версия' || tag === 'Файл' ? tr(tag) : tag,
     reportFormat({ url, label }) {
       if (engine.current.src === url) setTag(label)
     },
-    elapsed,
-    duration,
+    elapsed: direct?.elapsed ?? elapsed,
+    duration: direct?.duration ?? duration,
     wave,
     editQueue,
-    volume,
+    volume: direct?.volume ?? volume,
     setVolume,
     toggleMute() {
+      if (direct) return setVolume(direct.volume ? 0 : direct.beforeMute)
       setVolume(volume ? 0 : beforeMute)
     },
     repeat: queue === finiteQueue.current ? 0 : repeat,
