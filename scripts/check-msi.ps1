@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Path,
-    [Parameter(Mandatory)] [string] $Portable
+    [Parameter(Mandatory)] [string] $Portable,
+    [switch] $CheckPlayer,
+    [string] $Previous
 )
 
 $ErrorActionPreference = 'Stop'
@@ -127,15 +129,37 @@ Assert-NoMsiRegistration
 $token = [Guid]::NewGuid().ToString('N')
 $neighbor = Join-Path $folder "unrelated-$token.txt"
 
+function Test-InstalledPlayer([string] $Phase, [string] $PlayerVersion) {
+    if (!$CheckPlayer) { return }
+    node (Join-Path $PSScriptRoot 'check-installed.mjs') $app $PlayerVersion "installer-$token" $Phase
+    if ($LASTEXITCODE) { throw "Installed player test failed on $Phase." }
+}
+
+$phase = 'first'
+if ($Previous) {
+    $prior = Get-Item -LiteralPath $Previous
+    if ($prior.Name -cne 'noctlume-2.1.0-x64.msi' -or [version]$version -le [version]'2.1.0' -or
+        (Get-FileHash -LiteralPath $prior.FullName).Hash -ine 'b548add1ac1ed6cfd017abc00dd1bc21b2014c10986313bee4876105889c5dfb') {
+        throw 'Expected an upgrade from the original 2.1.0 MSI.'
+    }
+    Invoke-MsiCheck i $prior.FullName
+    if ((Get-FileHash -LiteralPath $app).Hash -ine 'fd6a340c7f6d325026ea731910217dbe02eeed4983e2dc7f64dd2f3bd02309ef') {
+        throw 'Previous player differs from 2.1.0 Portable.'
+    }
+    Test-InstalledPlayer first '2.1.0'
+    $phase = 'upgrade'
+}
 Invoke-MsiCheck i $msi.FullName
 try {
     Assert-Installation
+    Test-InstalledPlayer $phase $version
     Write-Output "PASS noctlume $version per-user installation, Portable SHA-256, registry and Start menu"
     [IO.File]::WriteAllText($neighbor, $token)
     Remove-Item -LiteralPath $app
     Assert-Absent @($app)
     Invoke-MsiCheck fp $msi.FullName
     Assert-Installation
+    Test-InstalledPlayer restart $version
     Write-Output 'PASS Windows Installer restored the missing executable byte for byte'
 } finally {
     Invoke-MsiCheck x $product

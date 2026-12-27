@@ -81,6 +81,8 @@ Get-FileHash -LiteralPath './release/noctlume-2.1.0-Portable.exe' -Algorithm SHA
 
 ### MSI
 
+Для выпуска 2.1.0 скачайте [исходники с инструментами сборки MSI](https://github.com/kyomi-ml/noctlume/archive/cca3c937212c02af4c43fc231e06d0182445a130.zip). Установщик появился после выпуска проигрывателя. В архиве тега v2.1.0 нет описания WiX и скриптов MSI. Для этой версии выполняйте все шаги из корня распакованного архива с инструментами.
+
 После сборки Portable выполните `pwsh -NoProfile -File ./scripts/build-msi.ps1`. Получится `release/noctlume-2.1.0-x64.msi` со встроенным плеером. Скрипту нужны Windows x64, PowerShell 7 и среда .NET 8 или новее. При первом запуске он загрузит WiX и расширение интерфейса в кэш проекта и проверит SHA-256. [Подробности и испытания в GitHub Actions](../installer/README.md).
 
 ### Setup

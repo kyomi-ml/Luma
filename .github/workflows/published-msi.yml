@@ -1,0 +1,52 @@
+name: Проверка опубликованной версии Windows
+on:
+  workflow_dispatch:
+    inputs:
+      sha256:
+        description: SHA-256 опубликованного MSI текущей версии
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  public-msi:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.0'
+      - run: npm.cmd ci --ignore-scripts --no-audit --no-fund
+      - name: Fetch and match the actual published installer and player
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSI_HASH: ${{ inputs.sha256 }}
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($v -notmatch '^\d+\.\d+\.\d+$' -or $env:MSI_HASH -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid version or hash' }
+          $app = "noctlume-$v-Portable.exe"
+          $msi = "noctlume-$v-x64.msi"
+          gh release download "v$v" --pattern $app --pattern $msi --pattern SHA256SUMS.txt --dir release
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath "release/$msi").Hash -ne $env:MSI_HASH) { throw 'MSI mismatch' }
+          $sums = Get-Content -LiteralPath release/SHA256SUMS.txt
+          foreach ($file in @($msi,$app)) {
+            $digest = (Get-FileHash -LiteralPath "release/$file").Hash.ToLowerInvariant()
+            if ($sums -cnotcontains "$digest  $file") { throw 'SHA256SUMS mismatch' }
+          }
+          if ([version]$v -gt [version]'2.1.0') {
+            gh release download v2.1.0 --pattern 'noctlume-2.1.0-x64.msi' --dir release
+            if ($LASTEXITCODE) { throw 'Missing upgrade baseline' }
+          }
+          "APP_VERSION=$v" >> $env:GITHUB_ENV
+      - name: Install, start, verify the profile, repair, reopen and uninstall
+        run: |
+          $v = $env:APP_VERSION
+          $options = @{}
+          if ([version]$v -gt [version]'2.1.0') { $options.Previous = 'release/noctlume-2.1.0-x64.msi' }
+          ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -Portable "release/noctlume-$v-Portable.exe" -CheckPlayer @options
