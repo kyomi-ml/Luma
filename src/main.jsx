@@ -1,6 +1,7 @@
 import { tr, selectLanguage, trStatus, uiLocale } from './uiText.mjs'
 import { coverUrl } from './host'
 import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
+import { filterTracks, matchesFilter } from './filterTracks.mjs'
 import { useListView } from './views'
 import { canIndex, otherLayout } from './librarySearch.mjs'
 import { activeSlot, sharedTracks } from './playlistView.mjs'
@@ -885,20 +886,6 @@ function App({ warning }) {
     return () => { live = false }
   }, [files, localCatalog, indexed, localQuery])
   const indexPending = indexed && (hit?.files !== files || hit.text !== localQuery)
-  // Restore focus and scroll once the saved search actually has rows to focus.
-  const { remember, focusIn, trackWindow } = useListView(
-    main,
-    route,
-    filter,
-    setFilter,
-    pageSize,
-    setPageSize,
-    tab,
-    setTab,
-    busy || indexPending,
-    content,
-    error,
-  )
   const localMatches = useMemo(() => {
     if (localQuery === null || indexPending) return []
     return indexed ? hit.items : localCatalog.search(category, localQuery)
@@ -936,17 +923,54 @@ function App({ warning }) {
     }[page] ||
     details?.tracks ||
     []
+  // The files filter is substring-based, unlike full-text search. Interrupt
+  // a long scan when the user types again, navigates or changes metadata.
+  const scanFilter = useMemo(() =>
+    page === 'files' && filter && rows.length >= 10000 ? { rows, filter, resolve } : null,
+    [page, rows, filter, settings.originals, choices, db.tracks, custom, localIndex],
+  )
+  const [filtered, setFiltered] = useState(null)
+  const filtering = !!scanFilter && filtered?.request !== scanFilter
+  useEffect(() => {
+    if (!scanFilter) {
+      setFiltered(null)
+      return
+    }
+    const controller = new AbortController()
+    filterTracks(scanFilter.rows, scanFilter.filter, scanFilter.resolve, { signal: controller.signal }).then(
+      (items) => {
+        if (items && !controller.signal.aborted) setFiltered({ request: scanFilter, items })
+      },
+    )
+    return () => controller.abort()
+  }, [scanFilter])
+  // Restore focus and scroll once the saved search actually has rows to focus.
+  const { remember, focusIn, trackWindow } = useListView(
+    main,
+    route,
+    filter,
+    setFilter,
+    pageSize,
+    setPageSize,
+    tab,
+    setTab,
+    busy || indexPending || filtering,
+    content,
+    error,
+  )
   const { visible, slots } = useMemo(() => {
+    if (scanFilter) return { visible: filtering ? [] : filtered.items }
     if (!filter || gridSearch) return { visible: rows }
     // Imported repeats can reference the very same object. Remember their original slots.
+    const query = filter.toLowerCase()
     const slots = page === 'list' ? [] : null
     const visible = rows.filter((t, i) => {
-      if (!match(resolve(t), filter)) return false
+      if (!matchesFilter(resolve(t), query)) return false
       slots?.push(i)
       return true
     })
     return { visible, slots }
-  }, [page, rows, filter, gridSearch, settings.originals, choices, db.tracks, custom, localIndex])
+  }, [page, rows, filter, gridSearch, settings.originals, choices, db.tracks, custom, localIndex, filtered, scanFilter, filtering])
   const heading = page === 'shared' ? sharedList?.title : tr(titles[page]) || details?.title || route.title
   const isQueue = page === 'queue'
   const { playable, positions } = useMemo(() => {
@@ -1776,7 +1800,7 @@ function App({ warning }) {
                 {libraryBusy && page === 'likes'
                   ? tr("Загрузка…")
                   : page === 'search' || filter
-                    ? indexPending || (busy && source !== 'На устройстве')
+                    ? filtering || indexPending || (busy && source !== 'На устройстве')
                       ? tr("Ищу музыку…")
                       : tr("Ничего не найдено")
                     : page === 'files'
