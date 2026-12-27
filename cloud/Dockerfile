@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim
 WORKDIR /app
 RUN mkdir /data && chown node:node /data
-COPY --chown=node:node server.mjs store.mjs auth.mjs input.mjs uploads.mjs admin.mjs container.mjs ./
+COPY --chown=node:node server.mjs store.mjs auth.mjs input.mjs uploads.mjs admin.mjs diagnostics.mjs verify-backup.mjs container.mjs ./
 USER node
 ENV NOCTLUME_DATA=/data PORT=8787
 VOLUME ["/data"]

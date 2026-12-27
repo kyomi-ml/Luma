@@ -6,4 +6,6 @@
 !input.mjs
 !uploads.mjs
 !admin.mjs
+!diagnostics.mjs
+!verify-backup.mjs
 !container.mjs

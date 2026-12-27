@@ -2,9 +2,10 @@
 import { Store } from './store.mjs'
 import { config } from './server.mjs'
 import { check, Problem } from './input.mjs'
+import { checkDatabase, readDatabase, status } from './diagnostics.mjs'
 
 const help =
-  'node cloud/admin.mjs invite [YANDEX_ID|-] [HOURS] | cancel INVITE_ID | invitations | users | disable YANDEX_ID | enable YANDEX_ID | revoke YANDEX_ID DEVICE_ID | check'
+  'node cloud/admin.mjs invite [YANDEX_ID|-] [HOURS] | cancel INVITE_ID | invitations | users | disable YANDEX_ID | enable YANDEX_ID | revoke YANDEX_ID DEVICE_ID | check | status | verify-backup DIRECTORY'
 function admin(db, args) {
   const [action, value, extra] = args
   switch (action) {
@@ -29,12 +30,6 @@ function admin(db, args) {
       return { ok: true }
     case 'revoke':
       return db.revoke(value, extra)
-    case 'check': {
-      const integrity = db.stmt('PRAGMA quick_check').get()
-      const links = db.stmt('PRAGMA foreign_key_check').get()
-      check(integrity.quick_check === 'ok' && !links, 500, 'corrupt', 'Проверьте резервную копию базы.')
-      return { ok: true }
-    }
     default:
       throw new Problem(400, 'usage', help)
   }
@@ -47,8 +42,21 @@ if (!args.length || args[0] === '--help') {
   let db
   try {
     check(args.length <= 3 && !args.some((a) => a.startsWith('--')), 400, 'usage', help)
-    db = new Store(config())
-    console.log(JSON.stringify(admin(db, args), null, 2))
+    const settings = config()
+    let result
+    if (args[0] === 'status' || args[0] === 'check') {
+      check(args.length === 1, 400, 'usage', help)
+      result = args[0] === 'status' ? status(settings) : readDatabase(settings.dir, checkDatabase)
+      if (!result.ok) process.exitCode = 2
+    } else if (args[0] === 'verify-backup') {
+      check(args.length === 2 && args[1].trim(), 400, 'usage', help)
+      const { verifyBackup } = await import('./verify-backup.mjs')
+      result = await verifyBackup(settings, args[1])
+    } else {
+      db = new Store(settings)
+      result = admin(db, args)
+    }
+    console.log(JSON.stringify(result, null, 2))
   } catch (e) {
     console.error(
       e instanceof Problem ? e.message : 'Операция отменена. Проверьте аргументы и каталог данных.',
