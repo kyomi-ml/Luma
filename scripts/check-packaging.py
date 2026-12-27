@@ -70,6 +70,13 @@ class Editions(unittest.TestCase):
     def supply_offline_files(self):
         put(pack.CAB, b"cab")
 
+    def test_equivalent_checkout_path_resolves_to_the_same_license_root(self):
+        # Windows temporary profiles can expose a short CWD but a long resolved filename.
+        alias = Path.cwd() / "licenses" / ".."
+        with patch.object(Path, "cwd", return_value=alias):
+            pack.build("light")
+            verify(self.light, False)
+
     def test_stale_workers_and_assets_do_not_enter_payload(self):
         for name in ("infer.cjs", "models/old.onnx", "models/tokenizer.json", "node_modules/unused/worker.node"):
             put(pack.ROOT / name, b"stale")

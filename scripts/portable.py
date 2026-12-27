@@ -110,9 +110,10 @@ def check_payload(bundle, offline):
             and license_text in notices):
         raise ValueError("Missing noctlume GPL-3.0-only notice or license text")
     normalized = notices.replace(b"\r\n", b"\n")
+    license_root = Path.cwd().resolve(strict=True) / "licenses"
     for name, expected_hash in LICENSES.items():
         path = Path("licenses") / name
-        if not path.is_file() or path.is_symlink() or path.resolve().parent != Path.cwd() / "licenses":
+        if not path.is_file() or path.is_symlink() or path.resolve().parent != license_root:
             raise ValueError(f"Expected a local license file: {name}")
         text = path.read_bytes().replace(b"\r\n", b"\n")
         if hashlib.sha256(text).hexdigest() != expected_hash or text not in normalized:
