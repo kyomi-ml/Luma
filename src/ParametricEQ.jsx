@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Power, Trash2 } from 'lucide-react'
 import { engine } from './player'
 import { Button, IconButton } from './panels'
@@ -149,6 +149,7 @@ export function ParametricEQ({ eq, change }) {
   const [selected, select] = useState(0)
   const [open, show] = useState(false)
   const editor = useRef()
+  const focusAfterResize = useRef(false)
   const rows = useMemo(() => filters(eq.peq), [eq.peq])
   const index = Math.min(selected, Math.max(0, rows.length - 1))
   const current = rows[index]
@@ -157,12 +158,17 @@ export function ParametricEQ({ eq, change }) {
   const nextHz = [1000, 120, 4000, 60, 350, 10000].find((hz) => !rows.some((row) => row.hz === hz))
   const rate = engine.diagnostics()?.rate || 48000
   const plan = useMemo(() => eqPlan(eq, rate), [eq, rate])
+  // Focus the new selection in this commit, before the next pointer or key event.
+  useLayoutEffect(() => {
+    if (!focusAfterResize.current) return
+    focusAfterResize.current = false
+    const target = rows.length ? '.peqBands [aria-pressed=true]' : '.peqBands button'
+    editor.current?.querySelector(target)?.focus()
+  }, [rows.length])
   function resize(next, pick) {
+    focusAfterResize.current = true
     select(pick)
     change({ peq: next, peqBypass: next.length ? !!eq.peqBypass : false })
-    requestAnimationFrame(() =>
-      editor.current?.querySelector('[aria-pressed=true], .peqBands button')?.focus(),
-    )
   }
   return (
     <details className="parametricEQ" ref={editor} onToggle={(e) => show(e.currentTarget.open)}>

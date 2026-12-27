@@ -265,12 +265,32 @@ await launch(
       Math.round(post.at(-1)[0] - end),
       'ms after',
     )
+    // Measure the turn in the WebView itself. Two boundingBox calls around
+    // a WebDriver round trip can straddle several frames on a busy machine.
+    await tabs.evaluate((root) => {
+      const top = () => root.querySelector('[data-glass-base]').getBoundingClientRect().y
+      root.addEventListener('pointerdown', () => {
+        window.turn = { from: top() }
+        root.addEventListener('pointerdown', () => {
+          window.turn.mid = top()
+          window.turn.moving = root.hasAttribute('data-glass-moving')
+          root.addEventListener('click', () => {
+            requestAnimationFrame(() => { window.turn.reverse = top() })
+          }, { capture: true, once: true })
+        }, { capture: true, once: true })
+      }, { capture: true, once: true })
+    })
     await click(2)
-    await p.waitForFunction(() => document.querySelector('.libraryTabs').hasAttribute('data-glass-moving'))
-    await p.waitForTimeout(70)
-    const mid = (await pill.boundingBox()).y
+    await p.waitForFunction(() => {
+      const root = document.querySelector('.libraryTabs')
+      return root.hasAttribute('data-glass-moving') &&
+        root.querySelector('[data-glass-base]').getBoundingClientRect().y < window.turn.from - 35
+    })
     await click(7)
-    const reverse = (await pill.boundingBox()).y
+    await p.waitForFunction(() => Number.isFinite(window.turn.reverse))
+    const { mid, reverse, moving: interrupted } = await p.evaluate(() => window.turn)
+    console.log('Reversal at pointerdown and next frame', mid, reverse)
+    assert(interrupted)
     assert(Math.abs(reverse - mid) < 55 && mid > targets[2].y)
     await p.waitForTimeout(78)
     await click(3)
