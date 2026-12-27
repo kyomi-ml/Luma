@@ -1,7 +1,7 @@
 import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useState } from 'react'
 import { engine } from './player'
-import { filters, maxFilters, levelMode } from './dsp.mjs'
+import { levelMode } from './dsp.mjs'
 import { Button } from './panels'
 import './signalPath.css'
 
@@ -181,57 +181,5 @@ export function SignalPath({ p, settings, integration }) {
       </p>
     </section>
     </>
-  )
-}
-
-export function ParametricEQ({ eq, change }) {
-  const rows = filters(eq.peq)
-  const set = (index, key, value) =>
-    change({ peq: rows.map((row, i) => (i === index ? { ...row, [key]: value } : row)) })
-  return (
-    <details className="parametricEQ">
-      <summary>{tr("Параметрический эквалайзер · ")}{rows.length}{tr(" из ")}{maxFilters}
-      </summary>
-      {rows.map((row, i) => (
-        <fieldset key={i}>
-          <legend>{tr("Полоса ")}{i + 1}</legend>
-          {[
-            ['hz', 'Частота', 20, 20000, 1, 'Гц'],
-            ['db', 'Усиление', -12, 12, 0.1, 'дБ'],
-            ['q', 'Добротность Q', 0.1, 12, 0.1, ''],
-          ].map(([key, title, min, max, step, unit]) => (
-            <label key={key}>
-              <span>{tr(title)}</span>
-              <input
-                aria-label={tr(title) + tr(" · полоса ") + (i + 1)}
-                type="range"
-                min={min}
-                max={max}
-                step={step}
-                value={row[key]}
-                onChange={(e) => set(i, key, +e.target.value)}
-              />
-              <output>
-                {fmt(row[key])} {tr(unit)}
-              </output>
-            </label>
-          ))}
-          <button
-            type="button"
-            className="link"
-            onClick={() => change({ peq: rows.filter((_, n) => n !== i) })}
-          >{tr("Убрать полосу ")}{i + 1}
-          </button>
-        </fieldset>
-      ))}
-      {rows.length < maxFilters && (
-        <button
-          type="button"
-          className="link"
-          onClick={() => change({ peq: [...rows, { hz: 1000, db: 0, q: 1 }] })}
-        >{tr("Добавить полосу")}</button>
-      )}
-      <small>{tr("Чем выше Q, тем уже полоса. Автоматическое предусиление учитывает усиление дополнительных полос.")}</small>
-    </details>
   )
 }

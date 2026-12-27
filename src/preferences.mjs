@@ -34,6 +34,7 @@ export function preferences(settings, eq, center) {
     throw Error('Проверьте файл настроек')
   const sound = { gains: eq.gains, bands: eq.bands }
   if (Array.isArray(eq.peq)) sound.peq = filters(eq.peq)
+  if (eq.peqBypass === true) sound.peqBypass = true
   for (const k of ['auto', 'level', 'orbit', 'limiter']) sound[k] = !!eq[k]
   if (Object.hasOwn(profiles, eq.profile)) sound.profile = eq.profile
   if (

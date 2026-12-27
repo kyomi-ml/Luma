@@ -14,6 +14,8 @@ npm.cmd run build
 node scripts/check-library-web.mjs
 node scripts/check-queue-ui.mjs
 node scripts/check-direct-web.mjs
+node scripts/check-peq.mjs
+node scripts/check-peq-web.mjs
 node scripts/check-home-web130.mjs
 node scripts/check-site.mjs
 ```

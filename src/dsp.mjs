@@ -33,12 +33,17 @@ export function filters(input) {
         f.q >= 0.1 &&
         f.q <= 12,
     )
-    .map(({ hz, db, q }) => ({ hz, db, q }))
+    .map(({ hz, db, q, enabled }) => (enabled === false ? { hz, db, q, enabled } : { hz, db, q }))
 }
 
 export function eqPlan(eq, sampleRate) {
   const gains = eq.gains.filter((_, i) => eq.bands === 12 || i % 2 === 0)
-  const peq = filters(eq.peq).filter((f) => f.hz < sampleRate / 2)
-  const headroom = Math.max(0, ...gains) + peq.reduce((n, f) => n + Math.max(0, f.db), 0)
-  return { gains, peq, preamp: eq.auto ? -headroom : eq.preamp }
+  const bands = filters(eq.peq).filter((f) => f.hz < sampleRate / 2)
+  // Keep the same preamp on both sides of a comparison. Bypassing a positive
+  // filter must not raise unrelated frequencies by the size of its boost.
+  const peq = eq.peqBypass === true ? [] : bands.filter((f) => f.enabled !== false)
+  const headroom = Math.max(0, ...gains) + bands.reduce((n, f) => n + Math.max(0, f.db), 0)
+  const recommended = headroom ? -headroom : 0
+  const manual = !eq.auto && Number.isFinite(eq.preamp) && Math.abs(eq.preamp) <= 12
+  return { gains, bands, peq, recommended, preamp: manual ? eq.preamp : recommended }
 }

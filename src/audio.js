@@ -2,6 +2,7 @@ import profiles from './profiles.json'
 import { output } from './output'
 import { measureLevel } from './soundPlan.mjs'
 import { correction, eqPlan } from './dsp.mjs'
+import { equalizerStage } from './peq.mjs'
 import { stereoStage } from './stereo.mjs'
 export const presets = {
   Ровный: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -115,9 +116,11 @@ function createGraph(tracks) {
   }
   let index = 0,
     stops = []
-  let room, plan, normalization = 'off'
+  let room, plan, equalizer, normalization = 'off'
   const exclusive = output(ctx, master)
   const configure = (eq) => {
+    plan = eqPlan(eq, ctx.sampleRate)
+    if (equalizer?.update(eq, plan)) return
     bus.disconnect()
     stops.forEach((stop) => stop())
     stops = []
@@ -159,11 +162,8 @@ function createGraph(tracks) {
       comp.release.value = 0.5
       add(ctx.createGain()).gain.value = 1.8
     }
-    plan = eqPlan(eq, ctx.sampleRate)
-    const { gains, peq, preamp } = plan
-    add(ctx.createGain()).gain.value = 10 ** (preamp / 20)
-    gains.forEach((g, i) => filter('peaking', frequencies[i * (12 / eq.bands)], g))
-    for (const { hz, db, q } of peq) filter('peaking', hz, db).Q.value = q
+    equalizer = equalizerStage(ctx, tail, eq, plan, frequencies)
+    tail = equalizer.output
     function modulate(parameter, rate, depth) {
       const osc = ctx.createOscillator(),
         gain = ctx.createGain()

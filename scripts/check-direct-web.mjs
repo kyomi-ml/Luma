@@ -35,6 +35,7 @@ function installBridge() {
     state,
     device: 'first',
     streams: 0,
+    directCommands: [],
     finish() {
       emit('directState', { session, reason: 'ended' })
     },
@@ -84,6 +85,7 @@ function installBridge() {
             fixture.streams++
             return { url: location.origin + '/fixture.wav', tag: 'Wave' }
           case 'directStart':
+            fixture.directCommands.push(['start', ...args.slice(1)])
             session = args[0]
             frame = args[3] * 48000
             gain = args[4]
@@ -93,6 +95,7 @@ function installBridge() {
               format: { device: 'Mock PCM', bits: 32, valid: 24, frames: 768, periodMs: 16, rate: 48000 },
             }
           case 'directControl':
+            fixture.directCommands.push(args.slice(1))
             if (args[0] !== session) return false
             if (args[1] === 'play') playing = true
             if (args[1] === 'pause') playing = false
@@ -174,6 +177,29 @@ async function privateSkip(page) {
   for (const key of ['journal', 'history', 'listening', 'counts']) assert.equal(state[key], undefined)
 }
 
+async function directBypass(page) {
+  await start(page)
+  const nav = page.locator('.prefsNav nav')
+  await nav.getByRole('button', { name: 'Эквалайзер', exact: true }).click()
+  await page.getByText(/WASAPI Direct обходит эффекты/).waitFor()
+  const editor = page.locator('.parametricEQ')
+  await editor.locator('summary').click()
+  await editor.getByRole('button', { name: 'Добавить полосу' }).click()
+  await editor.getByRole('slider').nth(1).press('End')
+  await page.waitForFunction(() => window.fixture.state.eq?.peq[0].db === 12)
+  assert.deepEqual(await page.evaluate(() => window.fixture.directCommands), [
+    ['start', 'wave', 'first', 0, 0.25],
+    ['play', undefined],
+  ])
+  await nav.getByRole('button', { name: 'Звук', exact: true }).click()
+  const signal = page.locator('.signalPath')
+  assert.doesNotMatch(await signal.innerText(), /PEQ/)
+  await page.locator('footer').getByRole('button', { name: 'Следующий', exact: true }).click()
+  await signal.getByText(/PEQ × 1/).waitFor()
+  assert.match(await signal.innerText(), /-12 дБ/)
+  console.log('PASS PEQ edits leave Direct untouched, then activate on the next Web Audio stream')
+}
+
 async function reconnect(page) {
   await page.evaluate(() => window.fixture.disconnect())
   await page.locator('.mainPlay[aria-label="Играть"]').waitFor()
@@ -211,6 +237,7 @@ try {
   await endWithoutSkip(page, 'ended')
   await endWithoutSkip(page, 'last')
   await privateSkip(page)
+  await directBypass(page)
   assert.deepEqual(errors, [])
   console.log('PASS Direct mute across device changes during playback and pause, explicit unmute')
   console.log('PASS Direct skip threshold, natural end, last track, private mode and Web Audio reconnect')

@@ -1,0 +1,235 @@
+.parametricEQ {
+  container: peq / inline-size;
+  margin-block: 10px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.parametricEQ summary {
+  cursor: pointer;
+  padding-block: 10px;
+  font-weight: 600;
+}
+.parametricEQ small {
+  display: block;
+  margin-top: 6px;
+  color: #c3c3c3;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.peqHeader,
+.peqActions,
+.peqBands,
+.peqValue,
+.peqWarning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.peqHeader {
+  color: #cdcdcd;
+  font-size: 13px;
+  padding-inline-end: 10px;
+}
+.peqHeader b {
+  color: var(--ink);
+  margin-left: 5px;
+}
+.peqResponse {
+  margin-block: 10px;
+  border-radius: 16px;
+  padding: 18px 24px 33px 39px;
+  background: linear-gradient(140deg, #0003, #111b);
+  box-shadow: inset 0 0 0 1px #ffffff18;
+}
+.peqPlot {
+  position: relative;
+  height: clamp(88px, 18cqi, 130px);
+}
+.peqPlot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.peqPlot svg * {
+  vector-effect: non-scaling-stroke;
+  fill: none;
+}
+.peqPlot .peqGrid {
+  stroke: #ffffff20;
+}
+.peqPlot .peqFill {
+  fill: #ffffff1b;
+}
+.peqPlot .peqLine {
+  stroke: #eee;
+  stroke-width: 1.7px;
+  stroke-linejoin: round;
+}
+.peqPlot > i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 4px #fff2,
+    0 0 14px #fff9;
+}
+.peqPlot > i[data-side] {
+  width: 7px;
+  height: 7px;
+  background: #333;
+  border: 1.5px solid #eee;
+  box-shadow: none;
+}
+.peqPlot span {
+  position: absolute;
+  font-size: 11px;
+  color: #c3c3c3;
+}
+.peqTop,
+.peqBottom {
+  right: calc(100% + 10px);
+}
+.peqTop {
+  top: -7px;
+}
+.peqBottom {
+  bottom: -7px;
+}
+.peqTick {
+  top: calc(100% + 9px);
+  transform: translateX(-50%);
+}
+.peqBands {
+  justify-content: flex-start;
+  margin-block: 12px;
+  padding-inline-end: 10px;
+}
+.peqBands > button:not(.round),
+.peqActions button[role='switch'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 18px;
+  color: #d3d3d3;
+  box-shadow: inset 0 0 0 1px #fff3;
+}
+.peqActions button[role='switch'][aria-checked='true'],
+.peqBands > button[aria-pressed='true'] {
+  background: linear-gradient(135deg, #ffffffdc, #bfbfbf);
+  color: #111;
+}
+.peqBands svg,
+.peqActions svg {
+  width: 15px;
+  height: 15px;
+}
+.parametricEQ :is(button, input, summary):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.parametricEQ fieldset {
+  margin: 0 0 8px;
+  min-width: 0;
+  padding: 6px 14px 12px;
+  border: 1px solid #ffffff24;
+  border-radius: 16px;
+}
+.parametricEQ legend {
+  margin-left: -5px;
+  padding-inline: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.peqControl {
+  display: grid;
+  grid-template-columns: minmax(108px, 1fr) minmax(0, 3fr) 98px;
+  gap: 4px 14px;
+  align-items: center;
+  margin-block: 7px;
+  font-size: 13px;
+}
+.peqControl > label {
+  color: #ddd;
+}
+.peqControl input[type='range'] {
+  width: 100%;
+  min-width: 0;
+}
+.peqValue {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 7px;
+  white-space: nowrap;
+}
+.peqValue input {
+  font: inherit;
+  color: #f6f6f6;
+  width: 67px;
+  min-height: 33px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #ffffff27;
+  background: #0003;
+  padding-inline: 8px;
+  text-align: right;
+}
+.peqValue input[aria-invalid='true'] {
+  outline: 2px dashed #ededed;
+}
+.peqControl small {
+  margin: 0;
+  grid-column: 1 / -1;
+  text-align: right;
+}
+.peqValue span {
+  color: #bababa;
+}
+.peqActions {
+  margin-top: 10px;
+}
+.peqWarning {
+  align-items: baseline;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  border-radius: 14px;
+  background: #ffffff0d;
+  border: 1px solid #ffffff29;
+}
+.peqWarning button.link {
+  height: auto;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+@container peq (max-width: 390px) {
+  .peqControl {
+    grid-template-columns: minmax(0, 1fr) 88px;
+    column-gap: 6px;
+  }
+  .peqValue {
+    grid-area: 1 / 2;
+  }
+  .peqControl input[type='range'] {
+    grid-column: 1 / -1;
+  }
+  .peqValue input {
+    width: 60px;
+  }
+  .peqPlot {
+    height: 90px;
+  }
+  .peqResponse {
+    padding-inline: 32px 19px;
+  }
+}

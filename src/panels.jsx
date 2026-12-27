@@ -8,7 +8,7 @@ import { call, engine } from './player'
 import { transcribe } from './analysis.mjs'
 import { effects, frequencies, presets, defaultEQ } from './audio'
 import { Spectrum } from './graphics'
-import { ParametricEQ } from './SignalPath'
+import { ParametricEQ } from './ParametricEQ'
 export const PagePills = createContext(false)
 export function Button({ children, icon: Icon, primary = false, ...props }) {
   return (
@@ -139,7 +139,9 @@ export function Equalizer({ player: p }) {
         </div>
         <small>{tr("Регулирует центр стереозаписи. Вместе с голосом могут измениться ударные и другие инструменты.")}</small>
       </section>
-      <Spectrum engine={engine} playing={p.playing} />
+      {p.direct ? (
+        <p role="status">{tr('WASAPI Direct обходит эффекты. Настройки EQ применятся при обычном воспроизведении.')}</p>
+      ) : <Spectrum engine={engine} playing={p.playing} />}
       <div className="bands">
         {frequencies.map((f, i) =>
           eq.bands === 12 || i % 2 === 0 ? (
