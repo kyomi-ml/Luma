@@ -49,7 +49,10 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(120)
     do {
         $player = Get-Process noctlume -ErrorAction Ignore | Where-Object {
-            $_.Path -and $_.Path.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase)
+            # The short-lived launcher has the same process name. Its path may
+            # disappear between two property reads as the child takes over.
+            $candidate = $_.Path
+            $candidate -and $candidate.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase)
         } | Select-Object -First 1
         if ($player -and $player.MainWindowHandle -ne 0) { break }
         Start-Sleep -Milliseconds 300
