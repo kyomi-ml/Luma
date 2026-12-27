@@ -1,5 +1,7 @@
 # Установка noctlume для одного пользователя Windows
 
+Локальные манифесты WinGet позволяют проверить и установить MSI конкретной версии. [Инструкция на русском](WINGET.md) · [English instructions](WINGET.en.md)
+
 ## MSI для текущего пользователя
 
 [Скачайте noctlume 2.1.1 для Windows x64 в формате MSI](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-x64.msi). Закройте плеер, в том числе в трее. Сверьте SHA-256 с [контрольными суммами выпуска](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/SHA256SUMS.txt). Пакет без подписи издателя.
