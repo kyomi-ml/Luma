@@ -28,7 +28,7 @@ import { call, engine, clock } from './player'
 import { bindNames, defaultKeys, preferences } from './preferences.mjs'
 import { localContinuation } from './queuePlan.mjs'
 import { WidgetManager } from './Widgets'
-import { sound } from './events'
+import { automaticUpdates, releaseRepo, sound } from './events'
 import { note } from './analysis.mjs'
 import profiles from './profiles.json'
 const sections = [
@@ -53,7 +53,7 @@ const topic = {
   look: 'прозрачность анимация фон обложки осциллограмма трей звуки виджеты расширения главная json язык русский английский',
   eco: 'экономичный режим память',
   connect: 'горячие клавиши управление телефон discord',
-  data: 'модели вокал перевод кэш обновления версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап',
+  data: 'модели вокал перевод кэш обновления версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub',
 }
 export function SettingsRail({ tab, select, back }) {
   const [query, filter] = useState('')
@@ -362,6 +362,69 @@ export function Tools({ p, analysis }) {
     </>
   )
 }
+function ReleaseUpdates({ settings, change }) {
+  const [checking, setChecking] = useState(false)
+  const [release, setRelease] = useState(null)
+  const [error, setError] = useState('')
+  async function check() {
+    if (checking) return
+    setChecking(true)
+    setError('')
+    setRelease(null)
+    try {
+      setRelease(await call('checkVersion'))
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setChecking(false)
+    }
+  }
+  async function open(kind) {
+    setError('')
+    try {
+      if (release?.sha256) await call('open', kind, release.latest)
+      else await call('open', 'releases')
+    } catch (e) {
+      setError(e.message)
+    }
+  }
+  return (
+    <>
+      <h3>{tr('Обновления')}</h3>
+      <Switch
+        label={tr('Проверять обновления при запуске и раз в сутки')}
+        value={automaticUpdates(settings)}
+        onChange={(updates) => change({ updates, repo: releaseRepo })}
+      />
+      <p>{tr('Плеер проверяет версию на GitHub. Загрузка и установка MSI начинаются только по вашему выбору.')}</p>
+      <div className="hrow actions">
+        <Button onClick={check} disabled={checking}>{tr('Проверить обновления')}</Button>
+        <Button onClick={() => open('releases')}>{tr('Релиз на GitHub')}</Button>
+      </div>
+      {checking && <p role="status">{tr('Проверяю обновления…')}</p>}
+      {error && <p role="alert">{trStatus(error)}</p>}
+      {release && (
+        <p role="status">
+          {release.update ? tr('Доступна версия ') + release.latest : tr('Новых версий не найдено')}
+        </p>
+      )}
+      {release?.sha256 && (
+        <>
+          <div className="hrow actions">
+            <Button primary onClick={() => open('msi')}>{tr('Скачать MSI x64')}</Button>
+            <span>noctlume {release.latest} · {Math.ceil(release.size / 1048576)}{tr(' МБ')}</span>
+          </div>
+          <p>{tr('Сверьте SHA-256 файла перед запуском. Для выхода из плеера выберите «Выйти» в меню значка noctlume в трее. Затем запустите скачанный MSI.')}</p>
+          <label className="field">
+            SHA-256
+            <input className="filter grow" readOnly value={release.sha256} onFocus={(e) => e.target.select()} />
+          </label>
+        </>
+      )}
+    </>
+  )
+}
+
 export function Preferences(props) {
   const {
     tab,
@@ -383,15 +446,6 @@ export function Preferences(props) {
     <Switch label={label} value={s[key] ?? initial} onChange={(v) => change({ [key]: v })} />
   )
   const patch = (key, v) => p.setEq({ ...p.eq, [key]: v })
-  const [result, display] = useState('')
-  const update = async () => {
-    try {
-      const v = await call('checkVersion', s.repo || '')
-      display(v.update ? tr('Доступна версия ') + v.latest : tr('Новых версий не найдено'))
-    } catch (e) {
-      display(e.message)
-    }
-  }
   const [, , Icon] = sections.find((o) => o[0] === tab)
   const profilesList = Object.keys(profiles)
   const select = (value, fn) => (
@@ -418,7 +472,7 @@ export function Preferences(props) {
           <>
             {accountView}
             {toggle(tr("Приватное прослушивание"), 'privateMode')}
-            <p>{tr("В приватном режиме не сохраняются новая история, очередь и позиция. Статус Discord отключается. Сервис Яндекса продолжает получать запросы.")}</p>
+            <p>{tr("В приватном режиме плеер не записывает новую историю, очередь и позицию. Автоматический обмен с облаком и статус Discord приостановлены. Запросы к Яндексу продолжаются.")}</p>
             {toggle(tr("Подмены и оригиналы"), 'originals')}
           </>
         )}
@@ -602,6 +656,7 @@ export function Preferences(props) {
           <>
             <h3>{tr("Приложение · ")}{manifest.version}</h3>
             {cacheView}
+            <ReleaseUpdates settings={s} change={change} />
             <h3>{tr("Локальные модели")}</h3>
             <p>{tr("Файлы проверяются по SHA-256 и доступны всем профилям этого пользователя Windows. Обработка выполняется на компьютере.")}</p>
             <ModelManager />
@@ -640,21 +695,6 @@ export function Preferences(props) {
                 }}
               >{tr("Импорт")}</Button>
             </div>
-            <h3>{tr("Обновления")}</h3>
-            {toggle(tr("Проверять обновления при запуске и раз в сутки"), 'updates', true)}
-            <p>{tr("Поиск новых версий рядом с EXE. Для онлайн-проверки укажите репозиторий с релизами GitHub.")}</p>
-            <label className="field">
-              GitHub
-              <input
-                className="filter"
-                placeholder={tr("автор/проект")}
-                value={s.repo || ''}
-                onChange={(e) => change({ repo: e.target.value })}
-              />
-            </label>
-            <Button onClick={update}>{tr("Проверить обновления")}</Button>
-            <p role="status">{trStatus(result)}</p>
-            <Button onClick={() => call('open', 'releases').catch((e) => notice(e.message))}>{tr("Скачать noctlume с GitHub")}</Button>
           </>
         )}
       </div>

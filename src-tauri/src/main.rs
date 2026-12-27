@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod distribution;
 mod island;
 mod library;
 mod playlists;
@@ -245,7 +246,8 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         }
         "open" => {
             let url = match arg {
-                "releases" => "https://github.com/kyomi-ml/noctlume/releases/latest".to_owned(),
+                "releases" | "msi" => distribution::url(arg, args[1].as_str())
+                    .ok_or("Не удалось открыть релиз. Повторите проверку обновлений.")?,
                 "login" => "https://ya.ru/device".to_owned(),
                 "report" => {
                     let id = args[1].as_str().unwrap_or("");
@@ -387,11 +389,16 @@ fn main() {
             if !root.join("webview.cab").is_file() {
                 let choice = rfd::MessageDialog::new()
                     .set_title("noctlume")
-                    .set_description("Для запуска Portable нужен Microsoft Edge WebView2. Установите его или скачайте noctlume Offline с GitHub. Открыть страницу WebView2 на сайте Microsoft?")
+                    .set_description("Для запуска noctlume нужен Microsoft Edge WebView2 Runtime. Установите Evergreen Runtime и снова откройте noctlume. Открыть страницу загрузки Microsoft?")
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show();
                 if choice == rfd::MessageDialogResult::Yes {
-                    open::that_detached("https://developer.microsoft.com/microsoft-edge/webview2/").ok();
+                    if open::that_detached("https://developer.microsoft.com/microsoft-edge/webview2/#download").is_err() {
+                        rfd::MessageDialog::new()
+                            .set_title("noctlume")
+                            .set_description("Не удалось открыть браузер. Скачайте WebView2 Runtime на странице developer.microsoft.com/microsoft-edge/webview2/")
+                            .show();
+                    }
                 }
                 return;
             }
@@ -419,12 +426,17 @@ fn main() {
             .spawn();
         return;
     }
-    let dir = PathBuf::from(env::var_os("LOCALAPPDATA").unwrap())
-        .join("nosociety-music")
-        .join("profile")
-        .join("v5");
-    fs::create_dir_all(&dir).expect("AppData");
-    tauri::Builder::default()
+    let dir = env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .map(|root| root.join("nosociety-music").join("profile").join("v5"));
+    let Some(dir) = dir.filter(|path| fs::create_dir_all(path).is_ok()) else {
+        rfd::MessageDialog::new()
+            .set_title("noctlume")
+            .set_description("Не удалось открыть папку профиля. Проверьте свободное место и доступ к %LOCALAPPDATA%\\nosociety-music. Не удаляйте папку с медиатекой.")
+            .show();
+        return;
+    };
+    let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal(app)))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Database::default())
@@ -502,6 +514,11 @@ fn main() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("noctlume");
+        .run(tauri::generate_context!());
+    if result.is_err() {
+        rfd::MessageDialog::new()
+            .set_title("noctlume")
+            .set_description("Не удалось запустить noctlume. Проверьте доступ к папке профиля и наличие Microsoft Edge WebView2 Runtime. Если ошибка повторится, запустите MSI той же версии и выберите восстановление.")
+            .show();
+    }
 }

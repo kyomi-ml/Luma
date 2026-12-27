@@ -11,7 +11,7 @@ export function HomeStart({ choose, movement }) {
     <section className="homeStart" aria-labelledby="homeStartTitle">
       <div>
         <h2 id="homeStartTitle">{tr("С чего начнём?")}</h2>
-        <p>{tr("Откройте папку с музыкой без входа или подключите Яндекс Музыку по коду.")}</p>
+        <p>{tr("Слушайте свои файлы без регистрации или войдите в Яндекс Музыку по коду. Приглашение нужно только для облака noctlume.")}</p>
       </div>
       <div className="homeStartActions">
         <Button primary icon={FolderOpen} pull={movement} onClick={() => choose('files')}>{tr("Мои файлы")}</Button>

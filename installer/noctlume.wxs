@@ -1,15 +1,15 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="noctlume (MSI)" Manufacturer="kyomi-ml" Version="$(var.Version)"
            ProductCode="$(var.ProductCode)" UpgradeCode="1104BF22-FD48-461F-9369-9BD1D4B2887C"
            Scope="perUser" InstallerVersion="500" Language="1049" Codepage="1251" Compressed="yes">
     <SummaryInformation Description="noctlume $(var.Version) for Windows x64"
                         Manufacturer="kyomi-ml" Codepage="1251" />
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <MajorUpgrade Schedule="afterInstallInitialize" MigrateFeatures="no"
                   DowngradeErrorMessage="Установлена более новая версия noctlume. Сначала удалите её через параметры Windows." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
     <Icon Id="noctlume.ico" SourceFile="$(var.Root)\public\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="noctlume.ico" />
+    <Property Id="NoctlumePayloadSha256" Value="$(var.PayloadSha256)" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/kyomi-ml/noctlume" />
     <Property Id="ARPHELPLINK" Value="https://github.com/kyomi-ml/noctlume/blob/main/installer/README.md" />
     <Launch Condition="Installed OR (VersionNT64 AND NOT ALLUSERS)"
@@ -22,26 +22,74 @@
     </Property>
     <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR NOT EXISTINGPLAYER"
             Message="В папке noctlume MSI уже есть файл noctlume.exe. Сохраните его в другом месте и повторите установку." />
-    <StandardDirectory Id="ProgramMenuFolder" />
+    <!-- A clean install or a pre-choice MSI has Start enabled and Desktop disabled.
+         AppSearch reads the previous version before RemoveExistingProducts. The
+         markers are owned by MSI components, including when a link is missing. -->
+    <Property Id="STARTMENU_SHORTCUT" Secure="yes" />
+    <Property Id="DESKTOP_SHORTCUT" Secure="yes" />
+    <Launch Condition="Installed OR ((NOT STARTMENU_SHORTCUT OR STARTMENU_SHORTCUT = &quot;0&quot; OR STARTMENU_SHORTCUT = &quot;1&quot;) AND (NOT DESKTOP_SHORTCUT OR DESKTOP_SHORTCUT = &quot;0&quot; OR DESKTOP_SHORTCUT = &quot;1&quot;))"
+            Message="Для параметров STARTMENU_SHORTCUT и DESKTOP_SHORTCUT укажите 0 или 1." />
+    <Property Id="SAVED_CHOICES" Secure="yes">
+      <RegistrySearch Id="PreviousChoices" Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI"
+                      Name="ShortcutChoices" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="SAVED_MENU" Secure="yes">
+      <RegistrySearch Id="PreviousMenu" Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI"
+                      Name="StartMenu" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="SAVED_DESKTOP" Secure="yes">
+      <RegistrySearch Id="PreviousDesktop" Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI"
+                      Name="Desktop" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="MenuChoice" Value="1" Before="CostInitialize"
+                 Condition="STARTMENU_SHORTCUT = &quot;1&quot; OR (NOT STARTMENU_SHORTCUT AND (NOT SAVED_CHOICES OR SAVED_MENU = &quot;1&quot;))" />
+    <SetProperty Id="DesktopChoice" Value="1" Before="CostInitialize"
+                 Condition="DESKTOP_SHORTCUT = &quot;1&quot; OR (NOT DESKTOP_SHORTCUT AND SAVED_CHOICES AND SAVED_DESKTOP = &quot;1&quot;)" />
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartLink" Guid="9D1C725D-4664-414B-86D8-C95F01425D1E" Bitness="always64">
+        <Shortcut Id="PlayerShortcut" Name="noctlume (MSI)" WorkingDirectory="NoctlumeDir"
+                  Target="[NoctlumeDir]noctlume.exe" Icon="noctlume.ico" IconIndex="0"
+                  Description="Музыкальный плеер noctlume" />
+        <RegistryValue Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI" Name="StartMenu"
+                       Type="string" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopLink" Guid="6FB81ADF-9817-4414-A228-CB0D09DD22EE" Bitness="always64">
+        <Shortcut Id="DesktopShortcut" Name="noctlume (MSI)" WorkingDirectory="NoctlumeDir"
+                  Target="[NoctlumeDir]noctlume.exe" Icon="noctlume.ico" IconIndex="0"
+                  Description="Музыкальный плеер noctlume" />
+        <RegistryValue Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI" Name="Desktop"
+                       Type="string" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsDir" Name="Programs">
         <Directory Id="NoctlumeDir" Name="noctlume MSI">
           <Component Id="Player" Guid="FC3045AE-5CF1-467B-86F0-CEFBBC51A874" Bitness="always64">
             <File Id="PlayerExe" Source="$(var.Portable)" Name="noctlume.exe" />
-            <Shortcut Id="PlayerShortcut" Directory="ProgramMenuFolder" Name="noctlume (MSI)"
-                      WorkingDirectory="NoctlumeDir" Target="[#PlayerExe]" Icon="noctlume.ico"
-                      IconIndex="0" Description="Музыкальный плеер noctlume" />
             <RegistryValue Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI" Name="Version"
                            Type="string" Value="[ProductVersion]" KeyPath="yes" />
+            <RegistryValue Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI" Name="ShortcutChoices"
+                           Type="string" Value="1" />
             <RemoveFolder Id="RemoveNoctlumeDir" Directory="NoctlumeDir" On="uninstall" />
           </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
-    <Feature Id="MusicPlayer" Title="noctlume" Level="1">
+    <Feature Id="MusicPlayer" Title="noctlume" Level="1" AllowAbsent="no" AllowAdvertise="no">
       <ComponentRef Id="Player" />
     </Feature>
-    <ui:WixUI Id="WixUI_Minimal" />
+    <Feature Id="MenuFeature" Title="Ярлык в меню «Пуск»" Level="200" AllowAdvertise="no">
+      <Level Value="1" Condition="MenuChoice" />
+      <ComponentRef Id="StartLink" />
+    </Feature>
+    <Feature Id="DesktopFeature" Title="Ярлык на рабочем столе" Level="200" AllowAdvertise="no">
+      <Level Value="1" Condition="DesktopChoice" />
+      <ComponentRef Id="DesktopLink" />
+    </Feature>
+    <UIRef Id="NoctlumeWizard" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.Work)\license.rtf" />
     <WixVariable Id="WixUIBannerBmp" Value="$(var.Work)\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(var.Work)\dialog.bmp" />

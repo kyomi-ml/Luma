@@ -12,5 +12,13 @@ if (!(Test-Path -LiteralPath 'node_modules/.bin/vite.cmd')) {
 }
 npm.cmd test
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-npm.cmd run package:portable
+# The EXE is an intermediate file for WiX. Only distribute the MSI.
+$env:NOCTLUME_VARIANT = 'light'
+npm.cmd run package:payload
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+python -B ./scripts/verify-release.py --variant light
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
+$version = (Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json).version
+$payload = Get-FileHash -LiteralPath "release/noctlume-$version-Portable.exe" -Algorithm SHA256
+pwsh -NoProfile -File ./scripts/build-msi.ps1 -ExpectedSha256 $payload.Hash
 exit $LASTEXITCODE

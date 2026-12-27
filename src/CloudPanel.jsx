@@ -77,8 +77,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     progress(label)
     warn('')
     try {
-      await fn(action)
-      if (!action.cancelled && !automatic && fn !== continueQueue)
+      const completed = await fn(action)
+      if (completed !== false && !action.cancelled && !automatic && fn !== continueQueue)
         notice(tr('Облако · ') + tr(label) + tr(' — готово'))
     } catch (e) {
       if (action.cancelled) return
@@ -480,7 +480,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       setConnected(true)
       await refresh()
     } else if (result.state === 'pending') throw Error('Подтвердите шестизначный код в браузере.')
-    else setAuth(result)
+    else {
+      setAuth(result)
+      return false
+    }
   }
   return {
     account,
@@ -524,7 +527,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     follow,
     receive,
     auth,
-    setAuth,
+    setAuth(next) {
+      warn('')
+      setAuth(next)
+    },
     confirm,
     change,
     saveList,
@@ -587,7 +593,7 @@ export function CloudPanel({ cloud: c }) {
       <h3>
         <Cloud size={18} />{tr(" Облако noctlume")}</h3>
       <p>{tr("Личные записи и плейлисты между компьютерами. Доступ по приглашению через Яндекс ID.")}</p>
-      {!account && <small>{tr("Сначала войдите в Яндекс в этом профиле.")}</small>}
+      {!account && <small>{tr("Сначала войдите в Яндекс Музыку. Подключить облако можно отдельно, с тем же Яндекс ID.")}</small>}
       {account && !connected && (
         <>
           {!auth ? (
@@ -597,22 +603,25 @@ export function CloudPanel({ cloud: c }) {
               <Button
                 disabled={!!busy}
                 onClick={() =>
-                  c.run('Вход через Яндекс', async () =>
-                    c.setAuth({ ...(await rpc('start', { name })), state: 'pending' }),
-                  )
+                  c.run('Вход через Яндекс', async () => {
+                    c.setAuth({ ...(await rpc('start', { name })), state: 'pending' })
+                    return false
+                  })
                 }
               >{tr("Подключить через Яндекс ID")}</Button>
             </>
           ) : (
             <>
               {auth.state === 'pending' ? (
-                <p>{tr("После входа через Яндекс введите в браузере код")}{' '}
+                <p role="status">{tr("В браузере выберите тот же Яндекс ID, что и в плеере. На странице noctlume введите этот код")}{' '}
                   <strong className="pin">{auth.userCode}</strong>
                 </p>
               ) : (
                 <p>{tr("Подключить профиль «")}{auth.name}{tr("» на этом ПК?")}</p>
               )}
               {auth.state === 'invite' && (
+                <>
+                <p>{tr("Для первого подключения нужен код приглашения от администратора noctlume. Шестизначный код из предыдущего шага здесь не подойдёт.")}</p>
                 <label className="field">{tr("Приглашение")}<input
                     autoComplete="off"
                     type="password"
@@ -621,14 +630,16 @@ export function CloudPanel({ cloud: c }) {
                     onChange={(e) => setInvite(e.target.value)}
                   />
                 </label>
+                </>
               )}
               <div className="hrow actions">
                 <Button
-                  disabled={!!busy}
+                  disabled={!!busy || (auth.state === 'invite' && !invite.trim())}
                   onClick={() =>
                     c.run('Проверка входа', async () => {
-                      await c.confirm(invite)
+                      const completed = await c.confirm(invite)
                       setInvite('')
+                      return completed
                     })
                   }
                 >

@@ -1,7 +1,7 @@
 name: Проверки noctlume
 on:
   push:
-    branches: [main, 'development/3.0']
+    branches: [main, 'release/3.0.1']
   pull_request:
 permissions:
   contents: read
@@ -18,7 +18,6 @@ jobs:
       - run: npm.cmd ci --ignore-scripts
       - run: New-Item -ItemType Directory -Force .cache | Out-Null
       - run: python -B scripts/check-packaging.py
-      - run: pwsh -NoProfile -File ./scripts/build-setup.ps1 -Test
       - run: npm.cmd test
       - run: node scripts/check-cloud-form.mjs
       - run: npm.cmd run build
@@ -59,6 +58,8 @@ jobs:
         run: node scripts/check-footer-web.mjs
       - if: matrix.group == 'library'
         run: node scripts/check-login-flow.mjs
+      - if: matrix.group == 'library'
+        run: node scripts/check-updates-web.mjs
       - if: matrix.group == 'library'
         run: node scripts/check-file-tags-web.mjs
       - if: matrix.group == 'library'

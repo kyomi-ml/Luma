@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, saved } from './player'
 import { defaultKeys } from './preferences.mjs'
+import { tr } from './uiText.mjs'
+export const releaseRepo = 'kyomi-ml/noctlume'
+// A blank repository used to mean local-only checks. Keep that opt-out on upgrade.
+export const automaticUpdates = (settings) =>
+  settings.updates === true && String(settings.repo).toLowerCase() === releaseRepo
 let soundOptions = {},
   last = 0
 // Bound decoder and media pipeline lifetime even when dozens of controls are used.
@@ -121,19 +126,21 @@ export function useExperience(settings, p, notice) {
     }
   }, [settings.keysOn, settings.keys])
   useEffect(() => {
-    if (!settings.updates) return
+    if (!automaticUpdates(settings)) return
+    let active = true
     const check = () =>
-      call('checkVersion', settings.repo || '')
+      call('checkVersion')
         .then((v) => {
-          if (v.update) {
+          if (active && v.update) {
             sound('update_ready')
-            notice('Доступна версия ' + v.latest)
+            notice(tr('Доступна версия ') + v.latest + tr(' · Настройки → Хранилище'))
           }
         })
         .catch(() => {})
     const timer = setInterval(check, 86400000),
       start = setTimeout(check, 4000)
     return () => {
+      active = false
       clearInterval(timer)
       clearTimeout(start)
     }

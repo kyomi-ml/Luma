@@ -7,7 +7,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
-    <script defer src="/player.js?v=200"></script>
+    <script defer src="/player-301.js"></script>
     <meta name="page-type" content="software" />
     <meta name="site-kind" content="software" />
     <meta name="theme-color" content="#070707" />
@@ -16,8 +16,8 @@
     </title>
     <meta
       name="description"
-      content="Скачайте noctlume 3.0.0 для Windows x64. Слушайте свои треки без интернета и входа в аккаунт. Для облака нужны приглашение и Яндекс ID."
-      data-en-content="Download noctlume 3.0.0 for Windows x64. Listen to your own tracks offline without signing in. Cloud access requires an invitation and a Yandex ID."
+      content="Скачайте noctlume 3.0.1 для Windows x64. Слушайте свои треки без интернета и входа в аккаунт. Для облака нужны приглашение и Яндекс ID."
+      data-en-content="Download noctlume 3.0.1 for Windows x64. Listen to your own tracks offline without signing in. Cloud access requires an invitation and a Yandex ID."
     />
     <link rel="canonical" href="https://music.yukihoshi.online/" />
     <link rel="icon" type="image/png" href="/icon.png" />
@@ -25,768 +25,247 @@
     <meta property="og:url" content="https://music.yukihoshi.online/" />
     <meta
       property="og:title"
-      content="noctlume 3.0.0 — плеер для Windows x64"
-      data-en-content="noctlume 3.0.0 — music player for Windows x64"
+      content="noctlume 3.0.1 — плеер для Windows x64"
+      data-en-content="noctlume 3.0.1 — music player for Windows x64"
     />
     <meta
       property="og:description"
       content="Собирайте миксы из своих файлов в Sense, настраивайте звук в 12-полосном эквалайзере и смотрите итоги в Replay."
       data-en-content="Build mixes from your files with Sense, fine-tune your sound with a 12-band equalizer and revisit your listening stats in Replay."
     />
-    <meta property="og:image" content="https://music.yukihoshi.online/hero.png" />
+    <meta property="og:image" content="https://music.yukihoshi.online/vinyl-300.png" />
     <meta
       property="og:image:alt"
-      content="Главная страница noctlume с волной и обложками альбомов"
-      data-en-content="noctlume Home with a waveform and album covers"
+      content="Серебряная пластинка в noctlume 3.0"
+      data-en-content="The silver record in noctlume 3.0"
     />
-    <meta property="og:image:width" content="1920" />
-    <meta property="og:image:height" content="1080" />
+    <meta property="og:image:width" content="1330" />
+    <meta property="og:image:height" content="875" />
     <meta name="twitter:card" content="summary_large_image" />
     <style>
-      :root {
-        color-scheme: dark;
-        font-family:
-          'Segoe UI Variable',
-          'Segoe UI',
-          -apple-system,
-          BlinkMacSystemFont,
-          Arial,
-          sans-serif;
-        background: #070707;
-        color: #fafafa;
-        --muted: #bbb;
-        --edge: clamp(24px, 5vw, 100px);
+      :root{color-scheme:dark;font:16px/1.5 "Segoe UI Variable","Segoe UI",Arial,sans-serif;color:#f6f6f6;background:#090909;--quiet:#b2b2b2;--line:#ffffff24;--side:clamp(22px,6.1vw,110px)}
+      *{box-sizing:border-box}
+      body,h1,h2,p,figure{margin:0}
+      a{color:inherit;text-decoration:none}
+      button,summary{cursor:pointer;color:inherit;font:inherit}
+      button{border:0;background:none}
+      a,button,summary{-webkit-tap-highlight-color:transparent}
+      :focus-visible{outline:2px solid white;outline-offset:6px}
+      svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+      .wrap{width:min(calc(100% - var(--side)*2),1520px);margin:auto}
+      .hero{isolation:isolate;position:relative;overflow:hidden;background:radial-gradient(ellipse 75% 65% at 76% 34%,#ffffff18,transparent 83%),linear-gradient(160deg,#121212,#080808 70%)}
+      .hero .wrap{display:flex;flex-direction:column;min-height:100svh}
+      .arc{position:absolute;inset:0;z-index:-1;width:100%;height:100%;pointer-events:none;stroke:none}
+      header,nav,.brand,.links,.actions,.meta,.foot,.bar,.sub{display:flex;align-items:center}
+      header,.foot,.bar,.sub{justify-content:space-between}
+      header{height:96px;border-bottom:1px solid var(--line);gap:18px}
+      .brand{gap:11px;font-size:23px;font-weight:650;letter-spacing:-.05em}
+      .brand img{width:41px;height:41px}
+      nav{gap:clamp(15px,2.4vw,48px);font-size:15px;font-weight:530}
+      nav a,.language,.close,.links a,.foot a{display:inline-flex;align-items:center;min-height:44px;gap:6px;color:#ddd;transition:color .18s ease-out}
+      nav svg,.links svg{width:15px;height:15px}
+      .language{min-width:44px;justify-content:center;border-radius:50%;border:1px solid var(--line);background:#ffffff08;font-size:13px;font-weight:620}
+      [hidden]{display:none!important}
+      .split{display:grid;grid-template-columns:39fr 61fr;align-items:center;gap:4.6%;flex:1;padding-block:60px 75px}
+      .eyebrow,.sub,.meta,.foot{font-size:14px;color:var(--quiet)}
+      .eyebrow{display:flex;align-items:center;gap:9px;font-weight:520;letter-spacing:.03em}
+      .eyebrow svg{width:17px;height:17px}
+      h1,h2{font-weight:600;letter-spacing:-.057em;line-height:1.02;text-wrap:balance}
+      h1{font-size:clamp(50px,5.25vw,94px);margin:22px 0 25px;background:linear-gradient(166deg,#fff 28%,#c4c4c4 78%);background-clip:text;color:transparent}
+      .intro{font-size:clamp(17px,1.31vw,23px);line-height:1.48;color:#c3c3c3;max-width:28em;letter-spacing:-.014em;text-wrap:pretty}
+      .actions{margin:33px 0 17px;gap:10px;flex-wrap:wrap}
+      .btn{min-height:54px;padding:12px clamp(16px,1.45vw,26px);display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:40px;font-weight:610;font-size:16px;letter-spacing:-.022em;transition:transform .19s ease-out,box-shadow .19s ease-out,background-color .19s ease-out;border:1px solid #ffffff36;white-space:nowrap}
+      .primary{background:linear-gradient(#fff,#e1e1e1);color:#101010;box-shadow:0 6px 26px #ffffff12,inset 0 0 1px #fff}
+      .watch{background-color:#ffffff0b;box-shadow:inset 0 1px #ffffff0f;backdrop-filter:blur(16px)}
+      details code{display:block;color:#ddd;user-select:all;overflow-wrap:anywhere;margin:0 0 1.5em;font-size:14px}
+      .film-fallback{padding:1em;line-height:1.55}.film-fallback a{text-decoration:underline}
+      .watch svg{width:16px;fill:currentColor;stroke-width:1px}
+      .requirements{color:var(--quiet);font-size:14px}
+      .links{gap:20px;flex-wrap:wrap;font-size:14px}
+      .links a,.foot a,nav a{position:relative}
+      .links a:after,.foot a:after,nav a:after{content:"";position:absolute;bottom:9px;left:0;right:0;height:1px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .2s ease-out}
+      .window{display:block;position:relative;isolation:isolate;border-radius:2.4% / 3.65%;border:1px solid #ffffff45;box-shadow:0 42px 95px -30px #000b,0 1px #ffffff16;overflow:hidden}
+      .window img{width:100%;height:auto;display:block;transition:transform .55s cubic-bezier(.22,1,.36,1)}
+      .sub{padding:24px 0 30px;border-top:1px solid var(--line);gap:20px;line-height:1.48}
+      .sub a{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;color:#eee}
+      .cloud strong{font-weight:550;color:#eee}
+      .watch[popovertarget]{display:none}
+      @supports not selector(:popover-open){#film{display:none}}
+      @supports selector(:popover-open){.watch[popovertarget]{display:inline-flex}a.watch{display:none}}
+      #film{border:1px solid #ffffff35;padding:0;max-width:min(95vw,146svh,1480px);width:100%;max-height:96svh;background:#101010;color:#fff;border-radius:22px;box-shadow:0 24px 100px #0009}
+      #film:not([popover]){display:none}
+      #film::backdrop{background:#000c;backdrop-filter:blur(18px)}
+      .bar{padding:6px 10px 6px 22px;font-size:14px;gap:10px}
+      .close{justify-content:center;width:44px;border-radius:50%}
+      video{display:block;width:100%;height:auto;max-height:calc(95svh - 65px);background:#000}
+      .details{background:linear-gradient(145deg,#191919,#090909 65%);border-top:1px solid #ffffff14}
+      .details .wrap{min-height:100svh;display:flex;flex-direction:column;justify-content:center}
+      .explore{flex:1;display:grid;grid-template-columns:56fr 39fr;gap:7%;align-items:center;padding:80px 0}
+      .explore h2{font-size:clamp(40px,4vw,72px);margin:0 0 30px;letter-spacing:-.05em}
+      .explore .window{grid-column:1;grid-row:1}
+      .chapters{grid-column:2;grid-row:1}
+      details{border-top:1px solid var(--line)}
+      summary{display:flex;justify-content:space-between;align-items:center;gap:18px;list-style:none;padding:17px 0;font-size:clamp(17px,1.4vw,23px);font-weight:550;letter-spacing:-.024em}
+      summary::-webkit-details-marker{display:none}
+      summary:after{content:"+";font:300 22px/1 "Segoe UI",sans-serif;color:#ccc}
+      details[open] summary:after{content:"−"}
+      details p{color:#c1c1c1;padding:0 12px 24px 0;font-size:clamp(16px,1.15vw,19px);text-wrap:pretty}
+      .foot{gap:16px 26px;flex-wrap:wrap;padding:22px 0 30px;border-top:1px solid var(--line)}
+      .foot span:first-child{margin-right:auto}
+      @media(hover:hover){
+        .links a:hover:after,.foot a:hover:after,nav a:hover:after{transform:scaleX(1)}
+        .window:hover img{transform:scale(1.02)}
+        .btn:hover{transform:translateY(-2px);box-shadow:0 8px 26px #ffffff1a}
+        .watch:hover,.close:hover,.language:hover{background-color:#ffffff20}
+        a:hover{color:white}.primary:hover{color:#000}
       }
-      * {
-        box-sizing: border-box;
+      .btn:active{transform:scale(.97)}
+      @media(max-width:1110px){
+        :root{--side:4.6vw}.split{grid-template-columns:42fr 58fr;gap:3%}
+        .btn{padding-inline:15px;font-size:15px;min-height:50px}
+        h1{font-size:clamp(43px,5.4vw,62px)}.intro{font-size:17px}
+        .explore{gap:5%;grid-template-columns:54fr 46fr}
       }
-      body,
-      h1,
-      p {
-        margin: 0;
+      @media(max-width:900px){
+        :root{--side:7vw}header{height:78px}
+        .split,.explore{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:38px;padding:54px 0}
+        h1{font-size:clamp(42px,8.4vw,67px);margin:16px 0 19px}
+        .intro{max-width:32em}.actions{margin:24px 0 13px}.split .window{max-width:660px}
+        .sub{align-items:flex-start;flex-direction:column;gap:8px;padding:24px 0}
+        .foot{column-gap:18px;row-gap:0}.foot span:first-child{width:100%;margin-bottom:10px}
+        .explore h2{font-size:clamp(40px,6.1vw,58px)}
       }
-      body {
-        font-size: 16px;
-        -webkit-font-smoothing: antialiased;
+      @media(max-width:560px){
+        :root{--side:5.5vw}.brand{gap:6px;font-size:20px}.brand img{height:33px;width:33px}header{height:70px}
+        nav{font-size:14px;gap:16px}nav a:first-child{display:none}.split{gap:24px;padding:34px 0 42px}
+        h1{font-size:clamp(39px,10.6vw,57px)}.intro{font-size:16px}.actions{gap:9px}
+        .btn{font-size:14px;padding-inline:12px;gap:7px;min-height:48px;flex:1}.btn svg{width:16px}
+        .links{gap:16px}.links,.sub,.foot,.requirements{font-size:13px}.explore{gap:18px}
+        .window{border-radius:11px}.foot{padding:18px 0}.bar{font-size:13px;padding-left:13px}
       }
-      a,
-      button {
-        font: inherit;
-        color: inherit;
-        background: none;
-        border: 0;
-        padding: 0;
-        text-decoration: none;
-        cursor: pointer;
-        -webkit-tap-highlight-color: transparent;
+      @media(max-width:374px){.brand{font-size:18px}nav{gap:10px}.btn{flex:auto;width:100%}.actions{margin-top:19px}}
+      @media(prefers-reduced-motion:no-preference){
+        [data-enter]{animation:arrive .55s cubic-bezier(.22,1,.36,1) both}
+        .window[data-enter]{animation-delay:.09s}
+        .arc g{transform-origin:center;animation:swim 15s ease-in-out infinite alternate}
+        @keyframes swim{to{transform:translateY(3%) scale(1.03)}}
+        @keyframes arrive{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+        @supports (animation-timeline:view()){.explore .window{animation:arrive linear both;animation-timeline:view();animation-range:entry 0% entry 55%}}
       }
-      :focus-visible {
-        outline: 3px solid white;
-        outline-offset: 5px;
-      }
-      .skip {
-        position: fixed;
-        left: 12px;
-        top: -80px;
-        background: #eee;
-        color: #111;
-        border-radius: 12px;
-        padding: 12px 22px;
-        z-index: 3;
-      }
-      .skip:focus-visible {
-        top: 16px;
-      }
-      img,
-      svg,
-      video {
-        display: block;
-      }
-      svg {
-        width: 21px;
-        height: 21px;
-        flex: none;
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.7;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-      .sky {
-        min-height: 100vh;
-        min-height: 100svh;
-        padding: env(safe-area-inset-top) var(--edge) env(safe-area-inset-bottom);
-        position: relative;
-        isolation: isolate;
-        overflow: clip;
-        background:
-          radial-gradient(ellipse 42% 52% at 76% 44%, #606060 0%, #2f2f2f 41%, transparent 100%),
-          radial-gradient(ellipse 50% 70% at 20% 5%, #1c1c1c, transparent 95%), #070707;
-      }
-      .sky::before,
-      .sky::after {
-        content: '';
-        z-index: -1;
-        position: absolute;
-        pointer-events: none;
-      }
-      .sky::before {
-        top: 77%;
-        left: -38%;
-        width: 184%;
-        height: 92%;
-        border-radius: 50%;
-        transform: rotate(-6deg);
-        background: linear-gradient(175deg, #303030 0%, #090909 11%, #030303 31%);
-        box-shadow:
-          0 -1px 2px #fff9,
-          0 -3px 17px #fff2,
-          0 -24px 120px #fff1;
-      }
-      .sky::after {
-        inset: 0;
-        background:
-          linear-gradient(90deg, #07070744, transparent 55%),
-          linear-gradient(0deg, #070707 0%, transparent 24%);
-      }
-      .wrap {
-        width: 100%;
-        max-width: 1650px;
-        margin: auto;
-        min-height: inherit;
-        display: grid;
-        grid-template-rows: auto 1fr auto;
-      }
-      header,
-      nav,
-      .brand,
-      .actions,
-      .btn,
-      .cloud,
-      .text-link {
-        display: flex;
-        align-items: center;
-      }
-      header {
-        justify-content: space-between;
-        gap: 1em;
-        padding: clamp(20px, 4vh, 48px) 0;
-      }
-      .brand {
-        gap: 11px;
-        font-size: 25px;
-        letter-spacing: -0.055em;
-        font-weight: 650;
-        color: #eee;
-      }
-      .brand img {
-        width: 42px;
-        height: 42px;
-      }
-      nav {
-        gap: clamp(20px, 3vw, 46px);
-      }
-      .language {
-        min-width: 44px;
-        min-height: 44px;
-        border: 1px solid #ffffff36;
-        background: #ffffff09;
-        border-radius: 50%;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .text-link {
-        color: #ddd;
-        font-weight: 500;
-        gap: 0.4em;
-        min-height: 44px;
-        position: relative;
-      }
-      .text-link svg {
-        width: 16px;
-        height: 16px;
-        transition: transform 0.2s ease;
-      }
-      .text-link::after {
-        content: '';
-        height: 1px;
-        background: #eee;
-        position: absolute;
-        bottom: 5px;
-        inset-inline: 0;
-        transform: scaleX(0);
-        transform-origin: left;
-        transition: transform 0.2s ease;
-      }
-      .split {
-        align-self: center;
-        padding: 34px 0 52px;
-        display: grid;
-        grid-template-columns: minmax(0, 0.87fr) minmax(0, 1.3fr);
-        gap: clamp(32px, 4vw, 84px);
-        align-items: start;
-      }
-      h1 {
-        font-size: clamp(50px, 5.1vw, 92px);
-        line-height: 1.09;
-        letter-spacing: -0.056em;
-        font-weight: 680;
-        text-wrap: balance;
-      }
-      @supports (background-clip: text) {
-        h1 {
-          color: transparent;
-          background: linear-gradient(165deg, #fff 20%, #cacaca 68%, #888);
-          background-clip: text;
-        }
-      }
-      .intro {
-        margin-top: 28px;
-        max-width: 39ch;
-        font-size: clamp(18px, 1.45vw, 24px);
-        color: #ccc;
-        line-height: 1.52;
-        letter-spacing: -0.018em;
-        text-wrap: pretty;
-      }
-      .actions {
-        margin-top: 38px;
-        gap: 20px;
-        flex-wrap: wrap;
-      }
-      .btn {
-        flex: none;
-        gap: 10px;
-        min-height: 56px;
-        padding: 0 24px;
-        border-radius: 60px;
-        justify-content: center;
-        font-size: 17px;
-        font-weight: 600;
-        letter-spacing: -0.018em;
-        transition:
-          transform 0.16s ease,
-          background-color 0.16s ease,
-          box-shadow 0.16s ease;
-      }
-      .primary {
-        color: #111;
-        background: #f1f1f1;
-        box-shadow:
-          inset 0 1px #fff,
-          0 2px 6px #0005,
-          0 0 25px #fff1;
-      }
-      .watch {
-        padding-inline: 8px;
-        color: #f1f1f1;
-      }
-      .watch svg {
-        fill: currentColor;
-        stroke: none;
-        width: 18px;
-      }
-      .watch[popovertarget],
-      #film {
-        display: none;
-      }
-      @supports selector(:popover-open) {
-        .watch[popovertarget] {
-          display: flex;
-        }
-        a.watch {
-          display: none;
-        }
-        #film:popover-open {
-          display: block;
-        }
-      }
-      .requirements {
-        margin-top: 17px;
-        color: var(--muted);
-        font-size: 15px;
-        line-height: 1.6;
-      }
-      .variants {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        max-width: 470px;
-        margin-top: 20px;
-        gap: 8px clamp(16px, 3vw, 40px);
-        border-top: 1px solid #ffffff24;
-        text-align: left;
-      }
-      .variant {
-        padding: 14px 0 6px;
-        border-radius: 6px;
-      }
-      .variant.msi {
-        grid-column: 1 / -1;
-        border-top: 1px solid #ffffff24;
-      }
-      .variant strong {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        font-size: 16px;
-        font-weight: 600;
-      }
-      .variant svg {
-        width: 16px;
-        height: 16px;
-      }
-      .variant span {
-        display: block;
-        margin-top: 5px;
-        color: #ddd;
-        font-size: 14px;
-        line-height: 1.4;
-        text-wrap: balance;
-      }
-      .window {
-        display: block;
-        position: relative;
-        border-radius: clamp(11px, 1.6vw, 28px);
-        box-shadow:
-          0 38px 65px #0009,
-          0 1px 2px #000,
-          0 0 0 1px #aaa7;
-        transition: transform 0.38s cubic-bezier(0.16, 0.76, 0.19, 1);
-      }
-      .window img {
-        width: 100%;
-        height: auto;
-        border-radius: inherit;
-        background: #101010;
-      }
-      .cloud {
-        min-height: 104px;
-        gap: 14px;
-        color: var(--muted);
-        padding: 26px 0 36px;
-        line-height: 1.5;
-      }
-      .cloud strong {
-        color: #e8e8e8;
-        font-weight: 500;
-      }
-      #film {
-        width: min(94vw, 145svh, 1460px);
-        max-width: none;
-        max-height: 94svh;
-        border: 0;
-        border-radius: 18px;
-        padding: 0;
-        color: #eee;
-        background: #101010;
-        box-shadow:
-          0 0 0 1px #fff3,
-          0 24px 74px #000;
-      }
-      #film::backdrop {
-        background: #000c;
-        backdrop-filter: blur(12px);
-      }
-      .bar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px;
-        font-size: 16px;
-        padding: 7px 10px 7px 21px;
-      }
-      .close {
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        border-radius: 50%;
-        transition: background-color 0.16s ease;
-      }
-      video {
-        width: 100%;
-        height: auto;
-        max-height: calc(94svh - 60px);
-        background: #050505;
-      }
-      @media (hover: hover) {
-        .text-link:hover::after {
-          transform: scaleX(1);
-        }
-        .text-link:hover svg {
-          transform: translate(2px, -2px);
-        }
-        .btn:hover {
-          transform: translateY(-2px);
-        }
-        .watch:hover,
-        .language:hover,
-        .close:hover {
-          background-color: #ffffff10;
-        }
-        .variant:hover strong {
-          text-decoration: underline;
-          text-underline-offset: 4px;
-        }
-        .primary:hover {
-          background-color: #fff;
-          box-shadow:
-            0 2px 8px #0007,
-            0 0 28px #fff2;
-        }
-        .window:hover {
-          transform: scale(1.012);
-        }
-      }
-      .btn:active {
-        transition-duration: 0.09s;
-        transform: translateY(1px) scale(0.985);
-      }
-      @media (min-width: 961px) and (max-width: 1310px) {
-        .split {
-          grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr);
-        }
-        .actions {
-          gap: 10px;
-        }
-        .btn {
-          font-size: clamp(15px, 1.51vw, 17px);
-          min-height: 52px;
-          gap: 7px;
-        }
-        .primary {
-          padding-inline: 15px;
-        }
-      }
-      @media (min-width: 961px) and (max-height: 790px) {
-        .split {
-          padding: 18px 0 32px;
-        }
-        header {
-          padding-block: 20px;
-        }
-        .cloud {
-          padding-block: 20px;
-          min-height: 80px;
-        }
-      }
-      @media (max-width: 960px) {
-        .split {
-          grid-template-columns: minmax(0, 1fr);
-          gap: clamp(32px, 5vh, 58px);
-          text-align: center;
-        }
-        .copy {
-          max-width: 690px;
-          margin: auto;
-        }
-        h1 {
-          font-size: clamp(40px, 8.3vw, 71px);
-        }
-        .intro {
-          margin: 22px auto 0;
-          max-width: 46ch;
-        }
-        .actions {
-          margin-top: 28px;
-          justify-content: center;
-        }
-        .variants {
-          margin-inline: auto;
-          text-align: center;
-        }
-        .window {
-          width: min(100%, 710px);
-          margin: auto;
-        }
-        .sky::before {
-          top: 64%;
-        }
-        .sky {
-          background: radial-gradient(ellipse 65% 34% at 57% 63%, #626262, #161616 74%, transparent), #080808;
-        }
-        .split {
-          padding: 22px 0 20px;
-        }
-        .cloud {
-          justify-content: center;
-          min-height: 82px;
-          padding: 22px 0;
-        }
-      }
-      @media (min-width: 591px) and (max-width: 960px) and (max-height: 1080px) {
-        header {
-          padding-block: 19px;
-        }
-        .window {
-          max-width: 635px;
-        }
-        .split {
-          gap: 30px;
-        }
-        .intro {
-          margin-top: 16px;
-        }
-        .actions {
-          margin-top: 20px;
-        }
-      }
-      @media (max-width: 590px) {
-        :root {
-          --edge: 20px;
-        }
-        header {
-          padding: 16px 0;
-          gap: 8px;
-        }
-        .brand {
-          font-size: 21px;
-          gap: 8px;
-        }
-        .brand img {
-          width: 34px;
-          height: 34px;
-        }
-        nav {
-          gap: 13px;
-          font-size: 14px;
-        }
-        .text-link {
-          gap: 3px;
-        }
-        .text-link svg {
-          width: 14px;
-        }
-        .optional {
-          display: none;
-        }
-        .split {
-          gap: 28px;
-          padding: 14px 0 6px;
-        }
-        .intro {
-          font-size: 17px;
-          margin-top: 19px;
-        }
-        h1 {
-          font-size: clamp(38px, 11vw, 50px);
-        }
-        .actions {
-          display: grid;
-          grid-template-columns: minmax(0, 1fr);
-          gap: 8px;
-          margin-top: 22px;
-        }
-        .btn {
-          width: 100%;
-          min-height: 50px;
-        }
-        .requirements {
-          margin-top: 6px;
-          font-size: 14px;
-        }
-        .variants {
-          margin-top: 15px;
-        }
-        .cloud {
-          font-size: 15px;
-          align-items: flex-start;
-          padding: 23px 0;
-          gap: 11px;
-          min-height: 0;
-        }
-        .cloud strong {
-          display: block;
-        }
-        .bar {
-          font-size: 14px;
-        }
-      }
-      @media (max-width: 365px) {
-        :root {
-          --edge: 15px;
-        }
-        .brand {
-          font-size: 19px;
-        }
-        nav {
-          gap: 11px;
-        }
-        .text-link svg {
-          display: none;
-        }
-      }
-      @media (prefers-reduced-motion: no-preference) {
-        [data-enter] .copy,
-        [data-enter] .window {
-          animation: enter 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-        }
-        [data-enter] .window {
-          animation-delay: 0.08s;
-        }
-        [data-enter]::before {
-          animation: orbit 1.2s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
-        }
-        @keyframes enter {
-          from {
-            opacity: 0.4;
-            transform: translateY(14px);
-          }
-        }
-        @keyframes orbit {
-          from {
-            opacity: 0.5;
-            transform: translateY(9%) rotate(-5deg);
-          }
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        *,
-        *::after {
-          transition: none !important;
-          transform: none !important;
-        }
-        .text-link::after {
-          display: none;
-        }
-      }
-      @media (forced-colors: active) {
-        h1 {
-          color: CanvasText;
-        }
-        .btn {
-          border: 1px solid ButtonText;
-        }
-      }
+      @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+      @media(forced-colors:active){h1{color:CanvasText}.btn{border:1px solid ButtonText}}
     </style>
   </head>
   <body>
     <main>
-      <section class="hero sky" aria-labelledby="heading" data-enter>
+      <section class="hero" aria-labelledby="heading">
+        <svg class="arc" aria-hidden="true" viewBox="0 0 1500 920" preserveAspectRatio="xMidYMid slice">
+          <defs><linearGradient id="sheen" x2="1" y2=".6">
+            <stop stop-color="#fff" stop-opacity="0"/><stop offset=".48" stop-color="#fafafa" stop-opacity=".04"/><stop offset=".71" stop-color="#fff" stop-opacity=".36"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/>
+          </linearGradient></defs>
+          <g fill="none" stroke="url(#sheen)" stroke-width=".8">
+            <path d="M-120 830 C610 970 650 150 1080 160 S1480 560 1740 170"/>
+            <path d="M-120 836 C610 961 650 159 1080 161.6 S1480 548 1740 164"/>
+            <path d="M-120 842 C610 952 650 168 1080 163.2 S1480 536 1740 158"/>
+            <path d="M-120 848 C610 943 650 177 1080 164.8 S1480 524 1740 152"/>
+            <path d="M-120 854 C610 934 650 186 1080 166.4 S1480 512 1740 146"/>
+            <path d="M-120 860 C610 925 650 195 1080 168 S1480 500 1740 140"/>
+            <path d="M-120 866 C610 916 650 204 1080 169.6 S1480 488 1740 134"/>
+            <path d="M-120 872 C610 907 650 213 1080 171.2 S1480 476 1740 128"/>
+            <path d="M-120 878 C610 898 650 222 1080 172.8 S1480 464 1740 122"/>
+            <path d="M-120 884 C610 889 650 231 1080 174.4 S1480 452 1740 116"/>
+            <path d="M-120 890 C610 880 650 240 1080 176 S1480 440 1740 110"/>
+            <path d="M-120 896 C610 871 650 249 1080 177.6 S1480 428 1740 104"/>
+            <path d="M-120 902 C610 862 650 258 1080 179.2 S1480 416 1740 98"/>
+            <path d="M-120 908 C610 853 650 267 1080 180.8 S1480 404 1740 92"/>
+            <path d="M-120 914 C610 844 650 276 1080 182.4 S1480 392 1740 86"/>
+            <path d="M-120 920 C610 835 650 285 1080 184 S1480 380 1740 80"/>
+            <path d="M-120 926 C610 826 650 294 1080 185.6 S1480 368 1740 74"/>
+            <path d="M-120 932 C610 817 650 303 1080 187.2 S1480 356 1740 68"/>
+            <path d="M-120 938 C610 808 650 312 1080 188.8 S1480 344 1740 62"/>
+            <path d="M-120 944 C610 799 650 321 1080 190.4 S1480 332 1740 56"/>
+            <path d="M-120 950 C610 790 650 330 1080 192 S1480 320 1740 50"/>
+            <path d="M-120 956 C610 781 650 339 1080 193.6 S1480 308 1740 44"/>
+            <path d="M-120 962 C610 772 650 348 1080 195.2 S1480 296 1740 38"/>
+            <path d="M-120 968 C610 763 650 357 1080 196.8 S1480 284 1740 32"/>
+            <path d="M-120 974 C610 754 650 366 1080 198.4 S1480 272 1740 26"/>
+            <path d="M-120 980 C610 745 650 375 1080 200 S1480 260 1740 20"/>
+            <path d="M-120 986 C610 736 650 384 1080 201.6 S1480 248 1740 14"/>
+            <path d="M-120 992 C610 727 650 393 1080 203.2 S1480 236 1740 8"/>
+            <path d="M-120 998 C610 718 650 402 1080 204.8 S1480 224 1740 2"/>
+            <path d="M-120 1004 C610 709 650 411 1080 206.4 S1480 212 1740 -4"/>
+            <path d="M-120 1010 C610 700 650 420 1080 208 S1480 200 1740 -10"/>
+            <path d="M-120 1016 C610 691 650 429 1080 209.6 S1480 188 1740 -16"/>
+          </g>
+        </svg>
         <div class="wrap">
           <header>
-            <a class="skip" href="#main" data-en="Skip to downloads">К загрузке</a>
-            <div class="brand"><img src="/icon.png" alt="" width="42" height="42" />noctlume</div>
-            <nav aria-label="Проект и язык" data-en-label="Project and language">
-              <a
-                class="text-link"
-                href="https://github.com/kyomi-ml/noctlume/releases/tag/v3.0.0"
-                aria-label="Релиз 3.0.0 на GitHub"
-                data-en-label="Release 3.0.0 on GitHub"
-                ><span class="optional" data-en="Release">Релиз</span> 3.0.0<svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M5 19 19 5M6 5h13v13" /></svg
-              ></a>
-              <a
-                class="text-link"
-                href="https://github.com/kyomi-ml/noctlume"
-                aria-label="Исходный код на GitHub"
-                data-en-label="Source code on GitHub"
-                >GitHub<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></svg
-              ></a>
-              <button type="button" class="language" lang="en" aria-label="Switch to English" hidden>
-                EN
-              </button>
+            <div class="brand"><img src="/icon.png" alt="" width="42" height="42">noctlume</div>
+            <nav aria-label="Ссылки" data-en-label="Links">
+              <a href="https://github.com/kyomi-ml/noctlume/releases/tag/v3.0.1"><span data-en="Release 3.0.1">Релиз 3.0.1</span></a>
+              <a href="https://github.com/kyomi-ml/noctlume">GitHub <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+              <button type="button" class="language" lang="en" aria-label="Switch to English" hidden>EN</button>
             </nav>
           </header>
-          <div class="split" id="main">
-            <div class="copy">
+          <div class="split">
+            <div data-enter>
+              <div class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" style="fill:currentColor;stroke:none"><path d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></svg>Windows x64 · 3.0.1</div>
               <h1 id="heading" data-en="Music player for Windows">Плеер для Windows</h1>
-              <p
-                class="intro"
-                data-en="Add a music folder and let Sense build a 30-minute mix from your tracks. Listen offline without signing in."
-              >
-                Добавьте папку с музыкой и соберите в Sense микс на полчаса. Слушайте свои треки без интернета
-                и входа в аккаунт.
-              </p>
+              <p class="intro" data-en="Add your music folder, build a mix in Sense and watch the needle follow your track. Your files play offline without an account.">Добавьте папку с музыкой, соберите микс в Sense и поставьте виртуальную пластинку. Свои треки можно слушать без интернета и регистрации.</p>
               <div class="actions">
-                <a
-                  class="btn primary"
-                  href="https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-Portable.exe"
-                >
-                  <svg aria-hidden="true" viewBox="0 0 24 24">
-                    <path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
-                  </svg>
-                  <span data-en="Download Portable">Скачать Portable</span>
+                <a class="btn primary" href="https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/noctlume-3.0.1-x64.msi">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+                  <span data-en="Download MSI">Скачать MSI</span>
                 </a>
                 <button type="button" class="btn watch" popovertarget="film">
-                  <svg aria-hidden="true" viewBox="0 0 24 24">
-                    <path
-                      d="M5 4c0-1.3 1.1-1.9 2.2-1.2L20 10.6c1 .6 1 2.2 0 2.8L7.2 21.2C6.1 22 5 21.3 5 20Z"
-                    />
-                  </svg>
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4c0-1.3 1.1-1.9 2.2-1.2L20 10.6c1 .6 1 2.2 0 2.8L7.2 21.2C6.1 22 5 21.3 5 20Z"/></svg>
                   <span data-en="Watch overview">Смотреть обзор</span>
                 </button>
-                <a class="btn watch" href="/preview.mp4?v=210" data-en="Watch overview">Смотреть обзор</a>
+                <a class="btn watch" href="/preview-300.mp4" data-en="Watch overview">Смотреть обзор</a>
               </div>
-              <p class="requirements" data-en="Windows x64 · No installation · Requires WebView2">
-                Windows x64 · Без установки · Нужен WebView2
-              </p>
-              <div class="variants">
-                <a
-                  class="variant"
-                  href="https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-Setup.exe"
-                >
-                  <strong
-                    >Setup<svg aria-hidden="true" viewBox="0 0 24 24">
-                      <path d="M12 3v15m-6-6 6 6 6-6M5 22h14" /></svg
-                  ></strong>
-                  <span data-en="Online installer. Requires WebView2."
-                    >Установка через интернет. Нужен WebView2.</span
-                  >
-                </a>
-                <a
-                  class="variant"
-                  href="https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-Offline.exe"
-                >
-                  <strong
-                    >Offline<svg aria-hidden="true" viewBox="0 0 24 24">
-                      <path d="M12 3v15m-6-6 6 6 6-6M5 22h14" /></svg
-                  ></strong>
-                  <span data-en="Includes WebView2 and all three model files."
-                    >WebView2 и все три файла моделей в комплекте.</span
-                  >
-                </a>
-                <a
-                  class="variant msi"
-                  href="https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-x64.msi"
-                >
-                  <strong
-                    >MSI x64<svg aria-hidden="true" viewBox="0 0 24 24">
-                      <path d="M12 3v15m-6-6 6 6 6-6M5 22h14" /></svg
-                  ></strong>
-                  <span data-en="Player included. Installs offline for the current user. Requires WebView2 on this PC."
-                    >Плеер в комплекте. Установка без сети для текущего пользователя. Нужен системный WebView2.</span
-                  >
-                </a>
+              <p class="requirements" data-en="Windows x64 · WebView2 required · Unsigned">Windows x64 · Нужен WebView2 · Без подписи</p>
+              <div class="links">
+                <a href="https://github.com/kyomi-ml/noctlume/blob/v3.0.1/installer/README.md" data-en="Installation guide">Как установить</a>
+                <a href="https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/SHA256SUMS.txt" data-en="Verify SHA-256">Проверить SHA-256</a>
               </div>
             </div>
-            <a
-              class="window"
-              href="/home.png?v=210"
-              aria-label="Рассмотреть окно плеера в полном размере"
-              data-en-label="View a full-size screenshot of the player"
-            >
-              <img
-                src="/home.png?v=210"
-                width="1330"
-                height="875"
-                alt="В noctlume открыта главная с плейлистами, обложками и панелью воспроизведения"
-                data-en-alt="noctlume Home with playlists, album covers and playback controls"
-                fetchpriority="high"
-              />
+            <a class="window" data-enter href="/vinyl-300.png" aria-label="Рассмотреть окно плеера" data-en-label="View a full-size screenshot">
+              <img src="/vinyl-300.png" fetchpriority="high" width="1330" height="875" alt="Серебристая пластинка в режиме «Винил»" data-en-alt="The silver record in Vinyl mode">
             </a>
           </div>
-          <div class="cloud">
-            <p>
-              <strong data-en="noctlume Cloud is optional.">Облако noctlume подключается отдельно.</strong>
-              <span data-en="You need an invitation and a Yandex ID to use it."
-                >Для доступа нужны приглашение и Яндекс&nbsp;ID.</span
-              >
-            </p>
+          <div class="sub">
+            <p class="cloud"><strong data-en="Cloud is optional.">Облако подключается отдельно.</strong> <span data-en="Access requires an invitation and a Yandex ID.">Для доступа нужны приглашение и Яндекс ID.</span></p>
+            <a href="#listen"><span data-en="Explore the player">Возможности плеера</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></a>
           </div>
+        </div>
+      </section>
+      <section class="details" id="listen" aria-labelledby="guide">
+        <div class="wrap">
+          <div class="explore">
+            <div class="chapters">
+              <h2 id="guide" data-en="Your music, your way">Ваша медиатека</h2>
+              <details name="help" open><summary data-en="Choose your shortcuts">Выберите ярлыки</summary>
+                <p data-en="Run the MSI and choose where you want shortcuts. The player installs for your Windows account. If you skip both shortcuts, press Win + R and paste the path below.">Откройте MSI и выберите, где создать ярлыки. Установка действует для вашей учётной записи Windows. Если отключите оба ярлыка, нажмите Win + R и вставьте путь ниже.</p>
+                <code>%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe</code>
+              </details>
+              <details name="help"><summary data-en="Add your first album">Добавьте первый альбом</summary>
+                <p data-en="Go to My Files, add a folder and review the tracks. Preview bulk tag edits before saving. Your audio files stay intact.">В «Моих файлах» добавьте папку и проверьте список композиций. Изменения тегов можно посмотреть до сохранения. Исходные аудиофайлы останутся нетронутыми.</p>
+              </details>
+              <details name="help"><summary data-en="Build a mix in Sense">Соберите микс в Sense</summary>
+                <p data-en="Choose an activity and duration. Sense picks music from your library. Home remembers your last mix and Replay shows your week.">Выберите занятие и длительность. Sense подберёт музыку из ваших записей. На главной можно вернуться к последнему миксу и открыть итоги недели в Replay.</p>
+              </details>
+              <details name="help"><summary data-en="Fine-tune your sound">Настройте звук</summary>
+                <p data-en="Open the parametric equalizer. Adjust frequency, gain and Q, then bypass the filters to compare the sound.">Откройте параметрический эквалайзер. Настройте частоту, усиление и добротность полос. Отключите фильтры для сравнения звучания.</p>
+              </details>
+            </div>
+            <a class="window" href="/home-300.jpg" aria-label="Открыть снимок главной" data-en-label="Open the Home screenshot"><img src="/home-300.jpg" width="2660" height="1750" loading="lazy" alt="Главная с персональной подборкой и обложками альбомов" data-en-alt="Home with a personal selection and album artwork"></a>
+          </div>
+          <footer class="foot">
+            <span>noctlume · GPL-3.0</span>
+            <a href="https://github.com/kyomi-ml/noctlume/blob/v3.0.1/docs/GUIDE.md" data-en="Guide">Руководство</a>
+            <a href="https://github.com/kyomi-ml/noctlume/blob/v3.0.1/docs/PRIVACY.md" data-en="Privacy">Приватность</a>
+            <a href="https://github.com/kyomi-ml/noctlume/issues" data-en="Report a problem">Сообщить о проблеме</a>
+          </footer>
         </div>
       </section>
     </main>
@@ -807,19 +286,20 @@
         </button>
       </div>
       <video
-        src="/preview.mp4?v=210"
+        src="/preview-300.mp4"
         loading="lazy"
-        poster="/hero.png"
+        poster="/vinyl-300.png"
         width="1920"
         height="1080"
         controls
         playsinline
         preload="none"
-        aria-label="Настройка главной, локальная музыка, очередь и эквалайзер"
-        data-en-label="Customizing Home, local music, the queue and the equalizer"
+        aria-label="Обзор noctlume 3.0 с винилом, подборками и эквалайзером"
+        data-en-label="noctlume 3.0 with Vinyl, Sense and the equalizer"
       >
-        <a href="/preview.mp4?v=210" data-en="Open MP4">Открыть MP4</a>
+        <a href="/preview-300.mp4" data-en="Open MP4">Открыть MP4</a>
       </video>
+      <div class="film-fallback" role="status" hidden><span data-en="Unable to play the video.">Не удалось воспроизвести видео.</span> <a href="https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/preview.mp4" data-en="Download the MP4 from GitHub">Скачать MP4 с GitHub</a></div>
     </div>
   </body>
 </html>

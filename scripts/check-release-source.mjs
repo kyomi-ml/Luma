@@ -14,16 +14,20 @@ for (const project of ['src-tauri', 'native']) {
   assert(read(project + '/Cargo.lock').replaceAll('\r', '').includes(pkg[0].replaceAll('\r', '')))
 }
 for (const file of ['scripts/build-msi.ps1', 'scripts/check-msi.ps1', 'installer/noctlume.wxs',
-  '.github/workflows/msi.yml', 'scripts/build-setup.ps1', 'scripts/build.ps1', 'scripts/verify-release.py',
+  'installer/shortcuts.wxs', 'scripts/check-msi-wizard.ps1', '.github/workflows/published-msi.yml',
+  '.github/workflows/msi.yml', 'scripts/check-installed-ui.ps1', 'scripts/build.ps1', 'scripts/verify-release.py',
   'scripts/restore-models.py', 'installer/README.md', 'public/icon.ico', 'LICENSE']) {
   assert(statSync(file).isFile(), file)
 }
 for (const file of ['README.md', 'README.en.md', 'cloud/site/index.html']) {
   const source = read(file)
-  for (const suffix of ['x64.msi', 'Portable.exe', 'Offline.exe', 'Setup.exe']) {
-    assert(source.includes('/releases/download/v' + version + '/noctlume-' + version + '-' + suffix), file + ': ' + suffix)
-  }
+  const download = '/releases/download/v' + version + '/noctlume-' + version + '-x64.msi'
+  assert(source.includes(download), file + ': missing MSI')
+  assert(!/releases\/download\/[^\s)"]+\.exe/i.test(source), file + ': unexpected alternative download')
+  assert(source.includes('/releases/download/v' + version + '/SHA256SUMS.txt'), file + ': checksums')
 }
+assert(read('scripts/build.ps1').includes('scripts/build-msi.ps1'))
+assert(!read('.github/workflows/published-msi.yml').includes('-Portable.exe'))
 assert(read('docs/BUILD.md').includes('noctlume-' + version + '-x64.msi'))
 assert(read('scripts/restore-models.py').includes('"' + version + '"'))
 console.log('PASS source archive, versions, packaging entry points and release links', version)

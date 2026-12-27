@@ -1,6 +1,6 @@
 # noctlume с локальным манифестом WinGet
 
-[Скачать манифесты 3.0.0](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip). Сверьте архив с [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) и распакуйте его. В папке `3.0.0` находятся все три файла YAML. Ниже описана самостоятельная генерация из MSI.
+Для версии **3.0.1** используйте [установщик MSI](README.md) или сгенерируйте локальный манифест из проверенного MSI по инструкции ниже. [Архив манифестов 3.0.0](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) и его [контрольная сумма](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) относятся только к 3.0.0.
 
 [English](WINGET.en.md) · [MSI и восстановление](README.md) · [Выпуски на GitHub](https://github.com/kyomi-ml/noctlume/releases)
 
@@ -22,10 +22,10 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 
 ## Сгенерировать набор из MSI
 
-Нужны PowerShell 7, установленный WinGet и исходники с [генератором](../scripts/build-winget.ps1). В корне проекта положите скачанный MSI с исходным именем в папку `release`. В примере используется опубликованный выпуск 3.0.0. Замените значение `$Version` на точную версию своего MSI. Скрипт читает свойства Windows Installer без запуска установки. Следующая команда получает с GitHub только таблицу контрольных сумм.
+Нужны PowerShell 7, установленный WinGet и исходники с [генератором](../scripts/build-winget.ps1). В корне проекта положите скачанный MSI с исходным именем в папку `release`. В примере используется MSI 3.0.1. Замените значение `$Version` на точную версию своего MSI. Скрипт читает свойства Windows Installer без запуска установки. Следующая команда получает с GitHub только таблицу контрольных сумм.
 
 ```powershell
-$Version = '3.0.0'
+$Version = '3.0.1'
 $Asset = "noctlume-$Version-x64.msi"
 $Base = "https://github.com/kyomi-ml/noctlume/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content
@@ -52,13 +52,13 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 winget install --manifest $Manifest --scope user --interactive
 ```
 
-Для [обновления](https://learn.microsoft.com/en-us/windows/package-manager/winget/upgrade) получите проверенный набор следующей версии и укажите в `$Manifest` путь к нему. Если WinGet не распознал прежнюю установку, запустите новый MSI из GitHub под тем же пользователем Windows. MSI обновляет свою версию отдельно от Setup и Portable.
+Для [обновления](https://learn.microsoft.com/en-us/windows/package-manager/winget/upgrade) получите проверенный набор следующей версии и укажите в `$Manifest` путь к нему. Если WinGet не распознал прежнюю установку, запустите новый MSI из GitHub под тем же пользователем Windows. Для перехода с прежних Setup и Portable см. [инструкцию по установке](README.md).
 
 ```powershell
 winget upgrade --manifest $Manifest --interactive
 ```
 
-Запустите **noctlume (MSI)** через меню «Пуск». Проверьте номер версии, профиль и библиотеку. Для удаления откройте **Параметры → Приложения → Установленные приложения → noctlume (MSI)**. Удаление плеера сохраняет личные файлы и профиль.
+Откройте **noctlume (MSI)** через выбранный ярлык. Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Проверьте номер версии, профиль и библиотеку. Для удаления откройте **Параметры → Приложения → Установленные приложения → noctlume (MSI)**. Удаление плеера сохраняет личные файлы и профиль.
 
 ## Проверка при подготовке выпуска
 

@@ -81,14 +81,23 @@ try {
     $wix = Join-Path $work 'wix/tools/net6.0/any/wix.dll'
     $ui = Join-Path $work 'wixtoolset.ui.wixext/wixext5/WixToolset.UI.wixext.dll'
     $arguments = @(
-        'build', (Join-Path $root 'installer/noctlume.wxs'), '-arch', 'x64',
+        'build', (Join-Path $root 'installer/noctlume.wxs'), (Join-Path $root 'installer/shortcuts.wxs'), '-arch', 'x64',
         '-ext', $ui, '-culture', 'ru-RU', '-pdbtype', 'none',
         '-d', "Version=$version", '-d', "ProductCode=$product", '-d', "Work=$work",
-        '-d', "Root=$root", '-d', "Portable=$portable", '-out', $msi
+        '-d', "Root=$root", '-d', "Portable=$portable", '-d', "PayloadSha256=$sha", '-out', $msi
     )
     dotnet $wix @arguments
     if ($LASTEXITCODE) { throw 'MSI build failed.' }
     if ((Get-FileHash -LiteralPath $portable).Hash -ne $sha) { throw 'Portable changed during build.' }
+    # Check the final cabinet contents without launching Windows Installer.
+    $extract = Join-Path $work 'inspection'
+    dotnet $wix msi decompile $msi -x $extract -o (Join-Path $work 'inspection.wxs')
+    if ($LASTEXITCODE) { throw 'Cannot inspect the generated MSI.' }
+    $embedded = @(Get-ChildItem -LiteralPath (Join-Path $extract 'File') -File -Recurse)
+    if ($embedded.Count -ne 1 -or $embedded[0].Name -cne 'PlayerExe' -or
+        (Get-FileHash -LiteralPath $embedded[0].FullName -Algorithm SHA256).Hash -cne $sha) {
+        throw 'Unexpected files or executable hash in the MSI cabinet.'
+    }
     $target = Join-Path $release $name
     [IO.File]::Move($msi, $target, $true)
     Write-Output "MSI $version ProductCode {$product}, Portable SHA-256 $sha"

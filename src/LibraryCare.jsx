@@ -479,13 +479,17 @@ export function FolderTools({ scan, health, owner, reindex }) {
 }
 
 export function ServiceStatus({ offline }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => setFailed(false), [offline])
   if (!offline) return null
   return (
     <div className="toast serviceStatus" role="status">
       {offline.retrying
         ? tr("Восстанавливаем фоновую службу · ") + offline.attempt + tr(" из 5")
-        : tr("Фоновая служба остановлена")}
-      {!offline.retrying && <Button onClick={() => call('serviceRetry')}>{tr("Запустить снова")}</Button>}
+        : failed
+          ? tr('Не удалось запустить фоновую службу. Закройте плеер и выполните восстановление через MSI.')
+          : tr("Фоновая служба остановлена")}
+      {!offline.retrying && <Button onClick={() => call('serviceRetry').catch(() => setFailed(true))}>{tr("Запустить снова")}</Button>}
     </div>
   )
 }

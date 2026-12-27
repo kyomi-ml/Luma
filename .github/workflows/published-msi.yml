@@ -6,6 +6,10 @@ on:
         description: SHA-256 опубликованного MSI текущей версии
         required: true
         type: string
+      payload_sha256:
+        description: SHA-256 встроенного плеера до упаковки WiX
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -16,8 +20,7 @@ jobs:
         include:
           - { mode: installer, baseline: clean }
           - { mode: player, baseline: clean }
-          - { mode: player, baseline: '2.1.0' }
-          - { mode: player, baseline: '2.1.1' }
+          - { mode: player, baseline: '3.0.0' }
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:
@@ -45,19 +48,20 @@ jobs:
             "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
             'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
           }
-      - name: Fetch and match the actual published installer and player
+      - name: Fetch the signed-off release package and verify its checksum
         env:
           GH_TOKEN: ${{ github.token }}
           MSI_HASH: ${{ inputs.sha256 }}
+          APP_HASH: ${{ inputs.payload_sha256 }}
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($v -notmatch '^\d+\.\d+\.\d+$' -or $env:MSI_HASH -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid version or hash' }
-          $app = "noctlume-$v-Portable.exe"
+          if ($env:APP_HASH -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid payload digest' }
           $msi = "noctlume-$v-x64.msi"
-          gh release download "v$v" --pattern $app --pattern $msi --pattern SHA256SUMS.txt --dir release
+          gh release download "v$v" --pattern $msi --pattern SHA256SUMS.txt --dir release
           if ($LASTEXITCODE -or (Get-FileHash -LiteralPath "release/$msi").Hash -ne $env:MSI_HASH) { throw 'MSI mismatch' }
           $sums = Get-Content -LiteralPath release/SHA256SUMS.txt
-          foreach ($file in @($msi,$app)) {
+          foreach ($file in @($msi)) {
             $digest = (Get-FileHash -LiteralPath "release/$file").Hash.ToLowerInvariant()
             if ($sums -cnotcontains "$digest  $file") { throw 'SHA256SUMS mismatch' }
           }
@@ -67,14 +71,16 @@ jobs:
             if ($LASTEXITCODE) { throw 'Missing upgrade baseline' }
           }
           "APP_VERSION=$v" >> $env:GITHUB_ENV
+          "APP_HASH=$env:APP_HASH" >> $env:GITHUB_ENV
       - name: Install, start, verify the profile, repair, reopen and uninstall
         run: |
           $v = $env:APP_VERSION
           $options = @{}
           $base = '${{ matrix.baseline }}'
           if ($base -ne 'clean') { $options.Previous = "release/noctlume-$base-x64.msi" }
+          if ('${{ matrix.mode }}' -eq 'installer') { $options.CheckWizard = $true }
           if ('${{ matrix.mode }}' -eq 'player') {
             $options.CheckPlayer = $true
             Write-Output "Interactive desktop $([Environment]::UserInteractive), Explorer processes $(@(Get-Process explorer -ErrorAction Ignore).Count)"
           }
-          ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -Portable "release/noctlume-$v-Portable.exe" @options
+          ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -ExpectedSha256 $env:APP_HASH @options

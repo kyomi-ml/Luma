@@ -1,6 +1,6 @@
 # noctlume with a local WinGet manifest
 
-[Get the 3.0.0 manifests](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip). Verify the archive using [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) and extract it. The folder named `3.0.0` contains all three YAML files. You can also generate them from the MSI using the steps below.
+For **3.0.1**, [install the MSI](../README.en.md) or generate a local manifest from the verified MSI as shown below. The [archived manifest set](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) and its [checksum](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) apply only to version 3.0.0.
 
 [Русский](WINGET.md) · [Installers and repair in Russian](README.md) · [GitHub releases](https://github.com/kyomi-ml/noctlume/releases)
 
@@ -22,10 +22,10 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 
 ## Generate a set from an MSI
 
-Use PowerShell 7, an existing WinGet installation and the source tree containing the [generator](../scripts/build-winget.ps1). Place the downloaded MSI in the repository's `release` directory and keep its original name. Open PowerShell in the repository root. This example uses the published 3.0.0 release. Change `$Version` to the exact version of your MSI. The generator reads Windows Installer metadata without running the installer. The following commands fetch only the checksum list from GitHub.
+Use PowerShell 7, an existing WinGet installation and the source tree containing the [generator](../scripts/build-winget.ps1). Place the downloaded MSI in the repository's `release` directory and keep its original name. Open PowerShell in the repository root. This example uses the 3.0.1 MSI. Change `$Version` to the exact version of your MSI. The generator reads Windows Installer metadata without running the installer. The following commands fetch only the checksum list from GitHub.
 
 ```powershell
-$Version = '3.0.0'
+$Version = '3.0.1'
 $Asset = "noctlume-$Version-x64.msi"
 $Base = "https://github.com/kyomi-ml/noctlume/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content
@@ -52,13 +52,13 @@ For a first installation, run
 winget install --manifest $Manifest --scope user --interactive
 ```
 
-To [upgrade](https://learn.microsoft.com/en-us/windows/package-manager/winget/upgrade), obtain or generate the validated set for the newer version and point `$Manifest` to its directory. If WinGet cannot match the previous installation, open the newer MSI from GitHub as the same Windows user. The MSI upgrades the MSI edition separately from Setup and Portable.
+To [upgrade](https://learn.microsoft.com/en-us/windows/package-manager/winget/upgrade), obtain or generate the validated set for the newer version and point `$Manifest` to its directory. If WinGet cannot match the previous installation, open the newer MSI from GitHub as the same Windows user. The MSI upgrades earlier MSI installations. Legacy Setup and Portable copies remain separate.
 
 ```powershell
 winget upgrade --manifest $Manifest --interactive
 ```
 
-Launch **noctlume (MSI)** from Start. Check the version, profile and library. To remove the application, use **Settings → Apps → Installed apps → noctlume (MSI)**. Removing it preserves your files and profile.
+Launch **noctlume (MSI)** using your chosen shortcut. If you skipped both shortcuts, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Check the version, profile and library. To remove the application, use **Settings → Apps → Installed apps → noctlume (MSI)**. Removing it preserves your files and profile.
 
 ## Release checks
 

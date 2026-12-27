@@ -7,10 +7,20 @@ if (host) {
     host.core.invoke('music', { name, args }).catch((e) => {
       throw new Error(trStatus(e instanceof Error ? e.message : String(e)))
     })
-  let ready = invoke('init').then((base) => {
-    window.musicBase = base
+  // The service may fail before the first profile opens. Its supervisor will
+  // replace this endpoint on service-ready, including after a manual retry.
+  let ready = invoke('init').then(
+    (base) => {
+      window.musicBase = base
+      return base
+    },
+    () => null,
+  )
+  async function endpoint() {
+    const base = await ready
+    if (!base) throw Error(tr('Фоновая служба недоступна. Повторите действие после восстановления.'))
     return base
-  })
+  }
   host.event.listen('music', ({ payload }) => {
     if (payload.event === 'service-ready') {
       window.musicBase = payload.data.base
@@ -25,7 +35,7 @@ if (host) {
       if (name === 'pcm' || (name === 'infer' && args[0] === 'split')) {
         const pcm = name === 'pcm'
         if (pcm && !/^[0-9a-f-]{36}$/.test(args[0])) throw Error(tr('Вывод отключён'))
-        const response = await fetch((await ready) + (pcm ? 'pcm/' + args[0] : 'split'), {
+        const response = await fetch((await endpoint()) + (pcm ? 'pcm/' + args[0] : 'split'), {
           method: 'POST',
           body: args.at(-1),
           signal: pcm ? AbortSignal.timeout(1500) : undefined,
@@ -48,7 +58,7 @@ if (host) {
       if (name === 'searchLocal' || name.startsWith('library')) return invoke(name, { ...args[0], epoch })
       if (name === 'pick') return invoke(name, args[0], epoch)
       if (name === 'playlistImport' || name === 'playlistExport') return invoke(name, { epoch, value: args[0] })
-      if (name === 'fileUrl') return (await ready) + 'files/' + args[0]
+      if (name === 'fileUrl') return (await endpoint()) + 'files/' + args[0]
       if (['storageWrite', 'chooseLocal', 'deferImport', 'importSelected'].includes(name))
         return invoke(name, { epoch, value: args[0] })
       const reply = await invoke(name, ...args)

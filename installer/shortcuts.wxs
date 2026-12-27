@@ -1,0 +1,78 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- Standard WiX dialogs supply the localized license, confirmation, disk-space
+         checks, progress, repair and removal. No executable custom actions for links. -->
+    <UI Id="NoctlumeWizard">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="ShortcutOptionsDlg" Width="370" Height="270" Title="Установка noctlume">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes" Text="WixUI_Bmp_Banner" />
+        <Control Id="Header" Type="Text" X="15" Y="6" Width="294" Height="16" Transparent="yes"
+                 Text="{\WixUI_Font_Title}Ярлыки noctlume" />
+        <Control Id="Subtitle" Type="Text" X="25" Y="24" Width="290" Height="15" Transparent="yes"
+                 Text="Выберите, откуда будет удобно открывать плеер." />
+        <Control Id="Top" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Menu" Type="CheckBox" X="24" Y="60" Width="320" Height="18"
+                 Property="MenuChoice" CheckBoxValue="1" Text="Создать ярлык в меню «&amp;Пуск»" />
+        <Control Id="Desktop" Type="CheckBox" X="24" Y="84" Width="320" Height="18"
+                 Property="DesktopChoice" CheckBoxValue="1" Text="Создать ярлык на &amp;рабочем столе" />
+        <Control Id="Scope" Type="Text" X="24" Y="111" Width="322" Height="30"
+                 Text="Плеер установится только для вашей учётной записи Windows. Мастер не добавит его в автозагрузку." />
+        <Control Id="Location" Type="Text" X="24" Y="151" Width="318" Height="14"
+                 Text="{\WixUI_Font_Title}Папка приложения" />
+        <Control Id="Destination" Type="Text" X="24" Y="168" Width="322" Height="26" NoPrefix="yes"
+                 Text="[NoctlumeDir]" />
+        <Control Id="Reminder" Type="Text" X="24" Y="197" Width="320" Height="30"
+                 Text="Перед установкой закройте плеер, в том числе в области уведомлений. Для работы нужен Microsoft Edge WebView2." />
+        <Control Id="Bottom" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="LicenseAgreementDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="!(loc.WixUINext)" Default="yes">
+          <!-- CostFinalize already ran. Update actual feature states and the properties
+               sent to the execute sequence, even after going back from confirmation. -->
+          <Publish Property="STARTMENU_SHORTCUT" Value="1" Condition="MenuChoice" Order="1" />
+          <Publish Property="STARTMENU_SHORTCUT" Value="0" Condition="NOT MenuChoice" Order="2" />
+          <Publish Property="DESKTOP_SHORTCUT" Value="1" Condition="DesktopChoice" Order="3" />
+          <Publish Property="DESKTOP_SHORTCUT" Value="0" Condition="NOT DesktopChoice" Order="4" />
+          <Publish Event="AddLocal" Value="MenuFeature" Condition="MenuChoice" Order="5" />
+          <Publish Event="Remove" Value="MenuFeature" Condition="NOT MenuChoice" Order="6" />
+          <Publish Event="AddLocal" Value="DesktopFeature" Condition="DesktopChoice" Order="7" />
+          <Publish Event="Remove" Value="DesktopFeature" Condition="NOT DesktopChoice" Order="8" />
+          <Publish Event="AddLocal" Value="MusicPlayer" Order="9" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="10" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Text="!(loc.WixUICancel)" Cancel="yes">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="LicenseAgreementDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Print" Event="DoAction" Value="WixUIPrintEula_X64" />
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="ShortcutOptionsDlg" Condition="LicenseAccepted = &quot;1&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ShortcutOptionsDlg" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Condition="Installed AND PATCH" Order="2" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Condition="Installed AND NOT PATCH" Order="3" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

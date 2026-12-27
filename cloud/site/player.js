@@ -12,6 +12,17 @@ panel.addEventListener('beforetoggle', ({ newState }) => {
   })
 })
 
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clip.pause()
+})
+const fallback = panel.querySelector('.film-fallback')
+clip.addEventListener('error', () => {
+  fallback.hidden = false
+})
+clip.addEventListener('playing', () => {
+  fallback.hidden = true
+})
+
 // Each translation sits next to its Russian fallback in the document.
 const switcher = document.querySelector('.language')
 const fields = []

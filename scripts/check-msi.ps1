@@ -1,8 +1,11 @@
-[CmdletBinding()]
+#Requires -Version 7.0
+[CmdletBinding(DefaultParameterSetName='Digest')]
 param(
     [Parameter(Mandatory)] [string] $Path,
-    [Parameter(Mandatory)] [string] $Portable,
+    [Parameter(Mandatory, ParameterSetName='Digest')] [ValidatePattern('^[a-fA-F0-9]{64}$')] [string] $ExpectedSha256,
+    [Parameter(Mandatory, ParameterSetName='File')] [string] $Portable,
     [switch] $CheckPlayer,
+    [switch] $CheckWizard,
     [string] $Previous
 )
 
@@ -18,14 +21,16 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_OS -cne 'Windows' -or
 }
 
 $msi = Get-Item -LiteralPath $Path
-$source = Get-Item -LiteralPath $Portable
 if ($msi.Name -cnotmatch '^noctlume-(\d+\.\d+\.\d+)-x64\.msi$' -or
-    $msi.PSIsContainer -or $source.PSIsContainer -or $source.Extension -ine '.exe' -or
-    $msi.Length -le 0 -or $source.Length -le 0) {
-    throw 'Expected a noctlume x64 MSI and a Portable executable.'
+    $msi.PSIsContainer -or $msi.Length -le 0) {
+    throw 'Expected a noctlume x64 MSI.'
 }
 $version = $Matches[1]
-$expected = (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash
+$expected = if ($PSCmdlet.ParameterSetName -eq 'File') {
+    $source = Get-Item -LiteralPath $Portable
+    if ($source.PSIsContainer -or $source.Extension -ine '.exe' -or $source.Length -le 0) { throw 'Expected the original player EXE.' }
+    (Get-FileHash -LiteralPath $source.FullName -Algorithm SHA256).Hash
+} else { $ExpectedSha256.ToUpperInvariant() }
 $installer = New-Object -ComObject WindowsInstaller.Installer
 
 function Read-MsiProperties {
@@ -52,6 +57,7 @@ function Read-MsiProperties {
 
 $properties = Read-MsiProperties
 if ($properties.ProductName -cne 'noctlume (MSI)' -or $properties.ProductVersion -cne $version -or
+    $properties.NoctlumePayloadSha256 -ine $expected -or $properties.ProductLanguage -cne '1049' -or
     $properties.Manufacturer -cne 'kyomi-ml' -or $properties.UpgradeCode -ine '{1104BF22-FD48-461F-9369-9BD1D4B2887C}') {
     throw 'The MSI product or version does not match the release.'
 }
@@ -59,13 +65,17 @@ $product = [Guid]::ParseExact($properties.ProductCode, 'B').ToString('B').ToUppe
 $upgrade = [Guid]::ParseExact($properties.UpgradeCode, 'B').ToString('B').ToUpperInvariant()
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI'
 $app = Join-Path $folder 'noctlume.exe'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume (MSI).lnk'
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume (MSI).lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'noctlume (MSI).lnk'
 $key = 'HKCU:\Software\kyomi-ml\noctlume\MSI'
 $untouched = @(
     (Join-Path $env:LOCALAPPDATA 'nosociety-music')
     (Join-Path $env:LOCALAPPDATA 'Programs\noctlume')
     (Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume.lnk')
     (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'noctlume (MSI).lnk')
+    (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'noctlume (MSI).lnk')
+    (Join-Path ([Environment]::GetFolderPath('Startup')) 'noctlume (MSI).lnk')
+    (Join-Path ([Environment]::GetFolderPath('CommonStartup')) 'noctlume (MSI).lnk')
     'HKLM:\Software\kyomi-ml\noctlume'
 )
 
@@ -83,10 +93,10 @@ function Assert-Absent([string[]] $Paths) {
     }
 }
 
-function Invoke-MsiCheck([string] $Operation, [string] $Target) {
+function Invoke-MsiCheck([string] $Operation, [string] $Target, [string] $Options = '') {
     $log = Join-Path $env:RUNNER_TEMP ("noctlume-" + [Guid]::NewGuid().ToString('N') + '.log')
     try {
-        $arguments = '/{0} "{1}" /qn /norestart /Lwe "{2}"' -f $Operation, $Target, $log
+        $arguments = '/{0} "{1}" /qn /norestart /Lwe "{2}" {3}' -f $Operation, $Target, $log, $Options
         $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\msiexec.exe') -ArgumentList $arguments `
             -WindowStyle Hidden -PassThru -Wait
         if ($process.ExitCode -ne 0) {
@@ -103,29 +113,62 @@ function Invoke-MsiCheck([string] $Operation, [string] $Target) {
     }
 }
 
-function Assert-Installation {
+function Assert-Link([string] $Name, [string] $LinkPath, [bool] $Selected) {
+    $markers = (Get-Item -LiteralPath $key).GetValueNames()
+    if (!$Selected) {
+        Assert-Absent @($LinkPath)
+        if ($markers -contains $Name) { throw "Unexpected shortcut marker $Name." }
+        return
+    }
+    if ((Get-ItemPropertyValue -LiteralPath $key -Name $Name) -cne '1') { throw "Unexpected shortcut state $Name." }
+    if ((Get-Item -LiteralPath $LinkPath).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Unexpected reparse point at shortcut.'
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($LinkPath)
+    try {
+        if ($link.TargetPath -ine $app -or $link.Arguments -or $link.WorkingDirectory.TrimEnd('\') -ine $folder) {
+            throw "Incorrect $Name shortcut."
+        }
+    } finally {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link)
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+    }
+}
+
+function Assert-Installation([bool] $StartMenu = $true, [bool] $OnDesktop = $false) {
     Assert-Absent $untouched
     $assignment = $installer.GetType().InvokeMember('ProductInfo', 'GetProperty', $null, $installer, @($product, 'AssignmentType'))
     if ($assignment -cne '0') { throw 'Expected a per-user installation.' }
-    foreach ($item in @($folder, $app, $shortcut)) {
+    foreach ($item in @($folder, $app)) {
         if ((Get-Item -LiteralPath $item).Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw 'Unexpected reparse point in the MSI installation.'
         }
     }
     if ((Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -cne $expected) {
-        throw 'The installed executable differs from Portable.'
+        throw 'The installed executable does not match the independently supplied SHA-256.'
     }
     $installedVersion = Get-ItemPropertyValue -LiteralPath $key -Name Version
     if ($installedVersion -isnot [string] -or $installedVersion -cne $version) {
         throw 'The per-user version marker differs from the release.'
     }
-    $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut($shortcut)
-    if ($link.TargetPath -ine $app -or $link.Arguments) { throw 'Incorrect Start menu shortcut target.' }
+    if ((Get-ItemPropertyValue -LiteralPath $key -Name ShortcutChoices) -cne '1') { throw 'Missing shortcut preferences.' }
+    Assert-Link 'StartMenu' $menu $StartMenu
+    Assert-Link 'Desktop' $desktop $OnDesktop
+    foreach ($runKey in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce')) {
+        if ((Test-Path -LiteralPath $runKey) -and ((Get-Item -LiteralPath $runKey).GetValueNames() -match 'noctlume')) {
+            throw 'Unexpected startup registration.'
+        }
+    }
 }
 
-Assert-Absent ($untouched + @($folder, $shortcut, 'HKCU:\Software\kyomi-ml\noctlume'))
+Assert-Absent ($untouched + @($folder, $menu, $desktop, 'HKCU:\Software\kyomi-ml\noctlume'))
 Assert-NoMsiRegistration
+if ($CheckWizard) {
+    & (Join-Path $PSScriptRoot 'check-msi-wizard.ps1') -Path $msi.FullName
+    Assert-NoMsiRegistration
+    Assert-Absent ($untouched + @($folder, $menu, $desktop, $key))
+}
 $token = [Guid]::NewGuid().ToString('N')
 $neighbor = Join-Path $folder "unrelated-$token.txt"
 
@@ -141,6 +184,7 @@ if ($Previous) {
     $known = @{
         'noctlume-2.1.0-x64.msi' = @('2.1.0', 'b548add1ac1ed6cfd017abc00dd1bc21b2014c10986313bee4876105889c5dfb', 'fd6a340c7f6d325026ea731910217dbe02eeed4983e2dc7f64dd2f3bd02309ef')
         'noctlume-2.1.1-x64.msi' = @('2.1.1', '82467eca48a8d07d26ddf26bd78dbf107decf88d472c4c411a81dbb19d085593', 'a1f4e8661059a47644e0dfc27ab6a27ead7aa0ca8518a602b64ff4b4dddc6221')
+        'noctlume-3.0.0-x64.msi' = @('3.0.0', 'd0c78432a4f3c1340abe94a43edd935faf0d2f7f893abb66de38e3c0081b1981', 'bb34ae7d5b4e3667b5104d31c2050bbeb05945607ab22a4a6e3d08510c42756a')
     }
     $base = $known[$prior.Name]
     if (!$base -or [version]$version -le [version]$base[0] -or (Get-FileHash -LiteralPath $prior.FullName).Hash -ine $base[1]) {
@@ -157,19 +201,19 @@ Invoke-MsiCheck i $msi.FullName
 try {
     Assert-Installation
     Test-InstalledPlayer $phase $version
-    Write-Output "PASS noctlume $version per-user installation, Portable SHA-256, registry and Start menu"
+    Write-Output "PASS noctlume $version per-user installation, player SHA-256, registry and Start menu"
     [IO.File]::WriteAllText($neighbor, $token)
-    Remove-Item -LiteralPath $app
-    Assert-Absent @($app)
-    Invoke-MsiCheck fp $msi.FullName
+    Remove-Item -LiteralPath $app, $menu
+    Assert-Absent @($app, $menu)
+    Invoke-MsiCheck fpus $msi.FullName
     Assert-Installation
     Test-InstalledPlayer restart $version
-    Write-Output 'PASS Windows Installer restored the missing executable byte for byte'
+    Write-Output 'PASS Windows Installer restored the missing executable and Start link only'
 } finally {
     Invoke-MsiCheck x $product
 }
 Assert-NoMsiRegistration
-Assert-Absent ($untouched + @($app, $shortcut, $key))
+Assert-Absent ($untouched + @($app, $menu, $desktop, $key))
 if ([IO.File]::ReadAllText($neighbor) -cne $token) { throw 'Uninstall changed the unrelated file.' }
 Write-Output 'PASS uninstall removed the product, preserved the unrelated file and left the profile untouched'
 if ($CheckPlayer -and !$Previous) {
@@ -182,6 +226,30 @@ if ($CheckPlayer -and !$Previous) {
         Invoke-MsiCheck x $product
     }
     Assert-NoMsiRegistration
-    Assert-Absent ($untouched + @($app, $shortcut, $key))
+    Assert-Absent ($untouched + @($app, $menu, $desktop, $key))
     if ([IO.File]::ReadAllText($neighbor) -cne $token) { throw 'Reinstallation changed the unrelated file.' }
+}
+
+# The default (1,0) was tested above. Exercise the other three choices including
+# a missing link during repair. Leave the unrelated file in place between runs.
+if (!$Previous -and !$CheckPlayer) {
+    foreach ($pair in @('01','11','00')) {
+        $startMenu = $pair[0] -eq '1'
+        $onDesktop = $pair[1] -eq '1'
+        $options = 'STARTMENU_SHORTCUT={0} DESKTOP_SHORTCUT={1}' -f $pair[0], $pair[1]
+        Invoke-MsiCheck i $msi.FullName $options
+        try {
+            Assert-Installation $startMenu $onDesktop
+            if ($startMenu) { Remove-Item -LiteralPath $menu }
+            if ($onDesktop) { Remove-Item -LiteralPath $desktop }
+            Invoke-MsiCheck fpus $msi.FullName
+            Assert-Installation $startMenu $onDesktop
+        } finally {
+            Invoke-MsiCheck x $product
+        }
+        Assert-NoMsiRegistration
+        Assert-Absent ($untouched + @($app, $menu, $desktop, $key))
+        if ([IO.File]::ReadAllText($neighbor) -cne $token) { throw 'Choice tests changed the unrelated file.' }
+        Write-Output "PASS $options, repair and removal"
+    }
 }

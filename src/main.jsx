@@ -99,7 +99,7 @@ import { WindowButtons } from './WindowButtons'
 import { Island } from './Island'
 import { FooterTools } from './FooterTools'
 import { Preferences, SettingsRail, Tools } from './settings'
-import { useExperience } from './events'
+import { releaseRepo, useExperience } from './events'
 import { CloudPanel, usePersonalCloud } from './CloudPanel'
 import { Ambience } from './ambience'
 import { useAnalysis } from './analyser'
@@ -153,7 +153,7 @@ const defaults = {
   rate: 1,
   tray: false,
   updates: true,
-  repo: 'kyomi-ml/noctlume',
+  repo: releaseRepo,
 }
 const merge = (base, values) => ({
   ...base,
@@ -504,7 +504,10 @@ function App({ warning }) {
   function refreshChart() {
     setChartError(false)
     call('chart')
-      .then(setChart)
+      .then((rows) => {
+        if (rows?.length) setChart(rows)
+        else setChartError(true)
+      })
       .catch(() => setChartError(true))
   }
   useEffect(() => {
@@ -604,7 +607,7 @@ function App({ warning }) {
       if (event === 'code') setCode(data)
       if (event === 'authError') {
         setCode({ error: data })
-        notice(data)
+        if (modal?.kind !== 'login') notice(data)
       }
       if (event === 'notice') notice(data)
       if (event === 'mini') {
@@ -1311,7 +1314,8 @@ function App({ warning }) {
               <Button icon={Users} onClick={() => show({ kind: 'people' })}>{tr("Профили")}</Button>
               <Button icon={ArrowDownToLine} onClick={() => show({ kind: 'transfer' })}>{tr("Перенос из nosociety")}</Button>
             </div>
-            <p>{tr("Файлы на этом компьютере видны всем его профилям. Отправлять запись в облако может только её владелец.")}</p>
+            <p>{tr("Профили этого пользователя Windows видят общие файлы на ПК. Загружать запись в облако может только её владелец.")}</p>
+            {!account && <p>{tr("Для Яндекс Музыки нужен Яндекс ID. Вход откроет отдельный профиль. Вернуться к локальному профилю можно после выхода из Яндекса.")}</p>}
             <div className="field">
               <span className="hrow">
                 <Avatar account={account} />
@@ -2146,19 +2150,20 @@ function App({ warning }) {
         tr("noctlume · Вход через Яндекс"),
         code?.error ? (
           <>
-            <p>{trStatus(code.error)}</p>
+            <p role="alert">{trStatus(code.error)}</p>
             <Button onClick={login}>{tr("Новый код")}</Button>
           </>
         ) : code ? (
           <div className="auth">
-            <p>{tr("Подтвердите вход на ya.ru/device. После подтверждения плеер подключится автоматически.")}</p>
+            <p>{tr("Скопируйте код, откройте ya.ru/device и подтвердите вход в нужный аккаунт Яндекса. Затем вернитесь в плеер.")}</p>
             <CopyCode key={code.code} value={code.code} />
             <Button primary onClick={() => call('open', 'login').catch(failed)}>{tr("Открыть Яндекс")}</Button>
-            <small>{tr("Ожидание подтверждения…")}</small>
+            <small>{tr("Никому не сообщайте код. Вводите его только на странице Яндекса.")}</small>
+            <small role="status">{tr("Ожидание подтверждения…")}</small>
             <Button onClick={login}>{tr("Новый код")}</Button>
           </div>
         ) : (
-          <p>{tr("Запрашиваю код…")}</p>
+          <p role="status">{tr("Запрашиваю код…")}</p>
         ),
       )
     if (kind === 'dj')
@@ -2760,8 +2765,25 @@ window.music.events(async (event) => {
   }
   await call('exitAfterSave')
 })
+async function retryStartupService() {
+  let dispose, timer
+  const ready = new Promise((resolve) => {
+    dispose = window.music.events((event, data) => {
+      if (event === 'service-ready') resolve(true)
+      if (event === 'service-down' && !data.retrying) resolve(false)
+    })
+    timer = setTimeout(() => resolve(false), 20000)
+  })
+  try {
+    if ((await call('serviceRetry')) && !(await ready))
+      throw Error('Не удалось запустить фоновую службу. Закройте плеер и выполните восстановление через MSI.')
+  } finally {
+    clearTimeout(timer)
+    dispose()
+  }
+}
 let starting = false
-async function start() {
+async function start(retry = false) {
   if (starting) return
   starting = true
   const loading = setTimeout(
@@ -2776,6 +2798,7 @@ async function start() {
     450,
   )
   try {
+    if (retry) await retryStartupService()
     const warning = await initialize()
     selectLanguage(storedValue('settings', {}).language)
     root.render(<App warning={warning} />)
@@ -2785,7 +2808,7 @@ async function start() {
         <strong>{tr("Не удалось открыть медиатеку")}</strong>
         <p>{trStatus(e.message)}</p>
         <div className="hrow">
-          <Button onClick={start}>{tr("Повторить")}</Button>
+          <Button onClick={() => start(true)}>{tr("Повторить")}</Button>
           <Button onClick={() => call('exitAfterSave')}>{tr("Закрыть")}</Button>
         </div>
       </div>,

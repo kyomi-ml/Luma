@@ -2,7 +2,7 @@ import manifest from '../package.json' with { type: 'json' }
 import { createListening } from '../src/listening.mjs'
 import { createWriter, legacyState } from '../src/storage.mjs'
 import { checkVersion } from '../desktop/phone.mjs'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
@@ -29,9 +29,9 @@ assert.deepEqual(legacyState(old).state.queue, profile.queue)
 assert.equal(old.getItem('service'), '"obsolete"')
 
 const writes = []
-let release
+let openGate
 const gate = new Promise((resolve) => {
-  release = resolve
+  openGate = resolve
 })
 let fail = true
 const writer = createWriter(
@@ -45,7 +45,7 @@ const writer = createWriter(
 writer.put({ queue: profile.queue, position: 0 })
 const pending = writer.flush()
 writer.put({ position: 2, resume: profile.resume })
-release()
+openGate()
 await assert.rejects(pending, /disk full/)
 fail = false
 await writer.flush()
@@ -57,15 +57,98 @@ await writer.flush()
 assert.equal(writes.length, 2)
 await writer.resume()
 assert.deepEqual(writes.at(-1), { position: 1 })
+console.log('PASS legacy import, resume, serial writes and retry')
+
+// Old installs can leave higher-numbered executables beside the installed player.
+// Only the MSI in a complete public release may drive an update notification.
 const dir = mkdtempSync('.cache/updates-')
-process.env.NOSOCIETY_PORTABLE = join(dir, 'nosociety-0.5.1-Portable.exe')
-const major = Number(manifest.version.split('.')[0]) + 1
-writeFileSync(join(dir, 'nosociety-' + major + '.0.1-Portable.exe'), '')
-writeFileSync(join(dir, 'unrelated-99.0.0-Portable.exe'), '')
-assert.equal((await checkVersion()).latest, major + '.0.1')
-writeFileSync(join(dir, 'noctlume-' + major + '.0.2-Portable.exe'), '')
-assert.deepEqual(await checkVersion(), { latest: major + '.0.2', update: true })
-console.log('PASS legacy import, resume, serial writes, retry, both Portable names')
+const siblings = [
+  'nosociety-99.0.1-Portable.exe',
+  'noctlume-99.0.2-Portable.exe',
+  'noctlume-99.0.3-Offline.exe',
+]
+const previous = process.env.NOSOCIETY_PORTABLE
+const originalFetch = globalThis.fetch
+const sha256 = 'a'.repeat(64)
+function release(version) {
+  const name = 'noctlume-' + version + '-x64.msi'
+  return {
+    tag_name: 'v' + version,
+    draft: false,
+    prerelease: false,
+    assets: [
+      {
+        name,
+        state: 'uploaded',
+        size: 12345,
+        digest: 'sha256:' + sha256,
+        browser_download_url:
+          'https://github.com/kyomi-ml/noctlume/releases/download/v' + version + '/' + name,
+      },
+    ],
+  }
+}
+try {
+  for (const name of siblings) writeFileSync(join(dir, name), '')
+  process.env.NOSOCIETY_PORTABLE = join(dir, 'noctlume.exe')
+  const latest = Number(manifest.version.split('.')[0]) + 1 + '.0.0'
+  let response = release(latest)
+  let requests = 0
+  let status = 200
+  globalThis.fetch = async (url, opts) => {
+    requests++
+    assert.equal(url, 'https://api.github.com/repos/kyomi-ml/noctlume/releases/latest')
+    assert.equal(opts.redirect, 'error')
+    assert.ok(opts.signal)
+    return Response.json(response, { status })
+  }
+  await assert.rejects(checkVersion('other/owner'))
+  assert.equal(requests, 0)
+  const found = { latest, update: true, size: 12345, sha256 }
+  assert.deepEqual(await Promise.all([checkVersion(), checkVersion()]), [found, found])
+  assert.equal(requests, 1)
+  response = release(manifest.version)
+  assert.deepEqual(await checkVersion(), { ...found, latest: manifest.version, update: false })
+  response = release('0.1.0')
+  assert.deepEqual(await checkVersion(), { latest: manifest.version, update: false })
+  for (const mismatch of [
+    { draft: true },
+    { prerelease: true },
+    { tag_name: 'v256.0.0' },
+    { tag_name: 'v3.0.1-rc1' },
+    { tag_name: 'v03.0.1' },
+    { tag_name: ['v3.0.1'] },
+  ]) {
+    response = { ...release(latest), ...mismatch }
+    await assert.rejects(checkVersion(), /проверить обновления/)
+  }
+  for (const mismatch of [
+    { state: 'starter' },
+    { digest: null },
+    { size: 0 },
+    { name: siblings[0] },
+    { browser_download_url: 'https://example.invalid/other.msi' },
+  ]) {
+    response = release(latest)
+    Object.assign(response.assets[0], mismatch)
+    await assert.rejects(checkVersion(), /MSI/)
+  }
+  status = 429
+  await assert.rejects(checkVersion(), /ограничил/)
+  globalThis.fetch = async () => {
+    throw Error('internal stack')
+  }
+  await assert.rejects(checkVersion(), /подключение к GitHub/)
+  console.log(
+    'PASS MSI release identity, digest, deduplication, no downgrade, sibling EXEs ignored and error handling',
+  )
+} finally {
+  globalThis.fetch = originalFetch
+  if (previous == null) delete process.env.NOSOCIETY_PORTABLE
+  else process.env.NOSOCIETY_PORTABLE = previous
+  for (const name of siblings) rmSync(join(dir, name), { force: true })
+  rmdirSync(dir)
+}
 
 assert.throws(() => legacyState(legacy({ volume: 2 })), /громкость/)
 assert.throws(() => legacyState(legacy({ trackEq: { a: { gains: [] } } })), /эквалайзер/)

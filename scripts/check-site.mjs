@@ -4,11 +4,11 @@ import assert from 'node:assert/strict'
 
 const assets = new Map([
   ['/', [new URL('../cloud/site/index.html', import.meta.url), 'text/html; charset=utf-8']],
-  ['/player.js', [new URL('../cloud/site/player.js', import.meta.url), 'text/javascript; charset=utf-8']],
+  ['/player-301.js', [new URL('../cloud/site/player.js', import.meta.url), 'text/javascript; charset=utf-8']],
   ['/icon.png', ['public/icon.png', 'image/png']],
-  ['/home.png', ['docs/media/home.png', 'image/png']],
-  ['/hero.png', ['docs/media/hero.png', 'image/png']],
-  ['/preview.mp4', ['docs/media/preview.mp4', 'video/mp4']],
+  ['/home-300.jpg', ['docs/media/home-300.jpg', 'image/jpeg']],
+  ['/vinyl-300.png', ['docs/media/vinyl-300.png', 'image/png']],
+  ['/preview-300.mp4', ['docs/media/preview.mp4', 'video/mp4']],
 ])
 const live = process.argv.includes('--live')
 const host = live ? 'https://music.yukihoshi.online' : 'https://noctlume.invalid'
@@ -60,7 +60,7 @@ async function checkPage(page, width, language) {
   assert.match(await page.locator('.requirements').innerText(), /Windows x64.*WebView2/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
   assert(
-    await page.locator('header a:not(.skip), .language, .variant, .primary').evaluateAll((links) =>
+    await page.locator('header a:visible, .language, .links a, .primary, .watch:visible').evaluateAll((links) =>
       links.every((link) => {
         const box = link.getBoundingClientRect()
         return (
@@ -72,28 +72,20 @@ async function checkPage(page, width, language) {
       }),
     ),
   )
-  assert.equal(await page.locator('.window img').evaluate((img) => img.naturalWidth), 1330)
+  assert.equal(await page.locator('.hero .window img').evaluate((img) => img.naturalWidth), 1330)
   assert.equal(await page.locator('nav a').first().getAttribute('href'), repo + '/releases/tag/v' + version)
   assert.equal(await page.locator('nav a').last().getAttribute('href'), repo)
-  const urls = await page.locator('a[href$=".exe"]').evaluateAll((links) => links.map((link) => link.href))
-  assert.deepEqual(
-    urls,
-    ['Portable', 'Setup', 'Offline'].map(
-      (name) => repo + '/releases/download/v' + version + '/noctlume-' + version + '-' + name + '.exe',
-    ),
-  )
-  assert.equal(await page.locator('.primary').getAttribute('href'), urls[0])
-  const msi = page.locator('.variant[href$=".msi"]')
+  assert.equal(await page.locator('a[href$=".exe"]').count(), 0)
+  const msi = page.locator('a[href$=".msi"]')
   assert.equal(await msi.count(), 1)
-  assert.equal(
-    await msi.getAttribute('href'),
-    repo + '/releases/download/v' + version + '/noctlume-' + version + '-x64.msi',
-  )
-  assert.equal(await msi.locator('strong').innerText(), 'MSI x64')
-  const description = await msi.locator('span').innerText()
-  assert.match(description, english ? /Player included/ : /Плеер в комплекте/)
-  assert.match(description, english ? /offline for the current user/ : /без сети для текущего пользователя/)
-  assert.match(description, english ? /Requires WebView2 on this PC/ : /Нужен системный WebView2/)
+  assert.equal(await msi.getAttribute('href'), repo + '/releases/download/v' + version + '/noctlume-' + version + '-x64.msi')
+  assert.equal(await msi.innerText(), english ? 'Download MSI' : 'Скачать MSI')
+  assert.equal(await page.locator('a[href$="/SHA256SUMS.txt"]').getAttribute('href'), repo + '/releases/download/v' + version + '/SHA256SUMS.txt')
+  assert.match(await page.locator('.requirements').innerText(), english ? /Unsigned/ : /Без подписи/)
+  assert.equal(await page.locator('video').getAttribute('src'), '/preview-300.mp4')
+  assert.equal(await page.locator('details').count(), 4)
+  assert.equal(await page.locator('details code').textContent(), '%LOCALAPPDATA%\\Programs\\noctlume MSI\\noctlume.exe')
+  assert.equal(await page.locator('.film-fallback a').getAttribute('href'), repo + '/releases/download/v' + version + '/preview.mp4')
   if (english) {
     const labels = await page.evaluate(() => [
       document.title,
@@ -120,6 +112,8 @@ try {
   for (const [width, height] of [
     [1440, 900],
     [1024, 768],
+    [820, 1180],
+    [768, 1024],
     [390, 844],
     [320, 640],
   ]) {
@@ -128,6 +122,10 @@ try {
     const video = page.locator('video')
     assert(await video.evaluate((v) => v.paused && !v.muted))
     await checkPage(page, width, 'ru')
+    if (process.env.SITE_SHOTS) {
+      await page.waitForTimeout(740)
+      await page.screenshot({path:process.env.SITE_SHOTS + '/' + width + '.png'})
+    }
     const change = page.locator('.language')
     await change.focus()
     await page.keyboard.press('Enter')
@@ -157,7 +155,14 @@ try {
     assert(await video.evaluate((v) => v.paused))
     if (english) await change.click()
     await checkPage(page, width, 'ru')
-    console.log('PASS', width, 'px, RU/EN, EXE and MSI x64 links, playback, decoded audio and pause on close')
+    await page.locator('summary').nth(1).click()
+    await page.locator('details').nth(1).locator('p').waitFor()
+    await page.locator('.explore img').scrollIntoViewIfNeeded()
+    await page.waitForFunction(() => document.querySelector('.explore img').naturalWidth > 0)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+    if (process.env.SITE_SHOTS) await page.screenshot({path:process.env.SITE_SHOTS + '/info-' + width + '.png'})
+    await page.evaluate(() => window.scrollTo(0,0))
+    console.log('PASS', width, 'px, RU/EN, only MSI, guide, playback, decoded audio and pause on close')
   }
   await page.addInitScript(() =>
     Object.defineProperty(window, 'localStorage', {
@@ -169,6 +174,9 @@ try {
   await page.goto(host)
   await page.getByRole('button', { name: 'Switch to English' }).click()
   await checkPage(page, 320, 'en')
+  assert(await page.locator('.film-fallback').isHidden())
+  await page.locator('video').dispatchEvent('error')
+  assert.equal(await page.locator('.film-fallback').getAttribute('hidden'), null)
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

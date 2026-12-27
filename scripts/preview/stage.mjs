@@ -1,6 +1,6 @@
 // The film is a single camera move around a rounded, machined display.
 // A real WebView recording is the emissive texture on its front face.
-export async function makeStage({ logo, version }) {
+export async function makeStage({ logo, version, studio = false }) {
   const icon = new Image()
   icon.src = logo
   await icon.decode()
@@ -218,8 +218,8 @@ export async function makeStage({ logo, version }) {
     [26.62, 665, 437, 1148, 540, 0.91, -4, -1, 1],
     [27.13, 665, 437, 960, 540, 0.53, -90, 0, 0],
   ]
-  function pose(t) {
-    if (t >= 27.13) {
+  function pose(t, pathKeys) {
+    if (!pathKeys && t >= 27.13) {
       const progress = ramp(t, 27.13, 27.66)
       const settle = 1 - Math.exp(-Math.max(0, t - 27.63) * 2)
       return [
@@ -233,17 +233,19 @@ export async function makeStage({ logo, version }) {
         0,
       ]
     }
-    const i = Math.max(0, path.findIndex((a) => a[0] > t) - 1)
-    const a = path[i],
-      b = path[i + 1],
+    const keys = pathKeys || path
+    if (t >= keys.at(-1)[0]) return keys.at(-1).slice(1)
+    const i = Math.max(0, keys.findIndex((a) => a[0] > t) - 1)
+    const a = keys[i],
+      b = keys[i + 1],
       range = b[0] - a[0],
       x = clamp((t - a[0]) / range)
     return a.slice(1).map((_, k) => {
-      const value = (j) => (k === 4 ? Math.log(path[j][k + 1]) : path[j][k + 1])
-      const velocity = (j) => (value(j + 1) - value(j)) / (path[j + 1][0] - path[j][0])
+      const value = (j) => (k === 4 ? Math.log(keys[j][k + 1]) : keys[j][k + 1])
+      const velocity = (j) => (value(j + 1) - value(j)) / (keys[j + 1][0] - keys[j][0])
       function tangent(j) {
         if (!j) return velocity(j)
-        if (j === path.length - 1) return velocity(j - 1)
+        if (j === keys.length - 1) return velocity(j - 1)
         const left = velocity(j - 1),
           right = velocity(j)
         return left * right > 0 ? (2 * left * right) / (left + right) : 0
@@ -268,7 +270,7 @@ export async function makeStage({ logo, version }) {
     [20.26, 860, 204],
     [23.03, 61, 820],
   ]
-  function drawPanel(t, view) {
+  function drawPanel(t, view, model, light = 0, events = []) {
     const [u, v, x, y, zoom, yaw, pitch, roll] = view
     const a = yaw * rad,
       b = pitch * rad,
@@ -290,7 +292,7 @@ export async function makeStage({ logo, version }) {
       sa * cb * sd - sb * cd,
       ca * cb,
     ]
-    const mesh = t < 27.13 ? panel : mark
+    const mesh = model || (t < 27.13 ? panel : mark)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     gl.bindVertexArray(mesh.vao)
     gl.bindTexture(gl.TEXTURE_2D, mesh.texture)
@@ -300,11 +302,18 @@ export async function makeStage({ logo, version }) {
     gl.uniform2f(uniforms.extent, mesh.w, mesh.h)
     gl.uniform1f(uniforms.zoom, zoom)
     gl.uniform1f(uniforms.seconds, t)
-    gl.uniform1f(uniforms.flare, bell(t, 27.13, 0.14))
-    const tap = taps.find(([time]) => t >= time && t < time + 0.38)
+    gl.uniform1f(uniforms.flare, model ? light : bell(t, 27.13, 0.14))
+    const tap = (model ? events : taps).find(([time]) => t >= time && t < time + 0.38)
     gl.uniform3f(uniforms.tap, ...(tap ? [tap[1], tap[2], (t - tap[0]) / 0.38] : [0, 0, 1]))
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count)
     if (gl.isContextLost()) throw Error('WebGL context lost')
+  }
+
+  if (studio) {
+    // Let other edits use the same camera, rounded geometry and shader while
+    // keeping their timelines independent of the legacy six-shot capture.
+    window.studio = { layer, screen, display, mark, panel, icon, pose, drawPanel, upload, ramp, bell, clamp }
+    return
   }
 
   const c = layer().getContext('2d')
