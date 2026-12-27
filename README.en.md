@@ -92,7 +92,7 @@ Get-FileHash .\noctlume-2.1.0-Portable.exe -Algorithm SHA256
 
 **Yandex Music.** Sign in with a code under **Settings → Account**. Catalog availability, audio quality and playback depend on your account and the service’s terms. noctlume is an independent client. Signing in to Yandex Music does not enable uploads of your collection.
 
-**noctlume Cloud.** This is a separate, invitation-only feature. Confirm the same Yandex account in your browser. You can upload your files, keep offline copies, transfer playlists and playback position to a second PC, control playback and revoke a device’s access. Automatic file uploads and personal playlist sync each require opting in. Transfer the queue and playback position manually. The cloud accepts only your own recordings. [How to connect and what limits apply](docs/CLOUD.md).
+**noctlume Cloud.** This is a separate, invitation-only feature. Confirm the same Yandex account in your browser. You can upload your files, keep offline copies, transfer playlists and playback position to a second PC, control playback and revoke a device’s access. File uploads, playlist sync and queue sync each require a separate opt-in. On the second PC, review the track and playback position before you confirm. The cloud accepts only your own recordings. [How to connect and what limits apply](docs/CLOUD.md).
 
 **Platforms.** Version 2.1.0 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
 
