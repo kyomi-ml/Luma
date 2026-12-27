@@ -1,0 +1,45 @@
+name: Проверка и сборка MSI
+on:
+  workflow_dispatch:
+    inputs:
+      portable_sha256:
+        description: SHA-256 опубликованного Portable для версии из package.json
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify the release payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PORTABLE_HASH: ${{ inputs.portable_sha256 }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:PORTABLE_HASH -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid release inputs' }
+          $app = "noctlume-$version-Portable.exe"
+          gh release download "v$version" --pattern $app --dir release
+          if ($LASTEXITCODE -or (Get-FileHash -LiteralPath "release/$app").Hash -ne $env:PORTABLE_HASH) { throw 'Release verification failed' }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+      - name: Package the pinned Portable for the current Windows user
+        env:
+          PORTABLE_HASH: ${{ inputs.portable_sha256 }}
+        run: ./scripts/build-msi.ps1 -ExpectedSha256 $env:PORTABLE_HASH
+      - name: Check install, repair and removal on the disposable runner
+        run: |
+          $version = $env:APP_VERSION
+          ./scripts/check-msi.ps1 -Path "release/noctlume-$version-x64.msi" -Portable "release/noctlume-$version-Portable.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noctlume-msi
+          path: release/noctlume-*-x64.msi
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
