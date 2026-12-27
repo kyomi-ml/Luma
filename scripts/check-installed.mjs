@@ -25,5 +25,5 @@ await launch(
     await page.getByRole('dialog').getByRole('button', { name: 'Войти через Яндекс', exact: true }).waitFor()
     console.log('PASS installed application', phase, version, 'guest profile, home layout, login entry')
   },
-  { exe, profile, defaultDir: true },
+  { exe, profile, defaultDir: true, packaged: true },
 )

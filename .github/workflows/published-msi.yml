@@ -23,6 +23,23 @@ jobs:
         with:
           node-version: '24.22.0'
       - run: npm.cmd ci --ignore-scripts --no-audit --no-fund
+      - name: Provide the WebView2 prerequisite on the disposable runner
+        run: |
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
+          if (Get-ChildItem -Path "$edge\*\msedgewebview2.exe" -ErrorAction SilentlyContinue) {
+            Write-Output 'System WebView2 found'
+          } else {
+            Write-Output 'System WebView2 missing. Preparing the pinned Microsoft runtime used by Offline.'
+            python -c "import runpy; p=runpy.run_path('scripts/portable.py'); p['ensure_runtime'](p['CAB'],p['CAB_URL'],p['CAB_SHA256'],512*1024*1024)"
+            if ($LASTEXITCODE) { throw 'Could not verify Microsoft WebView2' }
+            New-Item -ItemType Directory -Force .cache/v05/edge | Out-Null
+            expand.exe .cache/v05/webview.cab -F:* .cache/v05/edge | Out-Null
+            if ($LASTEXITCODE) { throw 'Could not expand WebView2' }
+            $runtime = Get-ChildItem -Path '.cache/v05/edge/*/msedgewebview2.exe' -File | Select-Object -First 1
+            if (!$runtime) { throw 'Missing runtime executable' }
+            "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
+            'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
+          }
       - name: Fetch and match the actual published installer and player
         env:
           GH_TOKEN: ${{ github.token }}

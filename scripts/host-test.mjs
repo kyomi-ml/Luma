@@ -30,7 +30,7 @@ export async function launch(test, opts = {}) {
   try {
     const url = 'http://127.0.0.1:' + port
     // The Portable launcher first expands ~700 MiB, which can exceed 45 s on a busy disk.
-    const deadline = Date.now() + (/(Portable|Offline)\.exe$/i.test(path) ? 180000 : 45000)
+    const deadline = Date.now() + (opts.packaged || /(Portable|Offline)\.exe$/i.test(path) ? 180000 : 45000)
     let ready = false
     while (Date.now() < deadline) {
       try {
