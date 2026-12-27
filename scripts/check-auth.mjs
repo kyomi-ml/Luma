@@ -1,7 +1,8 @@
 import { mkdtempSync, existsSync, readFileSync, rmSync, rmdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { setTimeout as wait } from 'node:timers/promises'
+import timers, { setTimeout as wait } from 'node:timers/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Socket } from 'node:net'
@@ -91,6 +92,18 @@ globalThis.fetch = async (input, opts) => {
   }
   throw Error('Unsupported request in fixture')
 }
+// Force one early wake-up in the pending-code case. Keep the fixture's own
+// waits and every other timer on the real clock.
+const actualWait = timers.setTimeout
+let wokeEarly = false
+timers.setTimeout = (ms, value, options) => {
+  if (!wokeEarly && grant === 'pending' && options?.signal && ms >= 500) {
+    wokeEarly = true
+    return actualWait(ms - 250, value, options)
+  }
+  return actualWait(ms, value, options)
+}
+syncBuiltinESMExports()
 const { setupCatalog } = await import('../desktop/catalog.mjs')
 const events = []
 const capture = (name, value) => events.push({ name, value })
@@ -158,6 +171,7 @@ for (const [mode, message, expectedPolls] of [
   assert.equal(a.methods.account(), null)
   assert(!existsSync(session))
 }
+assert(wokeEarly)
 begin('approved')
 a.methods.stopLogin()
 await wait(30)

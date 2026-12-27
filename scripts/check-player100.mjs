@@ -91,7 +91,14 @@ await launch(
           assert(disc.y + disc.height <= trackTitle.y && disc.y > 0, 'Record fits above track title')
           const rotation = () => deck.locator('.discLabel').evaluate(el => getComputedStyle(el).transform)
           const moving = await rotation()
-          await p.waitForTimeout(150)
+          await p.waitForFunction(
+            (initial) => {
+              const label = document.querySelector('.turntable[data-spin=on] .discLabel')
+              return label && getComputedStyle(label).transform !== initial
+            },
+            moving,
+            { timeout: 3000 },
+          )
           assert.notEqual(await rotation(), moving)
           await deck.click()
           await room.locator('.turntable[data-spin=off]').waitFor()

@@ -1,15 +1,15 @@
-# Установка noctlume 3.1.0 для Windows x64
+# Установка noctlume 3.1.1 для Windows x64
 
-[Скачать noctlume-3.1.0-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.1.0/noctlume-3.1.0-x64.msi) · [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.1.0/SHA256SUMS.txt) · [Выпуск 3.1.0](https://github.com/kyomi-ml/noctlume/releases/tag/v3.1.0)
+[Скачать noctlume-3.1.1-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.1.1/noctlume-3.1.1-x64.msi) · [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.1.1/SHA256SUMS.txt) · [Выпуск 3.1.1](https://github.com/kyomi-ml/noctlume/releases/tag/v3.1.1)
 
-В версии 3.1.0 плеер распространяется только в MSI. Всё необходимое для установки уже в пакете. Для запуска требуется [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+В версии 3.1.1 плеер распространяется только в MSI. Всё необходимое для установки уже в пакете. Для запуска требуется [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ## Проверка и первый запуск
 
-Пакет без подписи издателя. Откройте PowerShell в папке загрузки и сравните полученную строку с SHA-256 для `noctlume-3.1.0-x64.msi` в файле `SHA256SUMS.txt` этого выпуска. При несовпадении не запускайте пакет.
+Пакет без подписи издателя. Откройте PowerShell в папке загрузки и сравните полученную строку с SHA-256 для `noctlume-3.1.1-x64.msi` в файле `SHA256SUMS.txt` этого выпуска. При несовпадении не запускайте пакет.
 
 ```powershell
-(Get-FileHash -LiteralPath '.\noctlume-3.1.0-x64.msi' -Algorithm SHA256).Hash
+(Get-FileHash -LiteralPath '.\noctlume-3.1.1-x64.msi' -Algorithm SHA256).Hash
 ```
 
 1. Если плеер уже был установлен, [подготовьтесь к обновлению](#обновление-и-переход-с-прежних-версий). Откройте MSI под своей учётной записью Windows и прочтите лицензию.
@@ -24,7 +24,7 @@
 
 Для установки вручную сначала создайте резервную копию профиля в настройках и закройте плеер, в том числе в области уведомлений. Установите MSI под той же учётной записью Windows. После запуска проверьте профиль, плейлисты и доступ к музыке.
 
-- **Предыдущий MSI.** Установите новый пакет поверх старого. При переходе с 3.0.0 по умолчанию выбран «Пуск». При обновлении с 3.0.1 и 3.0.2 мастер использует прежний выбор ярлыков. Его можно изменить перед установкой.
+- **Предыдущий MSI.** Установите новый пакет поверх старого. При переходе с 3.0.0 по умолчанию выбран «Пуск». При обновлении с 3.0.1, 3.0.2 и 3.1.0 мастер использует прежний выбор ярлыков. Его можно изменить перед установкой.
 - **Прежний Setup.** У него отдельные каталог `%LOCALAPPDATA%\Programs\noctlume` и ярлык **noctlume**. После проверки новой версии закройте плеер и выберите **Удалить** в старом Setup. Он удалит свою копию и её резервный EXE. Не удаляйте общую папку профиля.
 - **Прежние Portable и Offline.** Когда убедитесь, что всё перенеслось, старые отдельно скачанные файлы можно удалить. Не запускайте две версии одновременно.
 
@@ -39,7 +39,7 @@
 Выполните из папки с проверенным MSI в PowerShell под нужной учётной записью. Пример включает оба ярлыка и запрещает автоматическую перезагрузку.
 
 ```powershell
-$msi = (Resolve-Path -LiteralPath '.\noctlume-3.1.0-x64.msi').Path
+$msi = (Resolve-Path -LiteralPath '.\noctlume-3.1.1-x64.msi').Path
 $options = '/i "{0}" /qn /norestart STARTMENU_SHORTCUT=1 DESKTOP_SHORTCUT=1' -f $msi
 $result = Start-Process -FilePath msiexec.exe -ArgumentList $options -Wait -PassThru
 $result.ExitCode
@@ -49,7 +49,7 @@ $result.ExitCode
 
 ## Для разработчиков
 
-[Сборка из исходников](../docs/BUILD.md) · [Проверка MSI и обновления](../docs/TESTING.md#установщик-310) · [Локальные манифесты WinGet](WINGET.md) · [WinGet in English](WINGET.en.md)
+[Сборка из исходников](../docs/BUILD.md) · [Проверка MSI и обновления](../docs/TESTING.md#установщик-311) · [Локальные манифесты WinGet](WINGET.md) · [WinGet in English](WINGET.en.md)
 
 [Сценарий сборки](../scripts/build.ps1) передаёт SHA-256 внутреннего плеера в [сборку MSI](../scripts/build-msi.ps1). В ней используются [пакет WiX](noctlume.wxs) и [мастер выбора ярлыков](shortcuts.wxs). Перед выдачей MSI скрипт извлекает вложенный файл и сверяет его хеш. В `.cache` остаются пакеты [WiX Toolset](https://www.nuget.org/packages/wix/5.0.2) и [расширения UI](https://www.nuget.org/packages/WixToolset.UI.wixext/5.0.2) версии 5.0.2, © .NET Foundation and contributors, [MS-RL](https://licenses.nuget.org/MS-RL). Системная установка WiX не требуется.
 

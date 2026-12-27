@@ -183,7 +183,12 @@ async function deviceLogin(signal, showCode) {
       delay = Math.max(interval * 2 ** failures, error.retryAfterMs ?? 0)
       failures++
     }
-    await wait(Math.min(delay, deadline - Date.now()), undefined, { signal })
+    // A Windows timer can wake just before the requested interval. Never poll
+    // twice inside one interval, including when it ends at the code deadline.
+    const nextPoll = Math.min(deadline, Date.now() + delay)
+    for (let ms = nextPoll - Date.now(); ms > 0; ms = nextPoll - Date.now()) {
+      await wait(ms, undefined, { signal })
+    }
   }
   throw new LoginError(expiredCode)
 }

@@ -1,11 +1,11 @@
-# Карта кода noctlume 3.1.0
+# Карта кода noctlume 3.1.1
 
 [Руководство](../README.md) · [Сборка](DEVELOPMENT.md) · [Проверки](TESTING.md)
 
 ## Как устроен запуск
 
 ```text
-noctlume-3.1.0-x64.msi       installer/noctlume.wxs + shortcuts.wxs
+noctlume-3.1.1-x64.msi       installer/noctlume.wxs + shortcuts.wxs
   noctlume.exe               native/src/bin/portable.rs
   └─ runtime/<версия>-<идентификатор>/noctlume.exe
       ├─ Rust → SQLite → device.sqlite3 + profile-N.sqlite3

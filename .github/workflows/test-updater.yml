@@ -15,6 +15,10 @@ permissions:
 jobs:
   updater:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [manual, auto]
     timeout-minutes: 40
     defaults:
       run:
@@ -28,58 +32,63 @@ jobs:
           node-version: '24.22.0'
           cache: npm
       - run: npm.cmd ci --ignore-scripts
-      - run: npm.cmd run build
-      - name: Build and test updater before installing anything
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked updater -- --test-threads=1
+      - name: Provide WebView2 for the installed player
+        run: |
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
+          if (!(Get-ChildItem -Path "$edge\*\msedgewebview2.exe" -ErrorAction SilentlyContinue)) {
+            python -c "import runpy; p=runpy.run_path('scripts/portable.py'); p['ensure_runtime'](p['CAB'],p['CAB_URL'],p['CAB_SHA256'],512*1024*1024)"
+            if ($LASTEXITCODE) { throw 'Could not verify Microsoft WebView2' }
+            New-Item -ItemType Directory -Force .cache/v05/edge | Out-Null
+            expand.exe .cache/v05/webview.cab -F:* .cache/v05/edge | Out-Null
+            if ($LASTEXITCODE) { throw 'Could not expand WebView2' }
+            $runtime = Get-ChildItem -Path '.cache/v05/edge/*/msedgewebview2.exe' -File | Select-Object -First 1
+            if (!$runtime) { throw 'Missing runtime executable' }
+            "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
+            'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
+          }
       - name: Verify the previous stable MSI on a disposable runner
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v3.0.2 --pattern noctlume-3.0.2-x64.msi --dir release
+          gh release download v3.1.0 --repo kyomi-ml/noctlume --pattern noctlume-3.1.0-x64.msi --dir release
           if ($LASTEXITCODE) { throw 'Baseline download failed' }
-          if ((Get-FileHash release/noctlume-3.0.2-x64.msi).Hash -ne '1927EE3D2E6229E1F46CE8BED4144FC7291F6BBDF674A6BB4B38ADD49424DB8F') {
+          if ((Get-FileHash release/noctlume-3.1.0-x64.msi).Hash -ne 'f0141e0d5b77a970439d4168a451b137cdd2cf0816ffe254f7f5b43581d786c7') {
             throw 'Unexpected baseline MSI'
           }
-      - name: Install 3.0.2 and run the new native updater against the official latest release
+      - name: Upgrade through the installed 3.1.0 player and verify uninstall
         env:
-          NOCTLUME_UPDATER_CI: registered-msi
+          UPDATE_MODE: ${{ matrix.mode }}
           NOCTLUME_MSI_HASH: ${{ inputs.sha256 }}
           PAYLOAD_SHA256: ${{ inputs.payload_sha256 }}
         run: |
-          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Disposable runner required' }
+          if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Disposable runner required' }
+          if (Get-Process noctlume -ErrorAction SilentlyContinue) { throw 'Expected no running player' }
           foreach ($digest in @($env:NOCTLUME_MSI_HASH, $env:PAYLOAD_SHA256)) {
             if ($digest -notmatch '^[A-Fa-f0-9]{64}$') { throw 'Invalid checksum' }
           }
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $msi = (Resolve-Path release/noctlume-3.0.2-x64.msi).Path
-          $env:NOSOCIETY_PORTABLE = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI\noctlume.exe'
+          $msi = (Resolve-Path release/noctlume-3.1.0-x64.msi).Path
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI\noctlume.exe'
           $dataRoot = Join-Path $env:LOCALAPPDATA 'nosociety-music'
           $result = Join-Path $dataRoot 'updates/result'
           $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'noctlume (MSI).lnk'
           $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume (MSI).lnk'
           $key = 'HKCU:\Software\kyomi-ml\noctlume\MSI'
-          foreach ($path in @($env:NOSOCIETY_PORTABLE,$dataRoot,$desktop,$menu,$key)) {
+          foreach ($path in @($app,$dataRoot,$desktop,$menu,$key)) {
             if (Test-Path -LiteralPath $path) { throw 'Expected an empty runner' }
           }
-          New-Item -ItemType Directory -Path $dataRoot | Out-Null
           $options = '/i "{0}" /qn /norestart STARTMENU_SHORTCUT=0 DESKTOP_SHORTCUT=1' -f $msi
           $before = Start-Process msiexec.exe -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
-          if ($before.ExitCode -or (Get-FileHash -LiteralPath $env:NOSOCIETY_PORTABLE).Hash -ne 'D7389F6E2FD4B967ABF96AABA529E576FA7FB3E9748280E84A109663C1A39F97') {
-            throw 'Invalid installed 3.0.2 player'
+          if ($before.ExitCode -or (Get-ItemPropertyValue $key Version) -ne '3.1.0' -or
+              (Get-FileHash -LiteralPath $app).Hash -ne '742dc6a99c1a06a9e77411ca903708fcf480b9afd6ba51e4df88e638d017d6d9') {
+            throw 'Invalid installed 3.1.0 player'
           }
           if (!(Test-Path $desktop) -or (Test-Path $menu)) { throw 'Unexpected baseline shortcuts' }
-          # The old release predates the updater. Exercise this checkout's code in a
-          # test process bound to the registered installation. No production overrides.
-          cargo test --manifest-path src-tauri/Cargo.toml --locked -- --exact updater::tests::live_msi_upgrade --ignored --nocapture
-          if ($LASTEXITCODE) { throw 'Native update preparation failed' }
-          $deadline = [DateTime]::UtcNow.AddMinutes(4)
-          while ([DateTime]::UtcNow -lt $deadline) {
-            if ((Test-Path $result) -and (Get-Content $result -Raw) -eq "$version ok") { break }
-            Start-Sleep -Seconds 1
-          }
-          if (!(Test-Path $result) -or (Get-Content $result -Raw) -ne "$version ok") { throw 'Update helper failed or timed out' }
+          node scripts/check-live-update.mjs
+          if ($LASTEXITCODE) { throw 'Installed player update failed' }
+          if (Test-Path $result) { throw 'Updated player did not consume the installation result' }
           if ((Get-ItemPropertyValue $key Version) -ne $version -or
-              (Get-FileHash -LiteralPath $env:NOSOCIETY_PORTABLE).Hash -ne $env:PAYLOAD_SHA256) { throw 'Incorrect installed version or hash' }
+              (Get-FileHash -LiteralPath $app).Hash -ne $env:PAYLOAD_SHA256) { throw 'Incorrect installed version or hash' }
           if (!(Test-Path $desktop) -or (Test-Path $menu)) { throw 'Shortcut choice changed' }
           if (Get-ChildItem (Split-Path $result) -File | Where-Object Extension -In '.part','.msi') { throw 'Residual download' }
           $installer = New-Object -ComObject WindowsInstaller.Installer
@@ -88,5 +97,8 @@ jobs:
           $id = [Guid]::ParseExact($products[0], 'B').ToString('B')
           $after = Start-Process msiexec.exe -ArgumentList "/x $id /qn /norestart" -WindowStyle Hidden -PassThru -Wait
           if ($after.ExitCode -or (Test-Path $desktop) -or (Test-Path $menu) -or
-              (Test-Path $key) -or (Test-Path $env:NOSOCIETY_PORTABLE)) { throw 'Uninstall failed' }
-          Write-Output "PASS 3.0.2 to $version with the new native updater, delayed replacement, checksums, desktop-only shortcut and uninstall"
+              (Test-Path $key) -or (Test-Path $app)) { throw 'Uninstall failed' }
+          foreach ($db in 'device.sqlite3','profile-1.sqlite3') {
+            if (!(Test-Path -LiteralPath (Join-Path $dataRoot "profile\v6\$db"))) { throw 'Uninstall removed the profile' }
+          }
+          Write-Output "PASS 3.1.0 to $version via $env:UPDATE_MODE UI, checksums, desktop-only shortcut and uninstall"
