@@ -23,10 +23,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.22.0'
-      - run: npm.cmd ci --ignore-scripts --no-audit --no-fund
       - name: Provide the WebView2 prerequisite on the disposable runner
         if: matrix.mode == 'player'
         run: |
