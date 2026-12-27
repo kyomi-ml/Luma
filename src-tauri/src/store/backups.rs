@@ -230,6 +230,21 @@ fn merge_media(c: &Connection, owner: i64) -> Result<()> {
     Ok(())
 }
 
+fn preferences(c: &Connection) -> Result<Value> {
+    let text: Option<String> = c
+        .query_row(
+            "SELECT value FROM main.profile_values WHERE key='settings'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let value: Value = serde_json::from_str(text.as_deref().unwrap_or("{}"))?;
+    if !value.is_object() {
+        return Err("invalid snapshot preferences".into());
+    }
+    Ok(value)
+}
+
 fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
     // Restore in the existing rollback-journal pair, leaving backup files and
     // unrelated device tables out of the transaction. This connection owns
@@ -239,6 +254,7 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
     attach(&c, "device", &root.join("device.sqlite3"))?;
     attach(&c, "archive", path)?;
     let tx = c.transaction()?;
+    let current = preferences(&tx)?;
     tx.execute_batch(
         "DELETE FROM main.playback;
          DELETE FROM main.collections;
@@ -252,6 +268,26 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
             [],
         )?;
     }
+    // Permission to share activity, receive commands or transfer files belongs
+    // to the live profile. Missing keys retain the app's opt-in defaults.
+    let mut restored = preferences(&tx)?;
+    if let Value::Object(ref mut map) = restored {
+        for key in [
+            "personalAuto",
+            "personalRemote",
+            "personalList",
+            "privateMode",
+            "discord",
+            "clientId",
+        ] {
+            if let Some(value) = current.get(key) {
+                map.insert(key.into(), value.clone());
+            } else {
+                map.remove(key);
+            }
+        }
+    }
+    apply(&tx, &json!({"settings":restored}))?;
     // Restoring an old playlist must never reinstate revoked access.
     tx.execute("DELETE FROM device.published WHERE owner=?", [owner])?;
     tx.execute(
@@ -330,6 +366,33 @@ mod tests {
     }
     fn req(p: &Value, v: Value) -> Value {
         json!({"epoch":p["epoch"],"value":v})
+    }
+
+    #[test]
+    fn restore_keeps_current_privacy_and_transfer_choices() -> Result<()> {
+        let (mut hub, dir, _) = fixture()?;
+        let account = json!({"account":{"uid":815}});
+        let profile = hub.run(&dir, "profileOpen", account.clone())?;
+        let old = json!({"settings":{"personalAuto":true,"personalRemote":true,
+            "personalList":"p1","privateMode":false,"motion":false}});
+        hub.run(&dir, "storageWrite", req(&profile, old))?;
+        let copy = hub.run(&dir, "backupCreate", profile.clone())?;
+        let current = json!({"settings":{"personalAuto":false,"personalRemote":false,
+            "personalList":"","privateMode":true,"motion":true}});
+        hub.run(&dir, "storageWrite", req(&profile, current))?;
+        hub.run(
+            &dir,
+            "backupRestore",
+            json!({"epoch":profile["epoch"],"id":copy["id"]}),
+        )?;
+        hub.run(&dir, "profileOpen", account)?;
+        let state = hub.run(&dir, "storageRead", Value::Null)?;
+        assert_eq!(
+            state["settings"],
+            json!({"personalAuto":false,"personalRemote":false,
+            "personalList":"","privateMode":true,"motion":false})
+        );
+        Ok(())
     }
 
     #[test]
