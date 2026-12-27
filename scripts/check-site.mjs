@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 
 const assets = new Map([
   ['/', [new URL('../cloud/site/index.html', import.meta.url), 'text/html; charset=utf-8']],
-  ['/player-301.js', [new URL('../cloud/site/player.js', import.meta.url), 'text/javascript; charset=utf-8']],
+  ['/player-302.js', [new URL('../cloud/site/player.js', import.meta.url), 'text/javascript; charset=utf-8']],
   ['/icon.png', ['public/icon.png', 'image/png']],
   ['/home-300.jpg', ['docs/media/home-300.jpg', 'image/jpeg']],
   ['/vinyl-300.png', ['docs/media/vinyl-300.png', 'image/png']],

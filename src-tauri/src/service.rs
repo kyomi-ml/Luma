@@ -278,7 +278,9 @@ impl Service {
 
     pub fn retry(&self) -> Reply {
         if !self.exhausted.swap(false, Ordering::AcqRel) {
-            return Ok(json!(false));
+            // A restart may already be in progress. The caller must wait for
+            // service-ready in that case, without scheduling another child.
+            return Ok(json!(self.active.lock().unwrap().is_none()));
         }
         self.signal.send(Signal::Retry).map_err(|_| OFFLINE)?;
         Ok(json!(true))

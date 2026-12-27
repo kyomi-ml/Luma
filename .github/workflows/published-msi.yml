@@ -21,6 +21,7 @@ jobs:
           - { mode: installer, baseline: clean }
           - { mode: player, baseline: clean }
           - { mode: player, baseline: '3.0.0' }
+          - { mode: player, baseline: '3.0.1' }
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:

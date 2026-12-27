@@ -221,6 +221,16 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         }
         n if n.starts_with("__") => return Err("Недоступно".into()),
         "serviceRetry" => return svc.retry(),
+        "showProfileFolder" => {
+            // Resolve the fixed directory exactly as Hub does, without accepting
+            // a path from the webview or creating an empty replacement profile.
+            let folder = ui.dir.with_file_name("v6");
+            if !folder.is_dir() {
+                return Err("Не удалось открыть папку профиля.".into());
+            }
+            open::that_detached(folder).map_err(|_| "Не удалось открыть папку профиля.")?;
+            return Ok(json!(true));
+        }
         "exitAfterSave" => {
             svc.stop();
             app.exit(0)

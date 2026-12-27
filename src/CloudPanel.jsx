@@ -32,7 +32,7 @@ function pack(t, available, owned) {
   return { ...row, fileId: t.digest }
 }
 
-export function usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice }) {
+export function usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile }) {
   const [info, setInfo] = useState(null)
   const [remote, setRemote] = useState([])
   const [local, setLocal] = useState([])
@@ -526,6 +526,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     auto,
     follow,
     receive,
+    reloadProfile,
     auth,
     setAuth(next) {
       warn('')
@@ -853,8 +854,11 @@ export function CloudPanel({ cloud: c }) {
               {danger('revoke' + d.id, 'Отключить', () =>
                 c.run('Отзыв доступа', async () => {
                   const { self } = await rpc('revoke', { id: d.id })
-                  if (self) location.reload()
-                  else await c.refresh()
+                  if (self) {
+                    c.reloadProfile()
+                    return false
+                  }
+                  await c.refresh()
                 }),
               )}
             </div>

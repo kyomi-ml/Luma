@@ -7,6 +7,7 @@ import { canIndex, otherLayout } from './librarySearch.mjs'
 import { activeSlot, sharedTracks } from './playlistView.mjs'
 import { TrackWindow } from './TrackWindow.jsx'
 import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
 import {
   ScanLine,
   Library,
@@ -393,7 +394,7 @@ function App({ warning }) {
   }
   const p = usePlayer({ resolve, notice, settings, chart, files, change })
   const now = p.selected
-  const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice })
+  const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile })
   const stems = useSeparation(p, notice)
   const integration = useIntegrations(p, settings, notice)
   const experience = useExperience(settings, p, notice)
@@ -514,7 +515,7 @@ function App({ warning }) {
     refreshChart()
     call('account')
       .then((user) => {
-        if (String(user?.uid || '') !== String(profile.account?.uid || '')) transition().catch(failed)
+        if (String(user?.uid || '') !== String(profile.account?.uid || '')) reloadProfile()
       })
       .catch(failed)
     call('versions').then(setDB).catch(failed)
@@ -583,8 +584,7 @@ function App({ warning }) {
     handle(event, data) {
       if (event === 'account') {
         if (String(data?.uid || '') !== String(profile.account?.uid || '')) {
-          engine.pause()
-          transition().catch(failed)
+          reloadProfile()
           return
         }
         setUser(data)
@@ -2747,8 +2747,28 @@ function App({ warning }) {
 }
 const root = createRoot(document.getElementById('root'))
 let closing = false
+let switching = false
+function reloadProfile() {
+  if (switching || closing) return
+  switching = true
+  // The host keeps the original database epoch until the next profileOpen.
+  // Take the playback checkpoint before unmounting, then leave only the writer
+  // alive to retry its pending batch. Never reopen the signed-out interface.
+  const pending = transition()
+  flushSync(() => root.render(<div className="libraryStatus" role="status">{tr('Сохранение…')}</div>))
+  pending.catch(() => {
+    switching = false
+    root.render(
+      <div className="libraryStatus" role="alert">
+        <strong>{tr('Не удалось сохранить изменения профиля')}</strong>
+        <p>{tr('Проверьте свободное место и доступ к папке профиля. Повторите сохранение, чтобы продолжить.')}</p>
+        <Button primary onClick={reloadProfile}>{tr('Повторить сохранение')}</Button>
+      </div>,
+    )
+  })
+}
 window.music.events(async (event) => {
-  if (event !== 'request-close' || closing) return
+  if (event !== 'request-close' || closing || switching) return
   closing = true
   window.dispatchEvent(new Event('checkpoint'))
   try {
@@ -2768,19 +2788,47 @@ window.music.events(async (event) => {
 async function retryStartupService() {
   let dispose, timer
   const ready = new Promise((resolve) => {
+    // Each retry can spend 6s in backoff and 15s on the service handshake.
+    // Only the supervisor can say that all attempts have been exhausted.
+    const watch = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => resolve('timeout'), 30000)
+    }
     dispose = window.music.events((event, data) => {
-      if (event === 'service-ready') resolve(true)
-      if (event === 'service-down' && !data.retrying) resolve(false)
+      if (event === 'service-ready') resolve('ready')
+      if (event === 'service-down') {
+        if (data.retrying) watch()
+        else resolve('stopped')
+      }
     })
-    timer = setTimeout(() => resolve(false), 20000)
+    watch()
   })
   try {
-    if ((await call('serviceRetry')) && !(await ready))
+    if (!(await call('serviceRetry'))) return
+    const state = await ready
+    if (state === 'timeout') throw Error('Служба пока не ответила. Подождите немного и нажмите «Повторить».')
+    if (state === 'stopped')
       throw Error('Не удалось запустить фоновую службу. Закройте плеер и выполните восстановление через MSI.')
   } finally {
     clearTimeout(timer)
     dispose()
   }
+}
+function RecoveryHelp() {
+  const [unavailable, setUnavailable] = useState(false)
+  return (
+    <details className="recoveryHelp">
+      <summary>{tr('Как сохранить медиатеку')}</summary>
+      <p>{tr('Проверьте свободное место и доступ к папке профиля. Перед восстановлением закройте плеер и скопируйте всю папку v6 в безопасное место.')}</p>
+      <code>%LOCALAPPDATA%\nosociety-music\profile\v6</code>
+      <p>{tr('Вложенная папка backups содержит сохранённые копии, если вы их создавали. Не заменяйте ими файлы вручную. Восстановление MSI меняет только программу.')}</p>
+      <Button onClick={async () => {
+        setUnavailable(false)
+        try { await call('showProfileFolder') } catch { setUnavailable(true) }
+      }}>{tr('Открыть папку профиля')}</Button>
+      {unavailable && <p role="status">{tr('Не удалось открыть папку профиля.')}</p>}
+    </details>
+  )
 }
 let starting = false
 async function start(retry = false) {
@@ -2811,6 +2859,7 @@ async function start(retry = false) {
           <Button onClick={() => start(true)}>{tr("Повторить")}</Button>
           <Button onClick={() => call('exitAfterSave')}>{tr("Закрыть")}</Button>
         </div>
+        <RecoveryHelp />
       </div>,
     )
   } finally {

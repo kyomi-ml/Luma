@@ -58,6 +58,9 @@ function bridge() {
               emit('service-ready', { base: location.origin + '/' })
             }, 100)
             return true
+          case 'showProfileFolder':
+            test.folderArgs = args
+            throw Error('Не удалось открыть папку профиля.')
           case 'storageRead':
             return structuredClone(state)
           case 'storageWrite':
@@ -122,6 +125,12 @@ try {
   const body = page.locator('.prefBody')
   const cloud = page.locator('.personalCloud')
   await page.goto(origin + '/?ru-broken')
+  await page.getByText('Как сохранить медиатеку').click()
+  await button('Открыть папку профиля').click()
+  await page.getByText('Не удалось открыть папку профиля.', { exact: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.test.folderArgs), [])
+  assert.equal(await page.locator('.recoveryHelp code').innerText(), '%LOCALAPPDATA%\\nosociety-music\\profile\\v6')
+  assert.equal(await page.locator('.recoveryHelp').evaluate((box) => box.scrollWidth <= box.clientWidth), true)
   await button('Повторить').click()
   await page.locator('.homeView').waitFor()
   assert.equal(await page.evaluate(() => window.test.retries), 1)

@@ -20,9 +20,31 @@ export function pending(profile, files) {
   const ids = new Set(profile.unowned)
   return files.some((t) => ids.has(t.file))
 }
-export async function transition(method, value) {
+let moving = null
+export function transition(method, value) {
+  // The initial account query and a host event can both report the same change.
+  // Keep the lock until the document reloads, or release it for a failed save.
+  if (moving) return moving
+  moving = leaveProfile(method, value).catch((error) => {
+    moving = null
+    throw error
+  })
+  return moving
+}
+function detachProfile() {
+  return Promise.allSettled([
+    call('overlay', false),
+    call('remote', null),
+    call('hotkeys', {}),
+    call('window', 'exitFullscreen'),
+  ])
+}
+async function leaveProfile(method, value) {
   engine.pause()
   window.dispatchEvent(new Event('checkpoint'))
+  // With no method the account or device session has already changed. Hide
+  // external controls even if the outgoing profile needs a save retry.
+  const detached = method ? null : detachProfile()
   await writer.flush()
   // Keep late audio callbacks from overwriting the newly imported position.
   writer.hold()
@@ -32,12 +54,7 @@ export async function transition(method, value) {
     await writer.resume()
     throw e
   }
-  await Promise.allSettled([
-    call('overlay', false),
-    call('remote', null),
-    call('hotkeys', {}),
-    call('window', 'exitFullscreen'),
-  ])
+  await (detached ?? detachProfile())
   window.location.reload()
 }
 export function Profiles({ profile, close, login, transfer, fail }) {

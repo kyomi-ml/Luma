@@ -366,3 +366,27 @@ footer.panel {
   font-size: 21px;
   letter-spacing: -0.02em;
 }
+.recoveryHelp {
+  width: 100%;
+  padding: 8px 18px;
+  line-height: 1.5;
+}
+.recoveryHelp summary {
+  cursor: pointer;
+  color: var(--ink);
+}
+.recoveryHelp code {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  user-select: all;
+}
+.recoveryHelp p {
+  margin: 12px 0;
+}
+.libraryStatus:has(.recoveryHelp) {
+  max-height: 100dvh;
+  overflow: auto;
+  justify-content: safe center;
+  padding-block: 20px;
+}

@@ -801,6 +801,10 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       }
     }
     return () => {
+      // Discard delayed stream responses from a profile that has been closed.
+      serial.current++
+      engine.pause()
+      if (session) session.metadata = null
       for (const name of Object.keys(handlers)) session?.setActionHandler(name, null)
     }
   }, [])

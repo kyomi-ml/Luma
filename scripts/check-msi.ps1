@@ -188,36 +188,53 @@ function Test-InstalledPlayer([string] $Phase, [string] $PlayerVersion) {
 }
 
 $phase = 'first'
+$desktopOnly = $false
 if ($Previous) {
     $prior = Get-Item -LiteralPath $Previous
     $known = @{
         'noctlume-2.1.0-x64.msi' = @('2.1.0', 'b548add1ac1ed6cfd017abc00dd1bc21b2014c10986313bee4876105889c5dfb', 'fd6a340c7f6d325026ea731910217dbe02eeed4983e2dc7f64dd2f3bd02309ef')
         'noctlume-2.1.1-x64.msi' = @('2.1.1', '82467eca48a8d07d26ddf26bd78dbf107decf88d472c4c411a81dbb19d085593', 'a1f4e8661059a47644e0dfc27ab6a27ead7aa0ca8518a602b64ff4b4dddc6221')
         'noctlume-3.0.0-x64.msi' = @('3.0.0', 'd0c78432a4f3c1340abe94a43edd935faf0d2f7f893abb66de38e3c0081b1981', 'bb34ae7d5b4e3667b5104d31c2050bbeb05945607ab22a4a6e3d08510c42756a')
+        'noctlume-3.0.1-x64.msi' = @('3.0.1', 'db9cddf1b640756a945ab0dd822b1771d10e5ed2ab798158556ade5d8de777f2', 'dc1ace048483d65990301339c082eb897ee8eca63db22add4a838ccb25be2511')
     }
     $base = $known[$prior.Name]
     if (!$base -or [version]$version -le [version]$base[0] -or (Get-FileHash -LiteralPath $prior.FullName).Hash -ine $base[1]) {
         throw 'Expected an upgrade from a known older MSI.'
     }
-    Invoke-MsiCheck i $prior.FullName
+    $desktopOnly = $base[0] -ceq '3.0.1'
+    if ($desktopOnly) {
+        Invoke-MsiCheck i $prior.FullName 'STARTMENU_SHORTCUT=0 DESKTOP_SHORTCUT=1'
+        if ((Get-ItemPropertyValue -LiteralPath $key -Name ShortcutChoices) -cne '1') {
+            throw 'The previous MSI did not save its shortcut preferences.'
+        }
+        Assert-Link 'StartMenu' $menu $false
+        Assert-Link 'Desktop' $desktop $true
+        Write-Output 'PASS 3.0.1 saved the desktop-only choice before upgrade'
+    } else {
+        Invoke-MsiCheck i $prior.FullName
+    }
     if ((Get-FileHash -LiteralPath $app).Hash -ine $base[2]) {
-        throw 'Previous player differs from its original Portable.'
+        throw 'Previous player differs from its pinned SHA-256.'
     }
     Test-InstalledPlayer first $base[0]
     $phase = 'upgrade'
 }
+# Never pass shortcut properties during the upgrade or repair. The new MSI must
+# read the previous selection before removing the old version.
+$restoreLink = if ($desktopOnly) { $desktop } else { $menu }
+$linkName = if ($desktopOnly) { 'Desktop' } else { 'Start menu' }
 Invoke-MsiCheck i $msi.FullName
 try {
-    Assert-Installation
+    Assert-Installation -StartMenu (!$desktopOnly) -OnDesktop $desktopOnly
     Test-InstalledPlayer $phase $version
-    Write-Output "PASS noctlume $version per-user installation, player SHA-256, registry and Start menu"
+    Write-Output "PASS noctlume $version per-user installation, player SHA-256, registry and $linkName shortcut only"
     [IO.File]::WriteAllText($neighbor, $token)
-    Remove-Item -LiteralPath $app, $menu
-    Assert-Absent @($app, $menu)
+    Remove-Item -LiteralPath $app, $restoreLink
+    Assert-Absent @($app, $menu, $desktop)
     Invoke-MsiCheck fpus $msi.FullName
-    Assert-Installation
+    Assert-Installation -StartMenu (!$desktopOnly) -OnDesktop $desktopOnly
     Test-InstalledPlayer restart $version
-    Write-Output 'PASS Windows Installer restored the missing executable and Start link only'
+    Write-Output "PASS Windows Installer restored the missing executable and $linkName shortcut only"
 } finally {
     Invoke-MsiCheck x $product
 }

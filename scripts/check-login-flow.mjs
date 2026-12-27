@@ -5,6 +5,7 @@ import { chromium } from 'playwright-core'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { account, flow, options } from './check-login-e2e.mjs'
+import { checkProfileSwitch } from './profile-switch-fixture.mjs'
 const { origin, serve } = await import(pathToFileURL(resolve('scripts/web-audio-fixture.mjs')))
 assert.equal(options([], 'noctlume.exe').interactive, false)
 assert.equal(options(['--exe', 'noctlume-3.0.0-Portable.exe', '--interactive']).interactive, true)
@@ -156,6 +157,7 @@ try {
       )
       await context.close()
     }
+  await checkProfileSwitch(browser, origin, serve)
 } finally {
   await browser.close()
 }

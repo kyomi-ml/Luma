@@ -1,6 +1,6 @@
 import { launch, waitForHost } from './host-test.mjs'
 import { resolve, join } from 'node:path'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 const version = JSON.parse(readFileSync('package.json')).version
@@ -63,3 +63,23 @@ for (const pass of [0, 1])
       console.log('PASS portable restart, layout preserved, reset, profile restored, runtime reused')
     }
   }, opts)
+
+// Alter only a non-executable test copy after the WebView has closed.
+const runtime = resolve('.cache/v05/qa-' + opts.profile, 'nosociety-music/runtime')
+const [original] = readdirSync(runtime)
+const notice = 'THIRD-PARTY-NOTICES.txt'
+const trial = join(runtime, original, notice)
+assert.equal(realpathSync(trial), trial)
+const bytes = readFileSync(trial)
+const expected = digest(join('release/noctlume-x64', notice))
+assert.equal(digest(trial), expected)
+bytes[0] ^= 1
+writeFileSync(trial, bytes, { flag: 'r+' })
+assert.notEqual(digest(trial), expected)
+await launch(async (page) => {
+  await page.locator('.homeView').waitFor()
+  assert.equal(await page.evaluate(() => localStorage.getItem('portable-check')), 'ok')
+  assert.equal(digest(join(runtime, original + '-repair-1', notice)), expected)
+  assert.deepEqual(readFileSync(trial), bytes)
+  console.log('PASS same-size runtime corruption, clean replacement, previous copy and profile retained')
+}, opts)

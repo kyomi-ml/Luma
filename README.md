@@ -6,7 +6,7 @@
 
 **Музыкальный плеер для Windows, который начинается с вашей папки с музыкой.**
 
-[![Скачать MSI для Windows x64](https://img.shields.io/badge/Скачать_MSI_для_Windows_x64-3.0.1-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/noctlume-3.0.1-x64.msi)
+[![Скачать MSI для Windows x64](https://img.shields.io/badge/Скачать_MSI_для_Windows_x64-3.0.2-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.2/noctlume-3.0.2-x64.msi)
 [![Смотреть видео](https://img.shields.io/badge/Смотреть_обзор-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-300.mp4)
 
 [English](README.en.md) · [Сайт](https://music.yukihoshi.online) · [Что нового](CHANGELOG.md) · [Руководство](docs/GUIDE.md) · [Все выпуски](https://github.com/kyomi-ml/noctlume/releases)
@@ -19,7 +19,7 @@
 
 ## Установка в Windows x64
 
-В [MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/noctlume-3.0.1-x64.msi) уже есть сам плеер. В мастере выберите ярлык в меню «Пуск», на рабочем столе, в обоих местах или нигде. По умолчанию выбран только «Пуск». Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+В [MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.2/noctlume-3.0.2-x64.msi) уже есть сам плеер. В мастере выберите ярлык в меню «Пуск», на рабочем столе, в обоих местах или нигде. По умолчанию выбран только «Пуск». Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
 
 Перед обновлением закройте плеер. Новый MSI можно установить поверх предыдущего с сохранением профиля. [Первый запуск, восстановление и удаление](installer/README.md) · [Среда Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 
@@ -40,7 +40,7 @@
 
 ## Винил, Sense и передача очереди
 
-[![Серебряная пластинка в 3.0.1. Открыть обзор 3.0.0 со звуком](docs/media/vinyl-300.png)](https://music.yukihoshi.online/preview-300.mp4)
+[![Серебряная пластинка в 3.0.2. Открыть обзор 3.0.0 со звуком](docs/media/vinyl-300.png)](https://music.yukihoshi.online/preview-300.mp4)
 
 - Нажмите на обложку в плеере и выберите **Винил**. Нажатие на пластинку ставит трек на паузу. При перемотке игла перемещается вместе с музыкой.
 - Попробуйте в **Sense** фразу «В дорогу на 27 минут без повторов за неделю». Запрос обрабатывается на вашем ПК.
@@ -59,17 +59,17 @@
 
 ## Первый запуск
 
-1. **[Скачайте noctlume-3.0.1-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/noctlume-3.0.1-x64.msi)**, установите плеер и запустите **noctlume (MSI)** через «Пуск», если оставили этот ярлык. Для запуска нужен Microsoft Edge WebView2. Модели для перевода и отделения вокала можно скачать позже в **Настройки → Хранилище**.
+1. **[Скачайте noctlume-3.0.2-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.2/noctlume-3.0.2-x64.msi)**, установите плеер и запустите **noctlume (MSI)** через «Пуск», если оставили этот ярлык. Для запуска нужен Microsoft Edge WebView2. Модели для перевода и отделения вокала можно скачать позже в **Настройки → Хранилище**.
 2. Откройте **Мои файлы → Добавить папку**. Проверьте найденные записи и подтвердите добавление. Для первой пробы подойдёт папка с одним альбомом.
 3. Нажмите обложку в списке. Теперь нажмите название трека внизу, чтобы открыть крупную обложку, спектр, текст или караоке. Нажмите `Esc`, чтобы вернуться к списку.
 4. На **Главной** нажмите **Настроить**. Переставьте разделы, спрячьте лишнее и укажите, какую страницу открывать при запуске.
 
 > Перед обновлением сохраните копию профиля в настройках хранилища. При удалении плеера данные остаются в `%LOCALAPPDATA%\nosociety-music`.
 
-Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
+Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.2/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
 
 ```powershell
-Get-FileHash .\noctlume-3.0.1-x64.msi -Algorithm SHA256
+Get-FileHash .\noctlume-3.0.2-x64.msi -Algorithm SHA256
 ```
 
 ## Что попробовать сегодня
@@ -104,7 +104,7 @@ Get-FileHash .\noctlume-3.0.1-x64.msi -Algorithm SHA256
 
 **Облако noctlume.** Это отдельная функция по приглашению. Подтвердите тот же аккаунт Яндекса в браузере. Можно загрузить свои файлы, сделать офлайн-копии, перенести плейлисты и позицию на второй компьютер, управлять воспроизведением и отозвать доступ устройства. Автоматическая передача файлов, плейлистов и очереди включается отдельно для каждого типа данных. На втором ПК проверьте трек и позицию, затем подтвердите продолжение воспроизведения. Облако принимает только собственные записи пользователя. [Как подключиться и какие действуют лимиты](docs/CLOUD.md).
 
-**Платформы.** Выпуск 3.0.1 предназначен для Windows x64. Управление с телефона по локальной сети требует запущенного плеера на ПК.
+**Платформы.** Выпуск 3.0.2 предназначен для Windows x64. Управление с телефона по локальной сети требует запущенного плеера на ПК.
 
 ## Лицензия
 
@@ -120,4 +120,4 @@ Get-FileHash .\noctlume-3.0.1-x64.msi -Algorithm SHA256
 | [Данные, разрешения и удаление](docs/PRIVACY.md) | [Тесты](docs/TESTING.md) · [Участие в разработке](docs/DEVELOPMENT.md) |
 | [Сообщить о проблеме](https://github.com/kyomi-ml/noctlume/issues/new/choose) | [Сторонние компоненты](THIRD_PARTY.md) · [Безопасность](SECURITY.md) |
 
-В ролике показана версия 3.0.0 с демонстрационной медиатекой. Включите звук, чтобы услышать оригинальную инструментальную дорожку и отклик кнопок плеера. [Скачать видео в Full HD](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.1/preview.mp4).
+В ролике показана версия 3.0.0 с демонстрационной медиатекой. Включите звук, чтобы услышать оригинальную инструментальную дорожку и отклик кнопок плеера. [Скачать видео в Full HD](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.2/preview.mp4).

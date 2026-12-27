@@ -59,7 +59,7 @@ def restore(archive, expected_exe):
         source.seek(0)
         header = source.read(head_size)
         marker = "ProductVersion\0".encode("utf-16le")
-        versions = [f"{v}\0".encode("utf-16le") for v in ("1.0.0", "1.0.1", "1.1.0", "1.2.0", "1.7.0", "2.0.0", "2.1.0", "2.1.1", "3.0.0", "3.0.1")]
+        versions = [f"{v}\0".encode("utf-16le") for v in ("1.0.0", "1.0.1", "1.1.0", "1.2.0", "1.7.0", "2.0.0", "2.1.0", "2.1.1", "3.0.0", "3.0.1", "3.0.2")]
         if not header.startswith(b"MZ") or not any(marker + pad + version in header for version in versions for pad in (b"", b"\0\0")):
             raise ValueError("Expected noctlume 1.0.x Portable or a supported Offline executable")
         if expected_exe:
