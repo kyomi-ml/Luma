@@ -3,30 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import { AudioLines, BookmarkPlus, Play, RotateCcw, Trash2 } from 'lucide-react'
 import { Button, IconButton, Switch } from './panels'
 import { clock } from './player'
-import { initialSense, planSense, saveScenario, scenes, sensePresets } from './sense.mjs'
+import { initialSense, planSense, rememberSense, saveScenario, scenes, sensePresets } from './sense.mjs'
 import './sense.css'
-
-export function SenseStrip({ settings, show }) {
-  const saved = sensePresets(settings)
-  return (
-    <section className="senseStrip panel">
-      <div className="grow">
-        <h2>Sense</h2>
-        <small>{tr("Подборки из ваших файлов")}</small>
-      </div>
-      <Button icon={AudioLines} onClick={() => show({ kind: 'sense' })}>{tr("Открыть Sense")}</Button>
-      {!!saved.length && (
-        <div className="senseButtons">
-          {saved.slice(0, 4).map((preset) => (
-            <button key={preset.name} onClick={() => show({ kind: 'sense', preset })}>
-              <Play size={14} />{preset.name}
-            </button>
-          ))}
-        </div>
-      )}
-    </section>
-  )
-}
 
 function Dynamics({ plan }) {
   const known = plan.points.filter((point) => point.bpm)
@@ -111,6 +89,8 @@ export function Sense({ p, files, likedIds, settings, change, profile, analyses,
   function start(mix) {
     const end = mix.spec.end
     if (end && Date.now() >= end) return fail(tr("Время окончания прошло. Соберите подборку снова."))
+    const senseLast = rememberSense(settings, mix.rows)
+    if (senseLast) change({ senseLast })
     close()
     p.playMix(mix.rows, end ? { end, pool: [] } : null)
   }

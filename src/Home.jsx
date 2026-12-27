@@ -25,7 +25,7 @@ import { HomeWidgets } from './Widgets'
 import { readWidgets } from './widgetSdk.mjs'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { engine, unique } from './player'
-import { SenseStrip } from './Sense.jsx'
+import { SenseStrip, ReplayStrip } from './HomeListening'
 import { HomeStart, LayoutTransfer } from './HomeStart'
 import { defaultLayout, names, pages } from './homeLayout.mjs'
 export { defaultLayout, layoutOf } from './homeLayout.mjs'
@@ -153,6 +153,9 @@ function Shelf({ title, items, Cover, choose, more }) {
 }
 
 export function Home({
+  localIndex,
+  source,
+  change,
   layout,
   customize,
   editing,
@@ -265,15 +268,11 @@ export function Home({
           <Timer />{tr("Микс на время")}</button>
       </section>
     ),
-    sense: files.length > 0 && <SenseStrip settings={settings} show={show} />,
+    sense: (files.length > 0 || (!settings.privateMode && settings.senseLast?.length > 0)) && (
+      <SenseStrip {...{ settings, show, change, p, localIndex, source, Cover }} />
+    ),
     replay: p.journal.length > 0 && !settings.privateMode && (
-      <section className="panel replayEntry">
-        <div className="grow">
-          <h2>Replay</h2>
-          <small>{tr("Музыкальные итоги за день, неделю, месяц или год")}</small>
-        </div>
-        <Button onClick={() => show({ kind: 'replay' })}>{tr("Открыть Replay")}</Button>
-      </section>
+      <ReplayStrip journal={p.journal} playing={p.playing} show={show} />
     ),
     recent: recent.length > 0 && (
       <Shelf

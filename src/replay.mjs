@@ -20,6 +20,36 @@ export function periodBounds({ selected = null, period, year, today }) {
 const shortDate = (at) => new Date(at).toLocaleDateString(uiLocale())
 const valid = (t, now) => Number.isSafeInteger(t?.at) && t.at >= 0 && t.at <= now && !t.failed
 
+// Keep artist names on the local home screen. They never enter replayCard or its PNG.
+export function replayWeek(journal, now) {
+  const bounds = periodBounds({ period: 'Неделя', today: dayBounds(now).from })
+  bounds.to = now + 1
+  const days = []
+  for (let from = bounds.from; days.length < 7;) {
+    const day = dayBounds(from)
+    days.push({ ...day, starts: 0 })
+    from = day.to
+  }
+  const artists = new Map()
+  let starts = 0, artist = '', best = 0
+  for (const row of journal) {
+    if (!valid(row, now) || row.at < bounds.from) continue
+    const day = days.find((d) => row.at < d.to)
+    if (!day) continue
+    day.starts++
+    starts++
+    const name = typeof row.artist === 'string' ? row.artist.trim() : ''
+    if (!name) continue
+    const count = (artists.get(name) || 0) + 1
+    artists.set(name, count)
+    if (count > best) {
+      artist = name
+      best = count
+    }
+  }
+  return { days, starts, bounds, artist }
+}
+
 export function replayYears(journal, now) {
   const years = new Set([new Date(now).getFullYear()])
   for (const t of journal) if (valid(t, now)) years.add(new Date(t.at).getFullYear())
@@ -70,17 +100,19 @@ export function replaySummary(journal, selection, now) {
 }
 
 const number = (value) => value.toLocaleString(uiLocale())
-export function replayCard(summary, measured) {
-  if (!summary.starts) return null
-  const ms = measured?.ms
-  const time =
-    Number.isSafeInteger(ms) && ms > 0
+export function replayTime(ms) {
+  return Number.isSafeInteger(ms) && ms > 0
       ? ms >= 60000
         ? number(Math.floor(ms / 60000)) + tr(' мин')
         : ms >= 1000
           ? number(Math.floor(ms / 1000)) + tr(' с')
           : tr('< 1 с')
       : null
+}
+
+export function replayCard(summary, measured) {
+  if (!summary.starts) return null
+  const time = replayTime(measured?.ms)
   const { starts, distinct, days, streak, hours, limited } = summary
   const peak = Math.max(...hours)
   const hour = String(hours.indexOf(peak)).padStart(2, '0')

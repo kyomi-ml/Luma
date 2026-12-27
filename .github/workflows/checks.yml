@@ -23,6 +23,7 @@ jobs:
       - run: node scripts/check-cloud-form.mjs
       - run: npm.cmd run build
       - run: node scripts/check-home-web130.mjs
+      - run: node scripts/check-home-listening-web.mjs
       - run: node scripts/check-site.mjs
       - run: node scripts/check-queue-ui.mjs
       - run: node scripts/check-direct-web.mjs

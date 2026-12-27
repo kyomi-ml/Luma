@@ -1173,6 +1173,9 @@ function App({ warning }) {
   function home() {
     return (
       <Home
+        localIndex={localIndex}
+        source={tagged.source}
+        change={change}
         layout={surface}
         editing={drawer === 'home'}
         welcome={welcome}
@@ -2250,6 +2253,7 @@ function App({ warning }) {
               go('lists')
             } else {
               p.clearHistory()
+              change({ senseLast: null })
               close()
             }
           }}

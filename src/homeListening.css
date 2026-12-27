@@ -1,0 +1,195 @@
+.homeListening {
+  container: listening / inline-size;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.homeListening :is(button, summary):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+  border-radius: 12px;
+}
+.homeListening .grow {
+  min-width: 0;
+}
+.lastMix,
+.weekReport {
+  flex: 0 0 100%;
+  min-width: 0;
+  border-top: 1px solid #ffffff20;
+  padding-top: 12px;
+}
+.lastMix summary,
+.lastMix li,
+.lastMixActions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.lastMix summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 3px;
+}
+.lastMix summary::-webkit-details-marker {
+  display: none;
+}
+.lastMix summary > svg {
+  color: #ddd;
+  width: 16px;
+  height: 16px;
+}
+.lastMix[open] summary > svg {
+  transform: rotate(180deg);
+}
+.lastMix summary small {
+  display: block;
+  margin-top: 3px;
+}
+.mixCovers {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.mixCovers .cover {
+  height: 45px;
+  width: 45px;
+  border-radius: 11px;
+  background: linear-gradient(140deg, #555, #202020);
+  box-shadow:
+    0 0 0 2px #1d1d1d,
+    0 4px 12px #0004;
+}
+.mixCovers .cover + .cover {
+  margin-left: -17px;
+}
+.mixCovers .cover svg {
+  height: 50%;
+  width: 50%;
+}
+.lastMix ol {
+  margin: 12px 0;
+  padding: 0 10px 0 3px;
+  max-height: 176px;
+  overflow-y: auto;
+  list-style: none;
+}
+.lastMix li {
+  padding-block: 7px;
+  border-bottom: 1px solid #ffffff10;
+  font-size: 13px;
+}
+.lastMixActions {
+  margin-top: 10px;
+}
+.lastMixActions .icon {
+  margin-left: auto;
+}
+.weekReport {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 42%);
+  gap: 22px;
+  align-items: center;
+}
+.weekNumbers {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: clamp(14px, 4cqi, 44px);
+  align-items: start;
+}
+.weekNumbers > [role='status'] {
+  grid-area: 2 / 1 / 3 / -1;
+}
+.weekSummary {
+  text-align: left;
+}
+.weekSummary:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.weekSummary strong,
+.weekArtist strong {
+  display: block;
+  margin-top: 3px;
+  font:
+    650 clamp(20px, 3cqi, 28px)/1.2 'Segoe UI Variable Display',
+    'Segoe UI',
+    sans-serif;
+  letter-spacing: -0.035em;
+}
+.weekArtist {
+  min-width: 0;
+}
+.weekArtist strong {
+  font-size: clamp(18px, 2.5cqi, 23px);
+}
+.weekSummary strong + small {
+  margin-top: 2px;
+}
+.weekDays {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  align-items: stretch;
+  min-width: 0;
+}
+.weekDays button {
+  width: 100%;
+  display: grid;
+  grid-template-rows: auto 46px auto;
+  gap: 5px;
+  padding-block: 5px;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 12px;
+}
+.weekDays button:hover {
+  background: #ffffff10;
+}
+.weekDays button > span:last-child {
+  color: #c4c4c4;
+}
+.weekDays i {
+  align-self: end;
+  justify-self: center;
+  height: max(2px, calc(100% * var(--ratio)));
+  width: min(58%, 26px);
+  border-radius: 6px;
+  background: linear-gradient(115deg, #fff, #b4b4b4);
+  opacity: calc(0.35 + var(--ratio) * 0.65);
+}
+@container listening (max-width: 650px) {
+  .weekReport {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .weekDays button {
+    grid-template-rows: auto 32px auto;
+  }
+}
+@container listening (max-width: 365px) {
+  .weekNumbers {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .weekArtist {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .weekArtist small {
+    flex: none;
+  }
+  .weekArtist strong {
+    font-size: 13px;
+  }
+  .weekDays button {
+    font-size: 10px;
+  }
+  .mixCovers .cover + .cover {
+    display: none;
+  }
+}

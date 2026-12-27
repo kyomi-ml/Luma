@@ -1,5 +1,5 @@
 import { fingerprint, normalize } from './library.mjs'
-import { deadlineAt } from './mix.mjs'
+import { deadlineAt, secondsLeft } from './mix.mjs'
 import { mediaWindow, tempo, transitionSeconds } from './soundPlan.mjs'
 
 // Tempo targets guide ranking only. They are never presented as measured audio.
@@ -11,6 +11,25 @@ export const scenes = {
   evening: { title: 'Вечер', hint: 'Постепенное замедление', arc: [104, 85, 68] },
 }
 export const initialSense = { scene: 'personal', minutes: 30, query: '', liked: false }
+const deviceId = (id) => typeof id === 'string' && /^local-[a-zA-Z0-9_-]{1,128}$/.test(id)
+const local = (track) => deviceId(track?.id) && typeof track.file === 'string' && track.file &&
+  !track.unavailable && !track.file.startsWith('cloud-')
+
+// Keep only the ordered IDs of a started mix. Queries, file paths, titles and
+// personal tags are never copied into the widget or the exported preferences.
+export function rememberSense(settings, rows) {
+  if (settings.privateMode || !Array.isArray(rows) || !rows.length || rows.length > 300 || !rows.every(local))
+    return null
+  return rows.map(({ id }) => id)
+}
+
+export function restoreSense(settings, indexed, analyses) {
+  const ids = settings.senseLast
+  if (settings.privateMode || !Array.isArray(ids) || !ids.length || ids.length > 300 || !ids.every(deviceId))
+    return null
+  const rows = ids.map((id) => indexed.get(id)).filter(local)
+  return { rows, missing: ids.length - rows.length, seconds: secondsLeft(rows, settings, analyses) }
+}
 const clean = (s) => typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : ''
 const number = (v, min, max) => Number.isInteger(v) && v >= min && v <= max
 

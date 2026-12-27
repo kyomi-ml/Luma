@@ -17,6 +17,8 @@ node scripts/check-direct-web.mjs
 node scripts/check-peq.mjs
 node scripts/check-peq-web.mjs
 node scripts/check-home-web130.mjs
+node scripts/check-home-listening.mjs
+node scripts/check-home-listening-web.mjs
 node scripts/check-site.mjs
 ```
 
