@@ -154,10 +154,19 @@ async function prepare(page) {
     false,
     'Expected a guest profile',
   )
+  let bootCovers = 0, boot = true
   if (!opts.web) {
+    page.once('framenavigated', () => { boot = false })
     await page.route(
       /^https?:\/\/(?!tauri\.localhost\b|ipc\.localhost\b|127\.0\.0\.1\b|localhost\b)/i,
       (route) => {
+        // A live guest chart can finish after CDP attaches. Isolate only that
+        // first document. After reload every external request fails the test.
+        const req = route.request()
+        if (boot && req.resourceType() === 'image' && new URL(req.url()).origin === 'https://avatars.yandex.net') {
+          bootCovers++
+          return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' })
+        }
         errors.network++
         return route.abort()
       },
@@ -202,6 +211,10 @@ async function prepare(page) {
   }, count)
   assert(fresh, 'Expected a new empty QA profile')
   await page.reload()
+  if (!opts.web) {
+    assert.equal(boot, false)
+    record('boot', { bootCovers })
+  }
   await page.locator('.libraryTabs').waitFor()
   watch(page)
   const tabs = page.locator('.libraryTabs').getByRole('radio')

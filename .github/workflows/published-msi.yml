@@ -13,7 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [installer, player]
+        include:
+          - { mode: installer, baseline: clean }
+          - { mode: player, baseline: clean }
+          - { mode: player, baseline: '2.1.0' }
+          - { mode: player, baseline: '2.1.1' }
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:
@@ -57,8 +61,9 @@ jobs:
             $digest = (Get-FileHash -LiteralPath "release/$file").Hash.ToLowerInvariant()
             if ($sums -cnotcontains "$digest  $file") { throw 'SHA256SUMS mismatch' }
           }
-          if ([version]$v -gt [version]'2.1.0') {
-            gh release download v2.1.0 --pattern 'noctlume-2.1.0-x64.msi' --dir release
+          $base = '${{ matrix.baseline }}'
+          if ($base -ne 'clean') {
+            gh release download "v$base" --pattern "noctlume-$base-x64.msi" --dir release
             if ($LASTEXITCODE) { throw 'Missing upgrade baseline' }
           }
           "APP_VERSION=$v" >> $env:GITHUB_ENV
@@ -66,7 +71,8 @@ jobs:
         run: |
           $v = $env:APP_VERSION
           $options = @{}
-          if ([version]$v -gt [version]'2.1.0') { $options.Previous = 'release/noctlume-2.1.0-x64.msi' }
+          $base = '${{ matrix.baseline }}'
+          if ($base -ne 'clean') { $options.Previous = "release/noctlume-$base-x64.msi" }
           if ('${{ matrix.mode }}' -eq 'player') {
             $options.CheckPlayer = $true
             Write-Output "Interactive desktop $([Environment]::UserInteractive), Explorer processes $(@(Get-Process explorer -ErrorAction Ignore).Count)"
