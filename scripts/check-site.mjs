@@ -59,19 +59,15 @@ async function checkPage(page, width, language) {
   )
   assert.match(await page.locator('.requirements').innerText(), /Windows x64.*WebView2/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
-  assert(
-    await page.locator('header a:visible, .language, .links a, .primary, .watch:visible').evaluateAll((links) =>
-      links.every((link) => {
-        const box = link.getBoundingClientRect()
-        return (
-          box.left >= 0 &&
-          box.right <= innerWidth &&
-          box.height >= 44 &&
-          link.scrollWidth <= link.clientWidth + 1
-        )
-      }),
-    ),
+  const targets = await page.locator('header a:visible, .language, .links a, .primary, .watch:visible').evaluateAll((links) =>
+    links.map((link) => {
+      const { left, right, height } = link.getBoundingClientRect()
+      return { label: link.innerText, left, right, height, overflow: link.scrollWidth - link.clientWidth }
+    }),
   )
+  for (const t of targets) {
+    assert(t.left >= 0 && t.right <= width && t.height >= 44 && t.overflow <= 1, JSON.stringify({ width, language, ...t }))
+  }
   assert.equal(await page.locator('.hero .window img').evaluate((img) => img.naturalWidth), 1330)
   assert.equal(await page.locator('nav a').first().getAttribute('href'), repo + '/releases/tag/v' + version)
   assert.equal(await page.locator('nav a').last().getAttribute('href'), repo)

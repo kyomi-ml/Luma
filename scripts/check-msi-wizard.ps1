@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 using namespace System.Windows.Automation
 [CmdletBinding()]
-param([Parameter(Mandatory)] [string] $Path)
+param([Parameter(Mandatory)] [string] $Path, [switch] $InstallDesktopOnly)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -19,7 +19,7 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
 # Use accessible names within the launched process only. Do not send keystrokes or
-# click screen coordinates. "Install" is observed, never invoked.
+# click screen coordinates. The second pass installs with just the desktop shortcut.
 function Find-WizardControl([string] $Label, [ControlType] $Type) {
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     $filter = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, $Type)
@@ -43,7 +43,7 @@ function Find-WizardControl([string] $Label, [ControlType] $Type) {
     throw "Wizard control unavailable: $Label"
 }
 
-function Invoke-WizardButton([ValidateSet('Далее','Назад','Отмена','Да','Готово')] [string] $Name) {
+function Invoke-WizardButton([ValidateSet('Далее','Назад','Отмена','Да','Готово','Установить')] [string] $Name) {
     $button = Find-WizardControl $Name ([ControlType]::Button)
     $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 300
@@ -79,6 +79,14 @@ try {
     Invoke-WizardButton 'Назад'
     Assert-WizardChoice $menu $false
     Assert-WizardChoice $desktop $true
+    if ($InstallDesktopOnly) {
+        Invoke-WizardButton 'Далее'
+        Invoke-WizardButton 'Установить'
+        Invoke-WizardButton 'Готово'
+        if (!$wizard.WaitForExit(20000) -or $wizard.ExitCode -ne 0) { throw 'MSI wizard did not complete.' }
+        Write-Output 'PASS interactive installation through the Russian wizard'
+        return
+    }
     Invoke-WizardButton 'Отмена'
     Invoke-WizardButton 'Да'
     Invoke-WizardButton 'Готово'

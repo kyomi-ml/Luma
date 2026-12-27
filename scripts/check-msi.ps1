@@ -168,6 +168,15 @@ if ($CheckWizard) {
     & (Join-Path $PSScriptRoot 'check-msi-wizard.ps1') -Path $msi.FullName
     Assert-NoMsiRegistration
     Assert-Absent ($untouched + @($folder, $menu, $desktop, $key))
+    & (Join-Path $PSScriptRoot 'check-msi-wizard.ps1') -Path $msi.FullName -InstallDesktopOnly
+    try {
+        Assert-Installation $false $true
+        Write-Output 'PASS desktop-only shortcut selected through the wizard and verified on disk'
+    } finally {
+        Invoke-MsiCheck x $product
+    }
+    Assert-NoMsiRegistration
+    Assert-Absent ($untouched + @($app, $menu, $desktop, $key))
 }
 $token = [Guid]::NewGuid().ToString('N')
 $neighbor = Join-Path $folder "unrelated-$token.txt"

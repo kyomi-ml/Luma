@@ -36,7 +36,7 @@ Open **Sense** on Home, choose an activity and set a duration. The player builds
 - **Fine-tune a band.** The parametric equalizer plots the response as you edit frequency, gain and Q. Bypass individual bands or compare the entire curve with PEQ off.
 - **Search large collections.** Changing the search cancels the previous filter. Only the visible area and a small range around it need to render.
 
-[Widget examples](docs/WIDGETS.en.md) · [Local WinGet install](installer/WINGET.en.md) · [Change log](CHANGELOG.md)
+[Widget examples](docs/WIDGETS.en.md) · [MSI updates and repair](installer/README.md) · [Change log](CHANGELOG.md)
 
 ## Vinyl, Sense and queue handoff
 
