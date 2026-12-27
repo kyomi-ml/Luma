@@ -202,6 +202,8 @@ mod tests {
     use super::*;
     use std::{
         io::{Cursor, Write},
+        process::Stdio,
+        sync::atomic::{AtomicUsize, Ordering},
         time::{Instant, SystemTime, UNIX_EPOCH},
     };
     use zip::write::SimpleFileOptions;
@@ -209,9 +211,12 @@ mod tests {
     struct Scratch(PathBuf);
     impl Scratch {
         fn new() -> Self {
+            // Windows runners can start several tests in one clock tick.
+            static NEXT: AtomicUsize = AtomicUsize::new(0);
             let path = env::temp_dir().join(format!(
-                "noctlume-test-{}-{}",
+                "noctlume-test-{}-{}-{}",
                 std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed),
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap()
@@ -290,17 +295,45 @@ mod tests {
     }
     #[test]
     fn concurrent_extractions_share_one_complete_cache() {
-        let test = Scratch::new();
-        let barrier = std::sync::Barrier::new(2);
-        let launch = || {
+        // The shipping launcher extracts once per process. Use two real
+        // processes so even simultaneous starts have independent staging paths.
+        const CHILD: &str = "NOCTLUME_TEST_EXTRACTION_CHILD";
+        if env::var_os(CHILD).is_some() {
+            let root = env::current_dir().unwrap();
+            assert!(
+                root.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("noctlume-test-")
+            );
             let zip = archive("nested/app.dll");
-            barrier.wait();
-            runtime(&test.0, zip).unwrap()
-        };
-        std::thread::scope(|s| {
-            let other = s.spawn(launch);
-            assert_eq!(launch(), other.join().unwrap());
+            io::stdin().read_exact(&mut [0]).unwrap();
+            let path = runtime(&root, zip).unwrap();
+            assert_eq!(fs::read(path.join("nested/app.dll")).unwrap(), b"sample");
+            return;
+        }
+        let test = Scratch::new();
+        let mut children = [0, 1].map(|_| {
+            Command::new(env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "tests::concurrent_extractions_share_one_complete_cache",
+                ])
+                .env(CHILD, "1")
+                .current_dir(&test.0)
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap()
         });
+        for child in &mut children {
+            child.stdin.take().unwrap().write_all(&[1]).unwrap();
+        }
+        for mut child in children {
+            assert!(child.wait().unwrap().success());
+        }
+        assert_eq!(fs::read_dir(&test.0).unwrap().count(), 1);
+        let path = runtime(&test.0, archive("nested/app.dll")).unwrap();
+        assert_eq!(fs::read(path.join("nested/app.dll")).unwrap(), b"sample");
         assert_eq!(fs::read_dir(&test.0).unwrap().count(), 1);
     }
     #[test]
