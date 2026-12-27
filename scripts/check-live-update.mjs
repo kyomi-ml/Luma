@@ -42,10 +42,14 @@ const url = 'http://127.0.0.1:' + port
 const player = (address) => /^https?:\/\/tauri\.localhost\//.test(address)
 function start() {
   spawn(app, [], {
-    env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port + ' --mute-audio' },
+    env: {
+      ...env,
+      WEBVIEW2_USER_DATA_FOLDER: join(env.RUNNER_TEMP, 'noctlume-web'),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port + ' --mute-audio',
+    },
     stdio: 'ignore',
     windowsHide: true,
-  }).unref()
+  }).on('exit', (code) => console.log('Launcher finished', code)).unref()
 }
 
 function stopped() {
@@ -55,12 +59,25 @@ function stopped() {
 }
 
 async function settings(expected) {
+  let probe = 'waiting'
+  const started = Date.now()
   await until(async () => {
+    if (Date.now() - started > 20000 && stopped()) {
+      throw Error('Player exited before WebView2 started for ' + expected)
+    }
     try {
       const response = await fetch(url + '/json/list', { signal: AbortSignal.timeout(1500) })
-      return (await response.json()).some((target) => player(target.url))
-    } catch { return false }
-  }, 'WebView2 did not start for ' + expected, 300000)
+      const targets = await response.json()
+      probe = 'targets=' + targets.length
+      return targets.some((target) => player(target.url))
+    } catch (e) {
+      probe = e.cause?.code || e.name
+      return false
+    }
+  }, 'WebView2 did not start for ' + expected, 55000).catch((err) => {
+    console.log('WebView2 connection', probe, 'profile', existsSync(join(data, 'profile', 'v6')), 'web data', existsSync(join(env.RUNNER_TEMP, 'noctlume-web')))
+    throw err
+  })
   // WebView2 can advertise a target before its context is available to Playwright.
   let browser, page
   for (let attempt = 0; attempt < 3 && !page; attempt++) {
