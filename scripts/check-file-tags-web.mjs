@@ -102,8 +102,22 @@ try {
         .getByLabel(en ? 'Start track numbering at' : 'Начать нумерацию с', { exact: true })
         .fill('1')
       await check('edit')
+      // A stale canvas from the longer edit label can stretch the dialog
+      // for one frame. Inspect the first DOM commit as well as the settled layout.
+      await dialog.evaluate((el) => {
+        window.firstPreviewOverflow = null
+        const observer = new MutationObserver(() => {
+          if (!el.querySelector('.tagChanges')) return
+          observer.disconnect()
+          window.firstPreviewOverflow = [el, ...el.querySelectorAll('.batchTags,.healthBar')]
+            .filter((node) => node.scrollWidth > node.clientWidth + 3)
+            .map((node) => node.className)
+        })
+        observer.observe(el, { childList: true, subtree: true })
+      })
       await btn(en ? 'Preview changes' : 'Проверить изменения').click()
       await dialog.locator('.tagChanges').waitFor()
+      assert.deepEqual(await p.evaluate(() => window.firstPreviewOverflow), [], 'first preview frame')
       await check('preview')
     }
     await select()

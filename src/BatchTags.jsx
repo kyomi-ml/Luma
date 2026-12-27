@@ -148,7 +148,8 @@ export function BatchTags({ selected, source, save, cancel }) {
             {tr('Назад')}
           </Button>
         )}
-        <Button type="submit" primary disabled={busy}>
+        {/* Keep the previous label's wider glass canvas out of the first preview frame. */}
+        <Button key={preview ? 'apply' : 'preview'} type="submit" primary disabled={busy}>
           {preview ? tr('Применить') : tr('Проверить изменения')}
         </Button>
       </div>

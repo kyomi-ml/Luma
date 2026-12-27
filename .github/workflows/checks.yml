@@ -22,20 +22,47 @@ jobs:
       - run: npm.cmd test
       - run: node scripts/check-cloud-form.mjs
       - run: npm.cmd run build
-      - run: node scripts/check-home-web130.mjs
-      - run: node scripts/check-home-listening-web.mjs
-      - run: node scripts/check-site.mjs
-      - run: node scripts/check-queue-ui.mjs
-      - run: node scripts/check-direct-web.mjs
-      - run: node scripts/check-peq-web.mjs
-      - run: node scripts/check-vinyl-web.mjs
-      - run: node scripts/check-footer-web.mjs
-      - run: node scripts/check-login-flow.mjs
-      - run: node scripts/check-file-tags-web.mjs
-      - run: node scripts/check-library-web.mjs
       - run: node scripts/check-release-source.mjs
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked -- --test-threads=1
       - run: cargo test --manifest-path native/Cargo.toml --locked
+  interface:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [library, playback]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.0'
+          cache: npm
+      - run: npm.cmd ci --ignore-scripts
+      - run: New-Item -ItemType Directory -Force .cache | Out-Null
+      - run: npm.cmd run build
+      - if: matrix.group == 'library'
+        run: node scripts/check-home-web130.mjs
+      - if: matrix.group == 'library'
+        run: node scripts/check-home-listening-web.mjs
+      - if: matrix.group == 'library'
+        run: node scripts/check-site.mjs
+      - if: matrix.group == 'playback'
+        run: node scripts/check-queue-ui.mjs
+      - if: matrix.group == 'playback'
+        run: node scripts/check-direct-web.mjs
+      - if: matrix.group == 'playback'
+        run: node scripts/check-peq-web.mjs
+      - if: matrix.group == 'playback'
+        run: node scripts/check-vinyl-web.mjs
+      - if: matrix.group == 'playback'
+        run: node scripts/check-footer-web.mjs
+      - if: matrix.group == 'library'
+        run: node scripts/check-login-flow.mjs
+      - if: matrix.group == 'library'
+        run: node scripts/check-file-tags-web.mjs
+      - if: matrix.group == 'library'
+        run: node scripts/check-library-web.mjs
   cloud:
     runs-on: ubuntu-latest
     timeout-minutes: 8
