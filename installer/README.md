@@ -2,7 +2,7 @@
 
 ## MSI для текущего пользователя
 
-[Скачайте noctlume 2.1.0 для Windows x64 в формате MSI](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi). Закройте плеер, в том числе в трее. Сверьте SHA-256 с [контрольными суммами выпуска](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/SHA256SUMS.txt). Пакет без подписи издателя.
+[Скачайте noctlume 2.1.1 для Windows x64 в формате MSI](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-x64.msi). Закройте плеер, в том числе в трее. Сверьте SHA-256 с [контрольными суммами выпуска](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/SHA256SUMS.txt). Пакет без подписи издателя.
 
 1. Запустите MSI и следуйте инструкциям мастера. Плеер уже внутри. Для запуска нужен установленный Microsoft Edge WebView2 Runtime. Модели обработки звука и перевода можно скачать в самом плеере.
 2. Запустите **noctlume (MSI)** из меню «Пуск». Путь к файлу — `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Установка действует для текущей учётной записи Windows.
@@ -21,7 +21,7 @@
 ```powershell
 pwsh -NoProfile -File ./scripts/build-msi.ps1
 if ($LASTEXITCODE) { throw 'Сборка MSI остановлена' }
-Get-FileHash -LiteralPath './release/noctlume-2.1.0-x64.msi' -Algorithm SHA256
+Get-FileHash -LiteralPath './release/noctlume-2.1.1-x64.msi' -Algorithm SHA256
 ```
 
 [Скрипт](../scripts/build-msi.ps1) использует [проект WiX](noctlume.wxs). Для сборки официального пакета передайте `-ExpectedSha256` с проверенным хешем Portable. В `.cache` сохраняются неизменённые пакеты [WiX Toolset](https://www.nuget.org/packages/wix/5.0.2) и [расширения UI](https://www.nuget.org/packages/WixToolset.UI.wixext/5.0.2) версии 5.0.2, © .NET Foundation and contributors, [MS-RL](https://licenses.nuget.org/MS-RL). Системная установка WiX не требуется.

@@ -6,7 +6,7 @@
 
 **Музыкальный плеер для Windows, который начинается с вашей папки с музыкой.**
 
-[![Скачать Portable для Windows x64](https://img.shields.io/badge/Скачать_для_Windows_x64-2.1.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe)
+[![Скачать Portable для Windows x64](https://img.shields.io/badge/Скачать_для_Windows_x64-2.1.1-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Portable.exe)
 [![Смотреть видео](https://img.shields.io/badge/Смотреть_обзор-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview.mp4?v=210)
 
 [English](README.en.md) · [Сайт](https://music.yukihoshi.online) · [Что нового](CHANGELOG.md) · [Руководство](docs/GUIDE.md) · [Все выпуски](https://github.com/kyomi-ml/noctlume/releases)
@@ -21,10 +21,10 @@
 
 | Для чего | Скачать для Windows x64 |
 | --- | --- |
-| Запустить одним файлом | [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) · системный WebView2 |
-| Установить плеер для себя и удалять его через параметры Windows | [Установщик MSI](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi) · плеер уже включён в пакет. Для запуска нужен системный WebView2. [Установка и восстановление](installer/README.md) |
-| Добавить ярлык в меню «Пуск» и иметь возможность отката | [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) · загружает Portable с GitHub и проверяет SHA-256. [Как удалить или вернуть версию](installer/README.md) |
-| Перенести плеер на ПК без интернета | [Offline 2.1.0](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) · включает запасной WebView2 и все три файла моделей |
+| Запустить одним файлом | [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Portable.exe) · системный WebView2 |
+| Установить плеер для себя и удалять его через параметры Windows | [Установщик MSI](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-x64.msi) · плеер уже включён в пакет. Для запуска нужен системный WebView2. [Установка и восстановление](installer/README.md) |
+| Добавить ярлык в меню «Пуск» и иметь возможность отката | [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Setup.exe) · загружает Portable с GitHub и проверяет SHA-256. [Как удалить или вернуть версию](installer/README.md) |
+| Перенести плеер на ПК без интернета | [Offline 2.1.1](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Offline.exe) · включает запасной WebView2 и все три файла моделей |
 
 ## Когда хочется подобрать музыку под занятие
 
@@ -51,17 +51,17 @@
 
 ## Первый запуск
 
-1. **[Скачайте noctlume-2.1.0-Portable.exe](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe)** и откройте его на компьютере с Windows x64. Для запуска нужен Microsoft Edge WebView2. Модели для перевода и отделения вокала можно скачать позже в **Настройки → Хранилище**.
+1. **[Скачайте noctlume-2.1.1-Portable.exe](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Portable.exe)** и откройте его на компьютере с Windows x64. Для запуска нужен Microsoft Edge WebView2. Модели для перевода и отделения вокала можно скачать позже в **Настройки → Хранилище**.
 2. Откройте **Мои файлы → Добавить папку**. Проверьте найденные записи и подтвердите добавление. Для первой пробы подойдёт папка с одним альбомом.
 3. Нажмите обложку в списке. Теперь нажмите название трека внизу, чтобы открыть крупную обложку, спектр, текст или караоке. Нажмите `Esc`, чтобы вернуться к списку.
 4. На **Главной** нажмите **Настроить**. Переставьте разделы, спрячьте лишнее и укажите, какую страницу открывать при запуске.
 
 > Portable запускается без мастера установки. Профиль, кэш и распакованные компоненты остаются в `%LOCALAPPDATA%\nosociety-music`. Старое имя папки сохраняет совместимость с прежними версиями. Перед обновлением сделайте копию профиля в настройках хранилища и сохраните старый EXE.
 
-Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
+Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
 
 ```powershell
-Get-FileHash .\noctlume-2.1.0-Portable.exe -Algorithm SHA256
+Get-FileHash .\noctlume-2.1.1-Portable.exe -Algorithm SHA256
 ```
 
 ## Что попробовать сегодня
@@ -96,7 +96,7 @@ Get-FileHash .\noctlume-2.1.0-Portable.exe -Algorithm SHA256
 
 **Облако noctlume.** Это отдельная функция по приглашению. Подтвердите тот же аккаунт Яндекса в браузере. Можно загрузить свои файлы, сделать офлайн-копии, перенести плейлисты и позицию на второй компьютер, управлять воспроизведением и отозвать доступ устройства. Автоматическая передача файлов, плейлистов и очереди включается отдельно для каждого типа данных. На втором ПК проверьте трек и позицию, затем подтвердите продолжение воспроизведения. Облако принимает только собственные записи пользователя. [Как подключиться и какие действуют лимиты](docs/CLOUD.md).
 
-**Платформы.** Выпуск 2.1.0 предназначен для Windows x64. Управление с телефона по локальной сети требует запущенного плеера на ПК.
+**Платформы.** Выпуск 2.1.1 предназначен для Windows x64. Управление с телефона по локальной сети требует запущенного плеера на ПК.
 
 ## Лицензия
 

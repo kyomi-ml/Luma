@@ -1,6 +1,6 @@
-# Сборка noctlume 2.1.0 для Windows x64
+# Сборка noctlume 2.1.1 для Windows x64
 
-Если нужен только плеер, [скачайте Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe). Для сборки своей версии понадобятся [исходники 2.1.0](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v2.1.0.zip) и инструменты из таблицы. Для сборки Offline дополнительно скачайте [полный комплект](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe). Из него можно извлечь три большие модели ONNX, не запуская приложение. Git и облачный аккаунт для этого не требуются.
+Если нужен только плеер, [скачайте Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Portable.exe). Для сборки своей версии понадобятся [исходники 2.1.1](https://github.com/kyomi-ml/noctlume/archive/refs/tags/v2.1.1.zip) и инструменты из таблицы. Для сборки Offline дополнительно скачайте [полный комплект](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Offline.exe). Из него можно извлечь три большие модели ONNX, не запуская приложение. Git и облачный аккаунт для этого не требуются.
 
 ## 1. Подготовьте рабочую папку
 
@@ -35,10 +35,10 @@ $env:NOCTLUME_VARIANT = 'light'
 
 По умолчанию собираются сразу оба варианта. Для этого в новом окне PowerShell восстановите модели из Offline. Подойдут и Portable версий 1.0.0 и 1.0.1.
 
-Если скачанный файл находится в папке «Загрузки», команды можно выполнить без изменений. Для другого расположения укажите свой путь в `$portable`. Сверьте SHA-256 EXE с [данными выпуска](https://github.com/kyomi-ml/noctlume/releases/tag/v2.1.0).
+Если скачанный файл находится в папке «Загрузки», команды можно выполнить без изменений. Для другого расположения укажите свой путь в `$portable`. Сверьте SHA-256 EXE с [данными выпуска](https://github.com/kyomi-ml/noctlume/releases/tag/v2.1.1).
 
 ```powershell
-$portable = Join-Path $HOME 'Downloads/noctlume-2.1.0-Offline.exe'
+$portable = Join-Path $HOME 'Downloads/noctlume-2.1.1-Offline.exe'
 Get-FileHash -LiteralPath $portable -Algorithm SHA256
 python scripts/restore-models.py "$portable"
 if ($LASTEXITCODE) { throw 'Не удалось восстановить модели' }
@@ -63,7 +63,7 @@ pwsh -NoProfile -File ./scripts/build.ps1
 if ($LASTEXITCODE) { throw 'Сборка остановлена' }
 python scripts/verify-release.py
 if ($LASTEXITCODE) { throw 'Проверка выпуска не пройдена' }
-Get-FileHash -LiteralPath './release/noctlume-2.1.0-Portable.exe' -Algorithm SHA256
+Get-FileHash -LiteralPath './release/noctlume-2.1.1-Portable.exe' -Algorithm SHA256
 ```
 
 [build.ps1](../scripts/build.ps1) создаёт кэши внутри проекта. На чистой копии он устанавливает зависимости через `npm.cmd ci --ignore-scripts`, запускает `npm.cmd test` и `npm.cmd run package:portable`. В существующей рабочей папке с установленным Vite скрипт пропустит установку. После смены версий зависимостей заново выполните `npm.cmd ci --ignore-scripts` в отдельной копии проекта. Эта команда заменяет содержимое `node_modules`.
@@ -72,7 +72,7 @@ Get-FileHash -LiteralPath './release/noctlume-2.1.0-Portable.exe' -Algorithm SHA
 | --- | --- |
 | `npm.cmd run build` | PNG из слоёв `public/icon.ico` и интерфейс Vite в `dist` |
 | `npm.cmd run package:win` | Интерфейс, два проекта Cargo с `--locked`, локальный сервис, модели и лицензии в `release/noctlume-x64` |
-| `npm.cmd run package:portable` | Предыдущие этапы, ресурсы загрузчика и `release/noctlume-2.1.0-Portable.exe` |
+| `npm.cmd run package:portable` | Предыдущие этапы, ресурсы загрузчика и `release/noctlume-2.1.1-Portable.exe` |
 | `python scripts/verify-release.py` | CRC записей, сопоставление упакованных бинарников, слоёв иконки и загрузчика с результатами той же сборки, проверка имён файлов и путей |
 
 Для проверки Portable на Windows с доступным рабочим столом выполните `node scripts/check-portable.mjs`. Этот сценарий **запускает EXE дважды** с временным профилем, проверяет версию и сохранение состояния. Обычная команда `npm.cmd start` запускает распакованный плеер с пользовательским профилем Windows.
@@ -83,7 +83,7 @@ Get-FileHash -LiteralPath './release/noctlume-2.1.0-Portable.exe' -Algorithm SHA
 
 Для выпуска 2.1.0 скачайте [исходники с инструментами сборки MSI](https://github.com/kyomi-ml/noctlume/archive/cca3c937212c02af4c43fc231e06d0182445a130.zip). Установщик появился после выпуска проигрывателя. В архиве тега v2.1.0 нет описания WiX и скриптов MSI. Для этой версии выполняйте все шаги из корня распакованного архива с инструментами.
 
-После сборки Portable выполните `pwsh -NoProfile -File ./scripts/build-msi.ps1`. Получится `release/noctlume-2.1.0-x64.msi` со встроенным плеером. Скрипту нужны Windows x64, PowerShell 7 и среда .NET 8 или новее. При первом запуске он загрузит WiX и расширение интерфейса в кэш проекта и проверит SHA-256. [Подробности и испытания в GitHub Actions](../installer/README.md).
+После сборки Portable выполните `pwsh -NoProfile -File ./scripts/build-msi.ps1`. Получится `release/noctlume-2.1.1-x64.msi` со встроенным плеером. Скрипту нужны Windows x64, PowerShell 7 и среда .NET 8 или новее. При первом запуске он загрузит WiX и расширение интерфейса в кэш проекта и проверит SHA-256. [Подробности и испытания в GitHub Actions](../installer/README.md).
 
 ### Setup
 

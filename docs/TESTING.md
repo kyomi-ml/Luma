@@ -6,6 +6,26 @@
 
 ## Логика и сервер
 
+Сначала проверьте состав исходников и соберите интерфейс. Тесты ниже используют Chrome и изолированные данные. Подключение пользовательского аккаунта и аудиоустройств не требуется.
+
+```powershell
+node scripts/check-release-source.mjs
+npm.cmd run build
+node scripts/check-library-web.mjs
+node scripts/check-queue-ui.mjs
+node scripts/check-direct-web.mjs
+node scripts/check-home-web130.mjs
+node scripts/check-site.mjs
+```
+
+Для проверки перехода с публичного README на установщик подставьте версию и SHA-256 MSI из соответствующего выпуска. Команда сохраняет файл в `.cache/public-msi` и проверяет его до запуска установки.
+
+```powershell
+node scripts/check-github-download.mjs <версия> <SHA-256-MSI>
+```
+
+Установку и удаление проверяет [отдельный сценарий Windows](../.github/workflows/published-msi.yml) на одноразовом компьютере. Подробности в [инструкции MSI](../installer/README.md).
+
 ```powershell
 New-Item -ItemType Directory -Force .cache | Out-Null
 npm.cmd test

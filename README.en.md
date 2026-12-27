@@ -6,7 +6,7 @@
 
 **A Windows music player that starts with your music folder.**
 
-[![Download Portable for Windows x64](https://img.shields.io/badge/Download_for_Windows_x64-2.1.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe)
+[![Download Portable for Windows x64](https://img.shields.io/badge/Download_for_Windows_x64-2.1.1-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Portable.exe)
 [![Watch the video](https://img.shields.io/badge/Watch_the_tour-30_seconds-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview.mp4?v=210)
 
 [Русский](README.md) · [Website](https://music.yukihoshi.online) · [What’s new](CHANGELOG.md) · [Guide](docs/GUIDE.md) · [All releases](https://github.com/kyomi-ml/noctlume/releases)
@@ -21,10 +21,10 @@ Add your recordings, choose your start screen and pick up at the exact second yo
 
 | What you want to do | Download for Windows x64 |
 | --- | --- |
-| Run a single file | [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) uses the WebView2 runtime installed on your PC. |
-| Install for your account and manage the app in Windows Settings | [MSI installer](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi) includes the player. The app requires WebView2 on this PC. Open **noctlume (MSI)** from Start. |
-| Add a Start menu shortcut and keep the option to roll back | [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) downloads Portable from GitHub and verifies its SHA-256 checksum. [Uninstall or roll back](installer/README.md) |
-| Take the player to a PC without internet access | [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) includes a fallback WebView2 runtime and all three model files. |
+| Run a single file | [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Portable.exe) uses the WebView2 runtime installed on your PC. |
+| Install for your account and manage the app in Windows Settings | [MSI installer](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-x64.msi) includes the player. The app requires WebView2 on this PC. Open **noctlume (MSI)** from Start. |
+| Add a Start menu shortcut and keep the option to roll back | [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Setup.exe) downloads Portable from GitHub and verifies its SHA-256 checksum. [Uninstall or roll back](installer/README.md) |
+| Take the player to a PC without internet access | [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Offline.exe) includes a fallback WebView2 runtime and all three model files. |
 
 ## Find music for what you’re doing
 
@@ -49,7 +49,7 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 ## First launch
 
-1. **[Download noctlume-2.1.0-Portable.exe](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe)** and open it on a Windows x64 PC. You’ll need Microsoft Edge WebView2. You can download the translation and vocal separation models later under **Settings → Storage**.
+1. **[Download noctlume-2.1.1-Portable.exe](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/noctlume-2.1.1-Portable.exe)** and open it on a Windows x64 PC. You’ll need Microsoft Edge WebView2. You can download the translation and vocal separation models later under **Settings → Storage**.
 2. The app starts in Russian. Choose **Настройки → Интерфейс → Язык интерфейса → English**. English is in beta. Some messages and system dialogs may still appear in Russian. Sense accepts English and Russian queries in either interface language. You can also use its preset buttons.
 3. Open **My files → Add folder**. Review the tracks the player found and confirm the import. A folder with one album is a good starting point.
 4. Click the cover in the list. Then click the track title at the bottom to see larger cover art, the spectrum, lyrics or karaoke. Press `Esc` to return to the list.
@@ -57,10 +57,10 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 > Portable runs without an installation wizard. Your profile, cache and extracted components stay in `%LOCALAPPDATA%\nosociety-music`. The folder keeps its old name for compatibility with earlier versions. Before updating, back up your profile in Storage settings and keep the old EXE.
 
-The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
+The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.1/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
 
 ```powershell
-Get-FileHash .\noctlume-2.1.0-Portable.exe -Algorithm SHA256
+Get-FileHash .\noctlume-2.1.1-Portable.exe -Algorithm SHA256
 ```
 
 ## Things to try
@@ -95,7 +95,7 @@ Get-FileHash .\noctlume-2.1.0-Portable.exe -Algorithm SHA256
 
 **noctlume Cloud.** This is a separate, invitation-only feature. Confirm the same Yandex account in your browser. You can upload your files, keep offline copies, transfer playlists and playback position to a second PC, control playback and revoke a device’s access. File uploads, playlist sync and queue sync each require a separate opt-in. On the second PC, review the track and playback position before you confirm. The cloud accepts only your own recordings. [How to connect and what limits apply](docs/CLOUD.md).
 
-**Platforms.** Version 2.1.0 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
+**Platforms.** Version 2.1.1 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
 
 ## License
 
