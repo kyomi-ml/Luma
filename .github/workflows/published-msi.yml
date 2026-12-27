@@ -10,6 +10,10 @@ permissions:
   contents: read
 jobs:
   public-msi:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [installer, player]
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:
@@ -24,6 +28,7 @@ jobs:
           node-version: '24.22.0'
       - run: npm.cmd ci --ignore-scripts --no-audit --no-fund
       - name: Provide the WebView2 prerequisite on the disposable runner
+        if: matrix.mode == 'player'
         run: |
           $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
           if (Get-ChildItem -Path "$edge\*\msedgewebview2.exe" -ErrorAction SilentlyContinue) {
@@ -66,4 +71,8 @@ jobs:
           $v = $env:APP_VERSION
           $options = @{}
           if ([version]$v -gt [version]'2.1.0') { $options.Previous = 'release/noctlume-2.1.0-x64.msi' }
-          ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -Portable "release/noctlume-$v-Portable.exe" -CheckPlayer @options
+          if ('${{ matrix.mode }}' -eq 'player') {
+            $options.CheckPlayer = $true
+            Write-Output "Interactive desktop $([Environment]::UserInteractive), Explorer processes $(@(Get-Process explorer -ErrorAction Ignore).Count)"
+          }
+          ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -Portable "release/noctlume-$v-Portable.exe" @options

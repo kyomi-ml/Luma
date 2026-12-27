@@ -1,7 +1,7 @@
 import { chromium } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import { resolve, join } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { setTimeout as wait } from 'node:timers/promises'
 import { createServer } from 'node:net'
 import assert from 'node:assert/strict'
@@ -41,6 +41,16 @@ export async function launch(test, opts = {}) {
         }
       } catch {}
       await wait(250)
+    }
+    if (!ready && opts.packaged) {
+      const data = join(root, 'nosociety-music')
+      console.error('MSI runtime diagnostics', {
+        exit: child.exitCode,
+        expanded: existsSync(join(data, 'runtime')),
+        appStarted: existsSync(join(data, 'profile', 'v5')),
+        web: existsSync(join(data, 'profile', 'v5', 'web')),
+        sqlite: existsSync(join(data, 'profile', 'v6', 'device.sqlite3')),
+      })
     }
     assert(ready, 'WebView did not start in the isolated profile')
     // WebView2 can advertise its first target before the CDP context is attached.
