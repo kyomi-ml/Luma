@@ -5,6 +5,8 @@ mod smtc;
 mod tests;
 mod thumbbar;
 
+pub(crate) use smtc::USE_NATIVE_TRANSPORT;
+
 use crate::{Reply, send};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -197,7 +199,7 @@ impl Session {
             && view.status == Status::Playing
             && self.last.status != Status::Playing
         {
-            self.controls = smtc::Controls::open(self.hwnd, &self.events).ok();
+            self.controls = smtc::Controls::open(self.hwnd, &self.events);
         }
         let smtc = self.controls.as_mut().is_some_and(|controls| {
             if controls.update(&self.last, &view).is_ok() {
@@ -278,7 +280,7 @@ pub fn install(window: &WebviewWindow) {
         app: window.app_handle().clone(),
         target: Mutex::new((Snapshot::default(), 0)),
     });
-    let controls = smtc::Controls::open(hwnd, &events).ok();
+    let controls = smtc::Controls::open(hwnd, &events);
     let taskbar = thumbbar::Toolbar::new(hwnd).ok();
     SESSION.with(|slot| {
         *slot.borrow_mut() = Some(Session {

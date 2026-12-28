@@ -5,9 +5,10 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
+import { silence } from '../cloud/test-helpers.mjs'
 
 // Windows PowerShell 5.1 has the WinRT projection. Read the same fields as a
-// system widget, without opening Smooth, playing audio or issuing media commands.
+// system widget, without opening Smooth or issuing media commands.
 // Only inspect the synthetic track on a disposable desktop. Never log metadata.
 const readSession = `
 $ErrorActionPreference = 'Stop'
@@ -27,10 +28,20 @@ $mediaType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMed
 $streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
 $manager = Read-MediaResult ($managerType::RequestAsync()) $managerType
 $deadline = [DateTime]::UtcNow.AddSeconds(4)
+if ($env:LUMA_QA_STATUS -eq 'Idle') {
+  if (@($manager.GetSessions()).Count) { 'busy' } else { 'idle' }
+  exit 0
+}
 $found = $false
 do {
-  foreach ($session in $manager.GetSessions()) {
+  $sessions = @($manager.GetSessions())
+  if ($sessions.Count -gt 1) { 'duplicate'; exit 0 }
+  foreach ($session in $sessions) {
     $found = $true
+    $app = $session.SourceAppUserModelId
+    if ($app -notmatch 'noctlume|luma|nosociety' -or $app -match 'webview') { 'unexpected'; exit 0 }
+    $current = $manager.GetCurrentSession()
+    if (!$current -or $current.SourceAppUserModelId -cne $app) { continue }
     $media = Read-MediaResult ($session.TryGetMediaPropertiesAsync()) $mediaType
     if ($media.Title -cne $env:LUMA_QA_TITLE -or $media.Artist -cne $env:LUMA_QA_ARTIST -or
         $media.AlbumTitle -cne 'Local' -or !$media.Thumbnail) { continue }
@@ -68,25 +79,34 @@ async function observe(title, artist, status) {
 async function exerciseNative(page) {
   await page.locator('.shell').waitFor()
   const title = 'Fixture ' + randomUUID()
-  const canRead = process.env.TEST_REQUIRE_SMTC === '1' ||
+  const required = process.env.TEST_REQUIRE_SMTC === '1'
+  const canRead = required ||
     (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted')
+  // Hosted VMs start clean and may lack the WinRT API entirely. Only attempt
+  // their first WinRT read after the native host reports a working transport.
+  if (required) assert.equal(await observe('', '', 'Idle'), 'idle', 'Run the media probe on a desktop without other media sessions')
+  if (!canRead) console.log('SKIP Windows session readback and duplicate detection. Set TEST_REQUIRE_SMTC=1 on an isolated desktop.')
   const lines = ['Строка 1', 'Строка 2']
   let baseline
   if (canRead) await page.exposeFunction('checkFixtureSession', async stage => {
     assert.ok([0, 1, 2, 3].includes(stage))
-    if (baseline === 'absent') return
     const cover = await observe(title, lines[stage - 1] ?? 'Synthetic', stage === 3 ? 'Paused' : 'Playing')
-    if (stage === 0 && cover === 'absent' && process.env.TEST_REQUIRE_SMTC !== '1') {
-      baseline = 'absent'
+    if (stage === 0 && cover === 'absent' && !required) {
       console.log('SKIP Windows did not expose a global media session on this runner')
       return
     }
-    assert.match(cover, /^[A-Za-z0-9+/]{43}=$/, 'Expected an observable 256 × 256 test cover')
+    assert.notEqual(cover, 'duplicate', 'Multiple Windows media sessions during Luma playback')
+    assert.notEqual(cover, 'unexpected', 'The system player must be native Luma, not WebView2')
+    assert.match(cover, /^[A-Za-z0-9+/]{43}=$/, 'Expected a current Windows session with a 256 × 256 test cover')
     if (stage === 0) baseline = cover
     assert.equal(cover, baseline, 'Changing the current line or pausing must retain the thumbnail')
-    if (stage === 3) console.log('PASS Windows readback observed both lines, stable title and cover, and restored artist on pause')
+    if (stage === 3) console.log('PASS Single current Luma session during HTML audio playback, both lines, stable title and cover, and restored artist on pause')
+    return true
   })
-  return page.evaluate(async ({ title, lines, canRead }) => {
+  // Pass only the header across CDP and allocate the silent PCM in the page.
+  const pcmBytes = 30 * 88200
+  const header = [...silence(pcmBytes + 44).subarray(0, 44)]
+  return page.evaluate(async ({ title, lines, canRead, header, pcmBytes }) => {
     const { call } = window.music
     const { epoch } = await call('profileInfo')
     if (!Number.isSafeInteger(epoch) || epoch < 1) throw Error('Missing test profile generation')
@@ -105,6 +125,7 @@ async function exerciseNative(page) {
     })
     const art = (data = png) => call('mediaArt', { epoch, serial: 40000, png: data })
     const result = {}
+    let audio
     try {
       result.first = await update()
       // Explorer can create a taskbar button after the WebView has loaded.
@@ -114,12 +135,31 @@ async function exerciseNative(page) {
       }
       result.malformed = await art('AAAA')
       result.cover = await art()
-      const readBack = canRead && result.first?.smtc && result.cover
-      if (readBack) await window.checkFixtureSession(0)
+      const readBack = canRead && result.first?.smtc && result.cover && await window.checkFixtureSession(0)
+      if (readBack) {
+        // A metadata-only IPC test cannot trigger the competing WebView2 player.
+        const wav = new Blob([Uint8Array.from(header), new Uint8Array(pcmBytes)], { type: 'audio/wav' })
+        audio = new Audio(URL.createObjectURL(wav))
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(Error('Silent HTML audio did not start')), 8000)
+          audio.ontimeupdate = () => {
+            if (audio.currentTime >= 1) {
+              clearTimeout(timer)
+              audio.ontimeupdate = null
+              resolve()
+            }
+          }
+          audio.play().catch(error => { clearTimeout(timer); reject(error) })
+        })
+      }
       result.line = await update({ line: lines[0], position: 3 })
       if (readBack) await window.checkFixtureSession(1)
       result.nextLine = await update({ line: lines[1], position: 5 })
       if (readBack) await window.checkFixtureSession(2)
+      if (audio) {
+        if (audio.paused || audio.currentTime <= 0) throw Error('Silent HTML audio did not advance')
+        audio.pause()
+      }
       result.pause = await update({
         line: lines[1], // A late line must not remain visible after pause.
         status: 'paused', canPlay: true, canPause: false, canNext: false, canSeek: false, position: 7,
@@ -131,13 +171,17 @@ async function exerciseNative(page) {
       result.private = await update({ serial: 40001, private: true, en: true })
       result.staleArt = await art()
     } finally {
+      if (audio) {
+        audio.pause()
+        URL.revokeObjectURL(audio.src)
+      }
       result.stop = await update({
         serial: 40002, status: 'stopped', private: true, canPlay: false,
         canPause: false, canSeek: false, canNext: false, canPrevious: false,
       })
     }
     return result
-  }, { title, lines, canRead })
+  }, { title, lines, canRead, header, pcmBytes })
 }
 
 // After exercising real IPC, make the native transport unavailable on purpose.

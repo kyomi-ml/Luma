@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [manual, auto]
-        baseline: ['3.2.2', '3.2.3']
+        baseline: ['3.2.2', '3.2.3', '3.3.0']
     env:
       UPDATE_BASELINE: ${{ matrix.baseline }}
     timeout-minutes: 40

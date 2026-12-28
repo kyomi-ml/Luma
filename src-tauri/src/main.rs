@@ -51,6 +51,18 @@ use std::{
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 const WEB_ARGS: &str = "--disable-accelerated-video-decode --disable-accelerated-video-encode --autoplay-policy=no-user-gesture-required --disk-cache-size=67108864 --js-flags=--optimize-for-size";
+
+// Both windows share one WebView2 environment. Let Luma own the Windows
+// transport when available, even when an HTML audio element is playing.
+// Keep the browser's media controls on machines without native SMTC.
+static BROWSER_ARGS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    if *windows_media::USE_NATIVE_TRANSPORT {
+        format!("{WEB_ARGS} --disable-features=HardwareMediaKeyHandling")
+    } else {
+        WEB_ARGS.to_owned()
+    }
+});
+
 type Reply = Result<Value, String>;
 #[derive(Default)]
 struct Ui {
@@ -364,7 +376,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
                 WebviewWindowBuilder::new(app, "lyrics", WebviewUrl::App("lyrics.html".into()))
                     .title("Luma · Текст")
                     .data_directory(ui.dir.join("web"))
-                    .additional_browser_args(WEB_ARGS)
+                    .additional_browser_args(&BROWSER_ARGS)
                     .inner_size(660., 100.)
                     .min_inner_size(340., 70.)
                     .decorations(false)
@@ -570,7 +582,7 @@ fn main() {
                 .decorations(false)
                 .background_color(tauri::window::Color(9, 9, 9, 255))
                 .data_directory(dir.join("web"))
-                .additional_browser_args(WEB_ARGS)
+                .additional_browser_args(&BROWSER_ARGS)
                 .on_navigation(|url| {
                     url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri"
                 })

@@ -1,6 +1,6 @@
-# Сборка Luma 3.3.0 для Windows x64
+# Сборка Luma 3.3.1 для Windows x64
 
-[Скачать MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.3.0/Luma-3.3.0-x64.msi) · [Исходники 3.3.0](https://github.com/kyomi-ml/Luma/archive/refs/tags/v3.3.0.zip) · [Установка и восстановление](../installer/README.md)
+[Скачать MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.3.1/Luma-3.3.1-x64.msi) · [Исходники 3.3.1](https://github.com/kyomi-ml/Luma/archive/refs/tags/v3.3.1.zip) · [Установка и восстановление](../installer/README.md)
 
 ## 1. Подготовьте рабочую папку
 
@@ -30,13 +30,13 @@ python --version
 npm.cmd ci --ignore-scripts
 pwsh -NoProfile -File ./scripts/build.ps1
 if ($LASTEXITCODE) { throw 'Ошибка сборки' }
-Get-FileHash -LiteralPath './release/Luma-3.3.0-x64.msi' -Algorithm SHA256
+Get-FileHash -LiteralPath './release/Luma-3.3.1-x64.msi' -Algorithm SHA256
 ```
 
 Команда `npm.cmd run package:msi` запускает тот же сценарий. Он выполняет тесты, собирает интерфейс, Tauri, аудиомодуль и локальный сервис, проверяет комплект и упаковывает его вместе с интерфейсом WiX. При первой сборке нужен доступ к реестрам npm и Cargo, пакету VC143 CRT Microsoft и WiX. Скрипты сверяют контрольные суммы загруженных компонентов.
 
-- В выпуск входит один установщик `release/Luma-3.3.0-x64.msi`. Для распространения подготовьте SHA256SUMS.txt и проверьте скачанный пакет.
-- `npm.cmd run package:payload` оставляет промежуточный `release/noctlume-3.3.0-Portable.exe` для WiX и локальных тестов. При сборке MSI скрипт повторно извлекает вложенный файл и сверяет его SHA-256. В Windows он устанавливается как `noctlume.exe`.
+- В выпуск входит один установщик `release/Luma-3.3.1-x64.msi`. Для распространения подготовьте SHA256SUMS.txt и проверьте скачанный пакет.
+- `npm.cmd run package:payload` оставляет промежуточный `release/noctlume-3.3.1-Portable.exe` для WiX и локальных тестов. При сборке MSI скрипт повторно извлекает вложенный файл и сверяет его SHA-256. В Windows он устанавливается как `noctlume.exe`.
 - Для проверок сборщика выполните `python -B scripts/check-packaging.py` и `node scripts/check-release-source.mjs`. Установку и удаление проверяйте на отдельном образе Windows по [методике тестирования](TESTING.md).
 
 ## 3. Повторная сборка
@@ -45,7 +45,7 @@ Get-FileHash -LiteralPath './release/Luma-3.3.0-x64.msi' -Algorithm SHA256
 
 ## Видеообзор Luma 3.2.2
 
-Выпуск 3.3.0 сохраняет [ролик 3.2.2](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/preview.mp4) и снимки той же версии. Для сборки MSI переснимать их не нужно. Чтобы воспроизвести съёмку, используйте исходники тега `v3.2.2`.
+Выпуск 3.3.1 сохраняет [ролик 3.2.2](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/preview.mp4) и снимки той же версии. Для сборки MSI переснимать их не нужно. Чтобы воспроизвести съёмку, используйте исходники тега `v3.2.2`.
 
 Выполните из корня проекта в Windows с Chrome и зависимостями npm. Укажите путь к FFmpeg в переменной среды `FFMPEG` или установите Python с `imageio-ffmpeg`.
 

@@ -1,6 +1,6 @@
 use super::{Command, Events, Snapshot, Status};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use windows::{
     Foundation::{TimeSpan, TypedEventHandler},
     Media::{
@@ -15,6 +15,12 @@ use windows::{
 };
 
 const TICKS: f64 = 10_000_000.0;
+
+// WebView2 chooses its transport when the environment is created. If we
+// leave that transport enabled, a later WinRT retry must not add another.
+pub(crate) static USE_NATIVE_TRANSPORT: LazyLock<bool> =
+    LazyLock::new(|| factory::<Transport, ISystemMediaTransportControlsInterop>().is_ok());
+
 pub(super) fn time(seconds: f64) -> TimeSpan {
     TimeSpan {
         Duration: (seconds * TICKS).round() as i64,
@@ -28,7 +34,14 @@ pub(super) struct Controls {
     pub(super) active: bool,
 }
 impl Controls {
-    pub fn open(hwnd: HWND, events: &Arc<Events>) -> Result<Self> {
+    pub fn open(hwnd: HWND, events: &Arc<Events>) -> Option<Self> {
+        if !*USE_NATIVE_TRANSPORT {
+            return None;
+        }
+        Self::attach(hwnd, events).ok()
+    }
+
+    fn attach(hwnd: HWND, events: &Arc<Events>) -> Result<Self> {
         let api = factory::<Transport, ISystemMediaTransportControlsInterop>()?;
         // SAFETY: hwnd is the live top-level main window owned by this
         // process. This call runs on its own UI apartment before win.show().
