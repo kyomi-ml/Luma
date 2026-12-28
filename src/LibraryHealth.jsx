@@ -3,6 +3,8 @@ import { tr, uiLocale } from './uiText.mjs'
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, ChevronLeft, ChevronRight, Pencil, Play, Trash2, Square, SquareCheck } from 'lucide-react'
 import { BatchTags } from './BatchTags'
+import { OfflineHealth } from './OfflineHealth'
+import { offlineText as offlineLabel } from './offlineText.mjs'
 import { Button, IconButton, Tabs } from './panels'
 import { clock } from './player'
 import {
@@ -67,7 +69,7 @@ function EditTags({ track, editTrack, finish }) {
   )
 }
 
-export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, editTrack, play, close }) {
+export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, editTrack, play, close, lists, personal, scan }) {
   const [index, setIndex] = useState(null)
   const [rule, setRule] = useState(emptyFileRule)
   const [preset, setPreset] = useState('')
@@ -79,6 +81,7 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
   const [editing, edit] = useState(null)
   const [selected, select] = useState(null)
   const [batch, showBatch] = useState(false)
+  const [checkOffline, showOffline] = useState(false)
   const [undo, remember] = useState(null)
   const scroller = useRef()
   const previous = useRef()
@@ -103,15 +106,16 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
     if (scroller.current) scroller.current.scrollTop = 0
   }, [current, rule])
   useEffect(() => {
-    if (editing || !ready || !previous.current) return
+    if (editing || checkOffline || !ready || !previous.current || !scroller.current) return
     const { id, top } = previous.current
     previous.current = null
     scroller.current.scrollTop = top
     const target = Array.from(scroller.current.querySelectorAll('[data-health-id]')).find(
       (el) => el.dataset.healthId === String(id),
     )
-    ;(target?.querySelector('.icon') || scroller.current).focus({ preventScroll: true })
-  }, [editing, ready])
+    ;(id===null ? scroller.current.closest('.fileHealth')?.querySelector('[data-check-offline]') :
+      target?.querySelector('.icon') || scroller.current)?.focus({ preventScroll: true })
+  }, [editing, ready, checkOffline])
 
   function change(patch, selected = '') {
     setPage(0)
@@ -168,6 +172,7 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
     }
   }
   if (editing) return <EditTags track={source(editing)} editTrack={editTrack} finish={() => edit(null)} />
+  if (checkOffline) return <OfflineHealth {...{files,lists,personal,scan,close}} back={()=>showOffline(false)} />
   if (batch) return (
     <BatchTags
       selected={selected}
@@ -194,20 +199,20 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
             <Tabs
               values={labels}
               value={categories[rule.category]}
-              label={tr("Категория файлов")}
+              label={tr('Категория файлов')}
               onChange={(label) => change({ category: Object.keys(categories)[labels.indexOf(label)] })}
             />
           </div>
           <Choice
             className="healthMobile"
-            aria-label={tr("Категория файлов")}
+            aria-label={tr('Категория файлов')}
             value={rule.category}
             onChange={(e) => change({ category: e.target.value })}
           >
             {filters}
           </Choice>
           <Choice
-            aria-label={tr("Длительность файла")}
+            aria-label={tr('Длительность файла')}
             value={rule.duration}
             onChange={(e) => change({ duration: Number(e.target.value) })}
           >
@@ -219,27 +224,31 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
           </Choice>
         </div>
         {rule.category === 'duplicates' && (
-          <small>{tr("У похожих записей совпадают название и исполнитель. Если исполнитель неизвестен, сравнивается длительность. Файлы останутся на диске.")}</small>
+          <small>
+            {tr(
+              'У похожих записей совпадают название и исполнитель. Если исполнитель неизвестен, сравнивается длительность. Файлы останутся на диске.',
+            )}
+          </small>
         )}
         <div className="healthBar">
           <input
             className="grow"
-            placeholder={tr("Трек, исполнитель, альбом, формат")}
-            aria-label={tr("Поиск по файлам")}
+            placeholder={tr('Трек, исполнитель, альбом, формат')}
+            aria-label={tr('Поиск по файлам')}
             maxLength={160}
             value={rule.query}
             onChange={(e) => change({ query: e.target.value })}
           />
           {rules.length > 0 && (
             <Choice
-              aria-label={tr("Мои подборки")}
+              aria-label={tr('Мои подборки')}
               value={preset}
               onChange={(e) => {
                 const choice = rules.find((r) => r.name === e.target.value)
                 change(choice?.rule || emptyFileRule, e.target.value)
               }}
             >
-              <option value="">{tr("Мои подборки")}</option>
+              <option value="">{tr('Мои подборки')}</option>
               {rules.map((r) => (
                 <option key={r.name} value={r.name}>
                   {r.name}
@@ -248,10 +257,10 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
             </Choice>
           )}
           {preset ? (
-            <IconButton title={tr("Удалить подборку")} icon={Trash2} onClick={() => setAction('remove')} />
+            <IconButton title={tr('Удалить подборку')} icon={Trash2} onClick={() => setAction('remove')} />
           ) : (
             <IconButton
-              title={tr("Сохранить подборку")}
+              title={tr('Сохранить подборку')}
               icon={BookmarkPlus}
               onClick={() => {
                 rename('')
@@ -267,8 +276,8 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
             <>
               <input
                 autoFocus
-                placeholder={tr("Название подборки")}
-                aria-label={tr("Название подборки")}
+                placeholder={tr('Название подборки')}
+                aria-label={tr('Название подборки')}
                 required
                 maxLength={64}
                 value={name}
@@ -276,21 +285,27 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
               />
               <small>
                 {duplicateName
-                  ? tr("Это название уже занято")
-                  : tr("Новые файлы и правки тегов обновят подборку автоматически.")}
+                  ? tr('Это название уже занято')
+                  : tr('Новые файлы и правки тегов обновят подборку автоматически.')}
               </small>
             </>
           ) : (
-            <strong>{tr("Удалить подборку «")}{preset}{tr("»? Все файлы сохранятся.")}</strong>
+            <strong>
+              {tr('Удалить подборку «')}
+              {preset}
+              {tr('»? Все файлы сохранятся.')}
+            </strong>
           )}
           <div className="healthBar">
-            <Button onClick={() => setAction('')} disabled={busy}>{tr("Отмена")}</Button>
+            <Button onClick={() => setAction('')} disabled={busy}>
+              {tr('Отмена')}
+            </Button>
             <Button
               primary
               type="submit"
               disabled={busy || (action === 'save' && (!name.trim() || duplicateName))}
             >
-              {action === 'save' ? tr("Сохранить") : tr("Удалить")}
+              {action === 'save' ? tr('Сохранить') : tr('Удалить')}
             </Button>
           </div>
         </form>
@@ -299,30 +314,52 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
       {selected && (
         <div className="healthBar">
           <Button onClick={() => select(null)}>{tr('Отменить выбор')}</Button>
-          <Button disabled={!ready || !rows.length} onClick={() => {
-            const next = new Map(selected)
-            for (const track of rows.slice(start, start + pageSize)) next.set(track.file, track)
-            select(next)
-          }}>{tr('Выбрать страницу')}</Button>
+          <Button
+            disabled={!ready || !rows.length}
+            onClick={() => {
+              const next = new Map(selected)
+              for (const track of rows.slice(start, start + pageSize)) next.set(track.file, track)
+              select(next)
+            }}
+          >
+            {tr('Выбрать страницу')}
+          </Button>
           <Button primary disabled={!selected.size} onClick={() => showBatch(true)}>
-            {tr('Изменить теги · ')}{selected.size}
+            {tr('Изменить теги · ')}
+            {selected.size}
           </Button>
         </div>
       )}
       <div className="healthBar">
         <small role="status">
-          {ready ? tr("Найдено · ") + rows.length.toLocaleString(uiLocale()) : tr("Проверяем файлы…")}
+          {ready ? tr('Найдено · ') + rows.length.toLocaleString(uiLocale()) : tr('Проверяем файлы…')}
         </small>
+        {!selected && scan && (
+          <Button
+            data-check-offline=""
+            disabled={busy}
+            onClick={() => {
+              previous.current = { id: null, top: scroller.current?.scrollTop || 0 }
+              showOffline(true)
+            }}
+          >
+            {offlineLabel('checkOffline')}
+          </Button>
+        )}
         {!selected && (
           <Button disabled={busy || !ready || !rows.length} onClick={() => select(new Map())}>
             {tr('Изменить несколько')}
           </Button>
         )}
-        {!selected && undo && <Button disabled={busy} onClick={revert}>{tr('Отменить правки')}</Button>}
+        {!selected && undo && (
+          <Button disabled={busy} onClick={revert}>
+            {tr('Отменить правки')}
+          </Button>
+        )}
         {pages > 1 && (
           <div className="hrow">
             <IconButton
-              title={tr("Предыдущие файлы")}
+              title={tr('Предыдущие файлы')}
               icon={ChevronLeft}
               disabled={!current}
               onClick={() => setPage(current - 1)}
@@ -331,7 +368,7 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
               {current + 1} / {pages}
             </small>
             <IconButton
-              title={tr("Следующие файлы")}
+              title={tr('Следующие файлы')}
               icon={ChevronRight}
               disabled={current + 1 >= pages}
               onClick={() => setPage(current + 1)}
@@ -344,18 +381,24 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
         ref={scroller}
         tabIndex={-1}
         aria-busy={!ready}
-        aria-label={tr("Результаты проверки")}
+        aria-label={tr('Результаты проверки')}
       >
         {ready && !rows.length && (
           <p className="muted">
-            {files.length ? tr("По этим условиям файлов нет.") : tr("Добавьте файлы или папку в медиатеку.")}
+            {files.length ? tr('По этим условиям файлов нет.') : tr('Добавьте файлы или папку в медиатеку.')}
           </p>
         )}
         {ready &&
           rows.slice(start, start + pageSize).map((t) => {
             const missing = missingTags(t)
-            const details = [tagsOf(t).artist, t.album, t.discNumber && tr('Диск') + ' ' + t.discNumber,
-              t.trackNumber && '#' + t.trackNumber, t.format, t.seconds > 0 && clock(t.seconds)]
+            const details = [
+              tagsOf(t).artist,
+              t.album,
+              t.discNumber && tr('Диск') + ' ' + t.discNumber,
+              t.trackNumber && '#' + t.trackNumber,
+              t.format,
+              t.seconds > 0 && clock(t.seconds),
+            ]
               .filter(Boolean)
               .join(' · ')
             return (
@@ -364,30 +407,42 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
                   disabled={busy}
                   role={selected ? 'checkbox' : undefined}
                   aria-checked={selected ? selected.has(t.file) : undefined}
-                  onClick={() => selected ? toggle(t) : listen(t)}
-                  aria-label={selected ? t.title : tr("Слушать ") + t.title}
+                  onClick={() => (selected ? toggle(t) : listen(t))}
+                  aria-label={selected ? t.title : tr('Слушать ') + t.title}
                 >
-                  {selected ? selected.has(t.file) ? <SquareCheck aria-hidden="true" /> : <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
+                  {selected ? (
+                    selected.has(t.file) ? (
+                      <SquareCheck aria-hidden="true" />
+                    ) : (
+                      <Square aria-hidden="true" />
+                    )
+                  ) : (
+                    <Play aria-hidden="true" />
+                  )}
                   <span className="grow">
-                    <strong className="truncate">{t.title || tr("Без названия")}</strong>
+                    <strong className="truncate">{t.title || tr('Без названия')}</strong>
                     <small className="truncate" title={details}>
                       {details}
                     </small>
                     {missing.length > 0 && (
-                      <small className="truncate">{tr("Нет тегов · ")}{missing.map((k) => tr(fields[k]).toLowerCase()).join(', ')}
+                      <small className="truncate">
+                        {tr('Нет тегов · ')}
+                        {missing.map((k) => tr(fields[k]).toLowerCase()).join(', ')}
                       </small>
                     )}
                   </span>
                 </button>
-                {!selected && <IconButton
-                  title={tr("Изменить теги · ") + t.title}
-                  icon={Pencil}
-                  disabled={busy}
-                  onClick={() => {
-                    previous.current = { id: t.id, top: scroller.current.scrollTop }
-                    edit(t)
-                  }}
-                />}
+                {!selected && (
+                  <IconButton
+                    title={tr('Изменить теги · ') + t.title}
+                    icon={Pencil}
+                    disabled={busy}
+                    onClick={() => {
+                      previous.current = { id: t.id, top: scroller.current.scrollTop }
+                      edit(t)
+                    }}
+                  />
+                )}
               </div>
             )
           })}

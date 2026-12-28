@@ -1,8 +1,10 @@
 import profiles from './profiles.json'
 import { output } from './output'
 import { measureLevel } from './soundPlan.mjs'
-import { correction, eqPlan } from './dsp.mjs'
+import { correction, crossfade, eqPlan, loudnessCorrection } from './dsp.mjs'
 import { equalizerStage } from './peq.mjs'
+import { scheduleSleep } from './sleepFade.mjs'
+import { soundStage } from './soundStage.mjs'
 export const presets = {
   Ровный: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   Бас: [6, 5, 4, 3, 1, 0, -1, -1, 0, 1, 1, 0],
@@ -19,8 +21,9 @@ export const effects = [
   'Эхо',
   'Хорус',
   'Реверберация',
+  'Высокие частоты',
 ]
-export const frequencies = [32, 56, 100, 180, 320, 560, 1000, 1800, 3200, 5600, 10000, 16000]
+export { frequencies } from './equalizerGrid.mjs'
 export const defaultEQ = {
   bands: 12,
   gains: presets['Ровный'],
@@ -60,18 +63,24 @@ export function audioEngine() {
       eq = value
       graph?.configure(value)
     },
+    sleepFade(window) {
+      graph?.sleepFade(window)
+    },
     volume(value) {
       volume = value
       graph?.volume(value)
     },
-    exclusive(value, lost) {
-      return ready().exclusive(value, lost)
+    exclusive(value, lost, requested) {
+      return ready().exclusive(value, lost, requested)
     },
     diagnostics() {
       return graph?.diagnostics() ?? null
     },
     tagLevel(audio, tags) {
       if (graph?.current === audio) graph.tagLevel(tags)
+    },
+    measurement(audio, info, target) {
+      if (graph?.current === audio) graph.measurement(info, target)
     },
     prepare(url) {
       graph?.prepare(url)
@@ -89,11 +98,15 @@ export function audioEngine() {
     pause() {
       graph?.pause()
     },
+    release() {
+      graph?.release()
+    },
   }
 }
 function createGraph(tracks) {
   const ctx = new AudioContext()
   const bus = ctx.createGain(),
+    sleep = ctx.createGain(),
     master = ctx.createGain(),
     spectrum = ctx.createAnalyser()
   spectrum.fftSize = 512
@@ -108,11 +121,33 @@ function createGraph(tracks) {
   }
   let index = 0,
     stops = []
-  let room, plan, equalizer, normalization = 'off'
+  let stage, plan, equalizer, bass, normalization = 'off'
   const exclusive = output(ctx, master)
+  let route = null
+  async function setExclusive(enable, lost, requested) {
+    const request = enable ? { requested, fallback: false } : null
+    route = request
+    try {
+      await exclusive(enable, (restored) => {
+        if (route !== request) return
+        route = { requested, fallback: restored, failed: !restored }
+        lost?.(restored)
+      })
+    } catch (error) {
+      if (route === request) {
+        const failed = ctx.sinkId?.type === 'none'
+        route = { requested, fallback: enable && !failed, failed }
+      }
+      throw error
+    }
+  }
   const configure = (eq) => {
     plan = eqPlan(eq, ctx.sampleRate)
-    if (equalizer?.update(eq, plan)) return
+    if (stage?.compatible(eq) && equalizer.update(eq, plan)) {
+      stage.update(eq)
+      if (bass) bass.gain.setTargetAtTime(plan.bass, ctx.currentTime, 0.015)
+      return
+    }
     bus.disconnect()
     stops.forEach((stop) => stop())
     stops = []
@@ -136,8 +171,9 @@ function createGraph(tracks) {
       for (const [type, hz, db, q] of profile.filters)
         filter(type === 'PK' ? 'peaking' : type === 'LSC' ? 'lowshelf' : 'highshelf', hz, db).Q.value = q
     }
-    if (eq.bass) {
-      filter('lowshelf', 105, eq.bass)
+    bass = null
+    if (plan.bass) {
+      bass = filter('lowshelf', 105, plan.bass)
       const comp = add(ctx.createDynamicsCompressor())
       comp.threshold.value = -14
       comp.knee.value = 9
@@ -154,7 +190,7 @@ function createGraph(tracks) {
       comp.release.value = 0.5
       add(ctx.createGain()).gain.value = 1.8
     }
-    equalizer = equalizerStage(ctx, tail, eq, plan, frequencies)
+    equalizer = equalizerStage(ctx, tail, eq, plan)
     tail = equalizer.output
     function modulate(parameter, rate, depth) {
       const osc = ctx.createOscillator(),
@@ -163,7 +199,11 @@ function createGraph(tracks) {
       gain.gain.value = depth
       osc.connect(gain).connect(parameter)
       osc.start()
-      stops.push(() => osc.stop())
+      stops.push(() => {
+        osc.stop()
+        osc.disconnect()
+        gain.disconnect()
+      })
     }
     if (eq.orbit) modulate(add(ctx.createStereoPanner()).pan, 0.085, 0.92)
     if (eq.effect === 'Под водой') filter('lowpass', 520)
@@ -172,41 +212,20 @@ function createGraph(tracks) {
       filter('highpass', 450)
       filter('lowpass', 3050)
     }
-    if (eq.effect === 'Lo-Fi') {
-      filter('lowpass', 5900)
-      const shaper = add(ctx.createWaveShaper())
-      shaper.curve = Float32Array.from(
-        { length: 512 },
-        (_, i) => Math.round(Math.tanh((i - 256) / 165) * 32) / 32,
-      )
-    }
-    if (['Эхо', 'Хорус', 'Реверберация'].includes(eq.effect)) {
-      const wet = ctx.createGain(),
-        mix = ctx.createGain()
+    if (['Эхо', 'Хорус'].includes(eq.effect)) {
+      const wet = ctx.createGain()
+      const mix = ctx.createGain()
+      const delay = ctx.createDelay()
+      const echo = eq.effect === 'Эхо'
       wet.gain.value = 0.32
+      delay.delayTime.value = echo ? 0.32 : 0.024
+      if (!echo) modulate(delay.delayTime, 0.6, 0.008)
+      tail.connect(delay).connect(wet).connect(mix)
       tail.connect(mix)
-      if (eq.effect === 'Реверберация') {
-        const reverb = ctx.createConvolver()
-        if (!room) {
-          const buffer = ctx.createBuffer(2, ctx.sampleRate * 1.6, ctx.sampleRate)
-          for (let i = 0; i < 2; i++) {
-            const ch = buffer.getChannelData(i)
-            for (let j = 0; j < ch.length; j++) ch[j] = (Math.random() * 2 - 1) * (1 - j / ch.length) ** 3
-          }
-          room = buffer
-        }
-        reverb.buffer = room
-        tail.connect(reverb).connect(wet)
-      } else {
-        const delay = ctx.createDelay()
-        const echo = eq.effect === 'Эхо'
-        delay.delayTime.value = echo ? 0.32 : 0.024
-        if (!echo) modulate(delay.delayTime, 0.6, 0.008)
-        tail.connect(delay).connect(wet)
-      }
-      wet.connect(mix)
       tail = mix
     }
+    stage = soundStage(ctx, tail, eq)
+    tail = stage.output
     if (eq.limiter) {
       const limiter = add(ctx.createDynamicsCompressor())
       limiter.threshold.value = -2
@@ -216,8 +235,11 @@ function createGraph(tracks) {
       limiter.release.value = 0.15
     }
     tail.connect(spectrum)
+    // Disconnect both ends. A convolver or delay can otherwise keep its
+    // tail audible after the user has selected a different effect.
+    stops.push(() => tail.disconnect())
   }
-  spectrum.connect(master).connect(ctx.destination)
+  spectrum.connect(sleep).connect(master).connect(ctx.destination)
   let pitchNode,
     pitchModule,
     semitones = 0
@@ -233,14 +255,14 @@ function createGraph(tracks) {
     pitchNode.disconnect()
     if (semitones) {
       pitchNode.port.postMessage(semitones)
-      spectrum.connect(pitchNode).connect(master)
-    } else spectrum.connect(master)
+      spectrum.connect(pitchNode).connect(sleep)
+    } else spectrum.connect(sleep)
   }
   // Split the stereo mix only when enabled. Opposite-phase channels must not cancel in the meter.
   function normalize(mode) {
     normalization = mode
     for (const slot of tracks) {
-      const fixed = correction(slot.tags, mode)
+      const fixed = mode === 'lufs' ? loudnessCorrection(slot.info, slot.target) : correction(slot.tags, mode)
       if (mode === 'off' || fixed) {
         if (slot.splitter) {
           slot.dry.disconnect(slot.splitter)
@@ -249,9 +271,10 @@ function createGraph(tracks) {
         }
         slot.measured = null
         const source = fixed?.source ?? 'off'
-        if (slot.levelSource !== source) {
+        if (slot.levelSource !== source || slot.fixedGain !== fixed?.gain) {
           slot.level.gain.setTargetAtTime(fixed?.gain ?? 1, ctx.currentTime, 0.1)
           slot.levelSource = source
+          slot.fixedGain = fixed?.gain
         }
         continue
       }
@@ -281,13 +304,17 @@ function createGraph(tracks) {
   }
   let timer
   function stop(slot) {
+    slot.prepared = false
+    if (slot.resumeGuard) slot.audio.removeEventListener('loadedmetadata', slot.resumeGuard)
+    slot.resumeGuard = null
     slot.audio.pause()
     slot.audio.removeAttribute('src')
     slot.audio.load()
     slot.fade.gain.cancelScheduledValues(ctx.currentTime)
     slot.fade.gain.value = 1
     slot.measured = null
-    slot.tags = slot.levelSource = null
+    slot.info = slot.tags = slot.levelSource = null
+    slot.fixedGain = undefined
     slot.level.gain.cancelScheduledValues(ctx.currentTime)
     slot.level.gain.value = 1
   }
@@ -295,11 +322,20 @@ function createGraph(tracks) {
     ctx,
     spectrum,
     normalize,
+    sleepFade(window) {
+      scheduleSleep(sleep.gain, ctx.currentTime, window)
+    },
     tagLevel(tags) {
       const slot = tracks[index]
       slot.tags = tags
       slot.levelSource = null
       normalize(normalization)
+    },
+    measurement(info, target) {
+      const slot = tracks[index]
+      slot.info = info
+      slot.target = target
+      if (normalization === 'lufs') normalize(normalization)
     },
     diagnostics() {
       const slot = tracks[index]
@@ -308,12 +344,14 @@ function createGraph(tracks) {
         state: ctx.state,
         rateFactor: slot.audio.playbackRate,
         output: exclusive.status(),
+        route,
         mutedSink: ctx.sinkId?.type === 'none',
         level: slot.levelSource,
         gain: slot.level.gain.value,
         preamp: plan.preamp,
         filters: plan.peq.length,
         volume: master.gain.value,
+        sleep: sleep.gain.value,
         pitch: pitchNode ? semitones : 0,
       }
     },
@@ -321,13 +359,14 @@ function createGraph(tracks) {
     pitch,
     prepare(url) {
       const other = tracks[1 - index]
-      if (other.audio.paused && other.audio.src !== url) {
+      if (other.audio.paused && (!other.prepared || other.audio.src !== url || other.audio.error)) {
         stop(other)
         other.audio.preload = 'auto'
         other.audio.src = url
+        other.prepared = true
       }
     },
-    exclusive,
+    exclusive: setExclusive,
     get current() {
       return tracks[index].audio
     },
@@ -337,44 +376,55 @@ function createGraph(tracks) {
     pause() {
       tracks.forEach((slot) => slot.audio.pause())
     },
-    async load(url, fadeSeconds, rate, slowed = false, dj = false, tags = null) {
+    release() {
+      // Profile changes may stop on a recoverable save error. Do not retain
+      // an old preloaded URL, device lock or live DSP while awaiting a retry.
+      clearTimeout(timer)
+      tracks.forEach(stop)
+      if (route || exclusive.status()) void setExclusive(false).catch(() => {})
+      if (ctx.state === 'running') void ctx.suspend().catch(() => {})
+    },
+    async load(url, fadeSeconds, rate, slowed = false, dj = false, tags = null, signal, startAt = 0) {
       await ctx.resume()
+      signal?.throwIfAborted()
       clearTimeout(timer)
       const prior = tracks[index]
       index = 1 - index
       const next = tracks[index]
-      const warm = next.audio.src === url && next.audio.paused && !next.audio.error
+      // The outgoing half of a paused crossfade can still point at this
+      // exact URL. Only a slot explicitly prepared for playback is fresh.
+      const warm = next.prepared && next.audio.src === url && next.audio.paused && !next.audio.error
+      next.prepared = false
       if (!warm) stop(next)
       const duration = prior.audio.paused ? 0 : fadeSeconds
       if (!duration) stop(prior)
       if (!warm) next.audio.src = url
+      // HTML media retains a pending seek before metadata is available.
+      // Apply only a valid position before play to avoid a burst from 0:00.
+      const length = next.audio.duration
+      if (Number.isFinite(startAt) && startAt > 0 && (!Number.isFinite(length) || startAt < length - 1)) {
+        if (!Number.isFinite(length)) {
+          next.resumeGuard = () => {
+            if (Number.isFinite(next.audio.duration) && startAt >= next.audio.duration - 1)
+              next.audio.currentTime = 0
+            next.resumeGuard = null
+          }
+          next.audio.addEventListener('loadedmetadata', next.resumeGuard, { once: true })
+        }
+        next.audio.currentTime = startAt
+      }
       // Apply tags before playback. The other crossfade slot keeps its own gain.
+      next.info = null
       next.tags = tags
       const fixed = correction(tags, normalization)
       next.levelSource = fixed?.source ?? (normalization === 'off' ? 'off' : 'adaptive')
+      next.fixedGain = fixed?.gain
       next.level.gain.cancelScheduledValues(ctx.currentTime)
       next.level.gain.value = fixed?.gain ?? 1
       next.audio.playbackRate = rate
       next.audio.preservesPitch = !slowed
       if (duration) {
-        const t = ctx.currentTime
-        prior.fade.gain.cancelScheduledValues(t)
-        prior.fade.gain.setValueAtTime(prior.fade.gain.value, t)
-        if (dj)
-          prior.fade.gain.setValueCurveAtTime(
-            Float32Array.from({ length: 64 }, (_, i) => Math.cos((i * Math.PI) / 126)),
-            t + 0.001,
-            duration,
-          )
-        else prior.fade.gain.linearRampToValueAtTime(0, t + duration)
-        next.fade.gain.setValueAtTime(0, t)
-        if (dj)
-          next.fade.gain.setValueCurveAtTime(
-            Float32Array.from({ length: 64 }, (_, i) => Math.sin((i * Math.PI) / 126)),
-            t + 0.001,
-            duration,
-          )
-        else next.fade.gain.linearRampToValueAtTime(1, t + duration)
+        crossfade(prior.fade.gain, next.fade.gain, ctx.currentTime, duration, dj)
         timer = setTimeout(() => stop(prior), duration * 1000 + 60)
       }
       await next.audio.play()

@@ -2,6 +2,7 @@ use std::io::{self, Read, Write};
 use wasapi::*;
 mod direct;
 mod pcm;
+mod realtime;
 mod wave;
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let arg = std::env::args().nth(1).ok_or("rate")?;
@@ -88,6 +89,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     println!("ready {rate} {bits} {valid} {frames} {period} {name}");
     io::stdout().flush()?;
+    // Both output modes render on this thread. Never boost the process, UI,
+    // command reader or library workers. Playback still works without MMCSS.
+    let _audio_task = realtime::AudioTask::enter();
     if let Some(s) = source {
         return s.render(client, format, ready, render);
     }

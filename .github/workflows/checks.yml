@@ -1,7 +1,7 @@
 name: Проверки noctlume
 on:
   push:
-    branches: [main, 'release/3.1.1']
+    branches: [main, 'release/3.2.0']
   pull_request:
 permissions:
   contents: read
@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [library, playback]
+        group: [library, playback, motion, catalog, experience]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -55,6 +55,10 @@ jobs:
       - if: matrix.group == 'playback'
         run: node scripts/check-vinyl-web.mjs
       - if: matrix.group == 'playback'
+        run: node scripts/check-playback-handover-web.mjs
+      - if: matrix.group == 'playback'
+        run: node scripts/check-windows-media-host.mjs --headless-fixture
+      - if: matrix.group == 'playback'
         run: node scripts/check-footer-web.mjs
       - if: matrix.group == 'library'
         run: node scripts/check-login-flow.mjs
@@ -68,6 +72,40 @@ jobs:
         run: node scripts/check-file-tags-web.mjs
       - if: matrix.group == 'library'
         run: node scripts/check-library-web.mjs
+      - if: matrix.group == 'motion'
+        run: node scripts/check-interface-motion.mjs
+      - if: matrix.group == 'motion'
+        run: node scripts/check-glass-motion-web.mjs
+      - if: matrix.group == 'motion'
+        run: node scripts/check-graphics.mjs
+      - if: matrix.group == 'catalog'
+        run: node scripts/check-circle-web.mjs
+      - if: matrix.group == 'catalog'
+        run: node scripts/check-offline-web.mjs
+      - if: matrix.group == 'catalog'
+        run: node scripts/check-playlist-transfer-web.mjs
+      - if: matrix.group == 'catalog'
+        run: node scripts/check-quick-search-web.mjs
+      - if: matrix.group == 'catalog'
+        run: node scripts/check-soundcloud-web.mjs
+      - if: matrix.group == 'catalog'
+        run: node scripts/check-media-links-web.mjs
+      - if: matrix.group == 'catalog'
+        run: node scripts/check-windows-shell-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-appearance-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-audio-extras-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-discovery-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-lyrics-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-performance-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-queue-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-replay-stats-web.mjs
   cloud:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -76,7 +114,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.0'
-      - run: node --test cloud/test.mjs cloud/test-operations.mjs scripts/check-cloud-client.mjs
+      - run: node --test cloud/test.mjs cloud/test-circle.mjs cloud/test-operations.mjs scripts/check-cloud-client.mjs
+      - run: node scripts/check-widget-network.mjs
       - run: node --max-old-space-size=144 cloud/check-load.mjs
       - run: node --max-old-space-size=144 cloud/check-install.mjs
       - name: Verify the isolated cloud container

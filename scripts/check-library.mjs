@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { migrateLibrary } from '../src/migrate.mjs'
 import { formatLabel, flacFormat, bestAudio, inspectFlac } from '../desktop/quality.mjs'
-import { exportPlaylist } from '../desktop/export.mjs'
+import { catalogPreview, exportPlaylist } from '../desktop/export.mjs'
 const one = { id: '42' },
   two = { id: '65' },
   old = { id: 'sp-1', spotify: true, cover: 'https://i.scdn.co/image/test' }
@@ -73,12 +73,13 @@ assert.equal((await check({ codec: 'flac-mp4', isLossless: true })).tag, 'FLAC �
 assert.equal(await check({ transport: 'other', isLossless: true }), null)
 console.log('PASS stream quality, FLAC header across chunks, fallback, Hi-Res')
 
-let calls = 0
+let calls = 0, created = 0
 const client = {
   accountUid: 42,
   baseUrl: 'https://example.invalid',
   usersPlaylistsCreate: async (title, visibility) => {
     assert.equal(visibility, 'private')
+    created++
     return { kind: 3 }
   },
   usersPlaylists: async () => ({ revision: 1, tracks: [] }),
@@ -94,16 +95,30 @@ const client = {
   },
 }
 const rows = Array.from({ length: 203 }, (_, i) => ({ id: String(i + 1), albumId: 8 }))
-assert.deepEqual(await exportPlaylist(client, 'QA', [...rows, { file: 'missing' }], {}, {}, () => {}), {
-  added: 203,
-  skipped: 1,
-})
+const source = [...rows, { file: 'missing' }]
+const context = { uid: '42', keys: ['missing'] }
+const send = (items, owner = context, current = () => true) =>
+  exportPlaylist(client, 'QA', items, {}, () => {}, owner, current)
+await assert.rejects(send(rows, null), /Яндекс/)
+await assert.rejects(send(rows, { ...context, uid: '43' }), /Яндекс/)
+await assert.rejects(send(source), /изменился/)
+await assert.rejects(send(rows, context, () => false), /изменился/)
+assert.equal(created, 0)
+// The preview now reports omissions before creating the private playlist.
+const plan = await catalogPreview(client, source, {}, context)
+assert.deepEqual(plan.excluded, { missing: 1 })
+const approved = plan.ready.map((index) => source[index])
+assert.deepEqual(approved, rows)
+const result = await send(approved)
+assert.deepEqual(result, { added: 203, skipped: 0 })
+assert.equal(source.length - result.added, 1)
+assert.equal(created, 1)
 assert.equal(calls, 2)
 client.request.post = async () => {
   throw Error()
 }
 await assert.rejects(
-  exportPlaylist(client, 'QA', rows, {}, {}, () => {}),
+  send(rows),
   /прервалась/,
 )
 console.log('PASS private export, batching, skipped files, partial failure')

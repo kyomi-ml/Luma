@@ -208,6 +208,11 @@ async function checkControls(page, locale) {
   await button(panel, en ? 'Remove band 6' : 'Убрать полосу 6').click()
   await checkFocus(5)
   assert.equal((await saved('peq.length', 5)).peq.length, 5)
+  await button(page.locator('.prefBody'), en ? 'Reset' : 'Сбросить').click()
+  await page.waitForFunction(() => {
+    const eq = JSON.parse(sessionStorage.getItem('testProfile'))?.eq
+    return eq?.gains?.every((gain) => gain === 0) && !eq.peq?.length
+  })
   console.log(
     'PASS',
     locale,

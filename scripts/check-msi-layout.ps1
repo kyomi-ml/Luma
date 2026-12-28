@@ -64,6 +64,45 @@ try {
         $license[0].Text -notmatch 'GNU GENERAL PUBLIC LICENSE' -or $license[0].Text -notmatch 'END OF TERMS AND CONDITIONS') {
         throw 'Expected a readable copy of the GPL in the license dialog.'
     }
+    $upgrade = $controls | Where-Object Control -CEQ 'UpgradeVersion'
+    $success = $controls | Where-Object Control -CEQ 'AfterUpgrade'
+    if ($upgrade.Text -notmatch '\[SAVED_VERSION\].*\[ProductVersion\].*\d+ МиБ' -or
+        $success.Text -notmatch 'Профили, плейлисты' -or
+        $sequence.NoctlumeFailureDlg.Sequence -ne '-3' -or
+        !($controls | Where-Object { $_.Control -ceq 'Recovery' -and $_.Text -like '*Восстановить*' })) {
+        throw 'Missing upgrade summary, profile retention or recovery instructions.'
+    }
+    $progress = @{}
+    Read-InstallerRows ActionText Action,Description | ForEach-Object { $progress[$_.Action] = $_.Description }
+    foreach ($action in 'InstallFiles','RemoveFiles','InstallValidate','InstallFinalize','CreateShortcuts','Rollback') {
+        if ($progress[$action] -notmatch '[а-яА-Я]') {throw "Missing installer progress message for $action."}
+    }
+
+    # Autostart is opted into from the player, never by opening or repairing the MSI.
+    # The sole Run value removal must be restricted to an exact owned path on full
+    # uninstall. Do not remove a foreign command or reset this choice on upgrade.
+    $execute = @{}
+    Read-InstallerRows InstallExecuteSequence Action,Condition,Sequence | ForEach-Object { $execute[$_.Action] = $_ }
+    $cleanup = $execute.SetNoctlumeStartupKey
+    $conditions = $cleanup.Condition
+    $runKey = 'Software\Microsoft\Windows\CurrentVersion\Run'
+    $registry = @(Read-InstallerRows Registry Registry,Root,Key,Name,Value)
+    $marker = @($registry | Where-Object Registry -CEQ 'StartupOwnership')
+    $properties = @{}
+    Read-InstallerRows Property Property,Value | ForEach-Object { $properties[$_.Property] = $_.Value }
+    $setters = @{}
+    Read-InstallerRows CustomAction Action,Type,Source,Target | ForEach-Object { $setters[$_.Action] = $_ }
+    if (($registry | Where-Object Key -EQ $runKey) -or
+        $properties.NoctlumeStartupKey -cne 'Software\kyomi-ml\noctlume\MSI\Cleanup' -or
+        $marker.Count -ne 1 -or $marker[0].Root -ne '1' -or $marker[0].Key -cne '[NoctlumeStartupKey]' -or
+        $marker[0].Name -cne 'noctlume (MSI)' -or
+        $setters.SetNoctlumeExpectedStartup.Target -cne '"[LocalAppDataFolder]Programs\noctlume MSI\noctlume.exe"' -or
+        $setters.SetNoctlumeStartupKey.Type -ne '51' -or $setters.SetNoctlumeStartupKey.Target -cne $runKey -or
+        [int]$cleanup.Sequence -ne ([int]$execute.RemoveRegistryValues.Sequence-1) -or
+        $conditions -cne 'Installed AND REMOVE = "ALL" AND $Player = 2 AND NOT REINSTALL AND NOT UPGRADINGPRODUCTCODE AND NoctlumeExpectedStartup AND NOCTLUME_REGISTERED_STARTUP = NoctlumeExpectedStartup') {
+        throw 'Unsafe startup registration or removal condition.'
+    }
+    Write-Output 'PASS MSI upgrade summary, progress, repair guidance and scoped startup cleanup conditions'
     Write-Output 'PASS MSI dialog bounds, license, progress routing and launch only by explicit click'
 } finally {
     [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database)

@@ -1,0 +1,91 @@
+.quickResults {
+  position: fixed;
+  z-index: 125;
+  max-height: min(60vh, 490px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #f7f7f8;
+  border-radius: 19px;
+  padding: 6px;
+  background: linear-gradient(160deg, #393939e8, #151515f7 65%);
+  backdrop-filter: blur(28px) saturate(0.35);
+  box-shadow:
+    inset 0 0 0 1px #ffffff28,
+    inset 0 1px 0 #ffffff14,
+    0 14px 35px #0007;
+  scrollbar-width: thin;
+  -webkit-app-region: no-drag;
+}
+.quickSection {
+  display: block;
+  padding: 9px 11px 6px;
+  color: #c3c3c3;
+  font-size: 11px;
+  font-weight: 580;
+}
+.quickRow {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 10px;
+  gap: 10px;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 13px;
+}
+.quickRow > span,
+.quickRow > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quickRow > span {
+  flex: 1;
+}
+.quickRow > small {
+  max-width: 46%;
+  color: #cecece;
+  font-size: 11px;
+}
+.quickRow > svg,
+.quickRow > button {
+  flex-shrink: 0;
+}
+.quickRow > button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: 0 -6px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 50%;
+  color: inherit;
+}
+.quickRow .quickArrow {
+  opacity: 0;
+}
+.quickRow:hover {
+  background-color: #ffffff10;
+}
+.quickRow[aria-selected='true'],
+.quickRow > button:hover {
+  background-color: #ffffff23;
+}
+.quickRow[aria-selected='true'] .quickArrow,
+.quickRow:hover .quickArrow {
+  opacity: 0.8;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .quickResults {
+    background: #222;
+    backdrop-filter: none;
+  }
+}
+@media (forced-colors: active) {
+  .quickRow[aria-selected='true'] {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+}

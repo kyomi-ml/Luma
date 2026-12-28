@@ -1,0 +1,399 @@
+.appearanceOffer,
+.releaseHighlights {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  padding: 11px 16px;
+  font-size: 13px;
+}
+.appearanceOffer .grow {
+  flex-basis: 210px;
+}
+.appearanceOffer p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+.releaseHighlights .hrow {
+  flex: 1;
+  gap: 14px;
+}
+.appearanceDetails {
+  margin: 9px 0;
+}
+.appearanceDetails > summary {
+  cursor: pointer;
+  padding-block: 6px;
+  color: var(--muted);
+}
+.appearanceLinks {
+  padding-block: 5px;
+}
+.appearanceDetails input.grow {
+  min-width: 110px;
+}
+.appearanceDetails .savedTheme {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.appearanceDetails .savedTheme > button.grow {
+  text-align: left;
+}
+.appearanceDialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(740px, calc(100vw - 32px));
+  max-height: calc(100dvh - 44px);
+  overflow: auto;
+  padding: 20px;
+  background: linear-gradient(140deg, #ffffff10, transparent 56%), #101010ee;
+}
+.appearanceDialog header h2 {
+  font-size: calc(18px * var(--ui-scale));
+  margin: 0;
+}
+.appearanceCards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+.appearanceCards button {
+  border: 1px solid transparent;
+  border-radius: 15px;
+  min-height: 46px;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: var(--rim);
+  background: #ffffff0c;
+}
+.appearanceCards button[aria-checked='true'] {
+  background: #ffffff23;
+  border-color: #ffffff70;
+}
+.paletteChip {
+  display: block;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ffffff44, transparent 65%), #525252;
+  box-shadow: var(--rim);
+}
+.paletteChip.black {
+  background-color: #080808;
+}
+.paletteChip.silver {
+  background-color: #dedede;
+}
+.appearanceHome {
+  min-height: 150px;
+  height: min(365px, 42vh);
+  overflow: hidden;
+  padding: 14px;
+  border-radius: 18px;
+  background: #242424 url('/hub/silver.webp') center / cover;
+  position: relative;
+  isolation: isolate;
+  box-shadow: var(--rim);
+}
+.appearanceHome::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #090909;
+  opacity: calc(1 - var(--silver-light) * 0.8);
+}
+.appearanceHome .homeHead {
+  display: none;
+}
+.appearanceHome .block {
+  margin-top: 0;
+}
+.appearanceHome .hero.nocturne {
+  box-shadow:
+    var(--rim),
+    inset 0 0 0 500px rgb(0 0 0 / calc(0.35 - var(--silver-light) * 0.34));
+}
+.appearanceHome .timedMix,
+.appearanceHome .orb {
+  background-color: rgb(255 255 255 / calc(0.04 + var(--silver-light) * 0.26));
+}
+.appearanceDialog > .actions {
+  justify-content: flex-end;
+  gap: 20px;
+}
+.appearanceConfirm {
+  padding: 9px 19px;
+}
+.materialPreview {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: end;
+  height: 132px;
+  border-radius: 15px;
+  padding: 12px;
+  margin: 10px 0;
+  overflow: hidden;
+}
+.materialPreview > span {
+  border-radius: 12px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.shell .materialPreview .localFabric {
+  display: block;
+  position: absolute;
+  z-index: -1;
+  opacity: 1;
+  inset: 0;
+}
+.localFabric img,
+.localFabric video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.shell[data-palette]:not([data-solid]) > .fabric.localFabric {
+  opacity: min(0.29, var(--silver-light));
+  background: #101010;
+}
+.shell[data-material-ink] :is(.homeHead .customButton, .releaseHighlights > strong, .appearanceOffer > span) {
+  color: var(--material-ink);
+  background: rgb(var(--material-luminance) var(--material-luminance) var(--material-luminance));
+  border-radius: var(--control);
+  padding: 8px 12px;
+}
+.shell[data-material-ink] :is(.homeHead .customButton, .releaseHighlights > strong) svg {
+  color: currentColor;
+}
+.shell[data-custom-glass] {
+  --rim: inset 0 1px 0 rgb(255 255 255 / var(--silver-rim)), inset 0 -1px 0 #ffffff08;
+}
+.shell[data-custom-glass]:not([data-solid])::before,
+.shell[data-custom-glass]:not([data-solid]) :is(footer.panel, .inspector, .panel:not(aside), .bar .search) {
+  backdrop-filter: blur(var(--silver-haze)) grayscale(1);
+}
+.shell[data-custom-glass]:not([data-solid]) :is(.prefBody .field, .returnRow, button.round:not(.primary)) {
+  background: linear-gradient(142deg, rgb(255 255 255 / var(--silver-shine)), transparent 63%), #ffffff08;
+  box-shadow: var(--rim);
+}
+.shell[data-custom-glass]:not([data-solid]) > .fabric::after,
+.shell[data-custom-glass] .appearanceHome::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  opacity: var(--silver-grain);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='115' height='115'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath fill='white' filter='url(%23grain)' d='M0 0h115v115H0z'/%3E%3C/svg%3E");
+}
+.shell:is([data-spacing], [data-size]) .trackRows .track {
+  height: var(--ui-track-height) !important;
+  min-height: var(--ui-track-height);
+  padding-block: 3px;
+}
+.shell:is([data-spacing], [data-size]) .trackRows .cover {
+  width: min(50px, calc(var(--ui-track-height) - 8px));
+}
+.shell[data-spacing] .homeView .block + .block {
+  margin-top: calc(24px * var(--ui-spacing));
+}
+.shell[data-spacing] .shelfGrid {
+  gap: calc(14px * var(--ui-spacing));
+}
+.shell[data-spacing] .prefBody .field {
+  min-height: calc(48px * var(--ui-spacing));
+  padding-block: calc(9px * var(--ui-spacing));
+}
+.shell[data-spacing] .qRow {
+  padding-block: calc(5px * var(--ui-spacing));
+}
+.shell[data-spacing] aside .libraryTabs [role='radio'] {
+  min-height: calc(39px * var(--ui-spacing));
+}
+/* Keep the virtual list in CSS pixels. Page zoom would put scrollTop and
+   getBoundingClientRect in different coordinate spaces. */
+.shell[data-size] {
+  font-size: calc(14px * var(--ui-scale));
+}
+.shell[data-size] :is(main h1, .heading h1) {
+  font-size: calc(26px * var(--ui-scale));
+}
+.shell[data-size] :is(main h2, .inspector h2) {
+  font-size: calc(18px * var(--ui-scale));
+}
+.shell[data-size] :is(main h3, .prefBody h3, .inspector h3) {
+  font-size: calc(16px * var(--ui-scale));
+}
+.shell[data-size]
+  :is(
+    .names .title,
+    .names strong,
+    .names button,
+    .prefBody .field,
+    .prefBody p,
+    .shelfGrid strong,
+    .appearanceDetails summary,
+    .inspector .link,
+    .homeHead button
+  ) {
+  font-size: calc(13px * var(--ui-scale));
+}
+.shell[data-size]
+  :is(.prefBody small, .names small, .shelfGrid small, .eyebrow, .queueReason, .transportStatus) {
+  font-size: calc(11px * var(--ui-scale));
+}
+.shell[data-size] :is(main, dialog, .inspector) :is(.round, .link, .filter, .noctChoice) {
+  font-size: calc(13px * var(--ui-scale));
+}
+.shell[data-size] :is(main, dialog, .inspector) :is(.round, .noctChoice) {
+  min-height: calc(32px * var(--ui-scale));
+  height: auto;
+  max-width: 100%;
+}
+.shell[data-size] .prefBody :is(.field, .actions) {
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: calc(34px * var(--ui-scale));
+}
+.shell[data-size] .prefBody :is(p, label, .field, .round, .link) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.shell[data-size] :is(main, dialog, .inspector) .icon {
+  width: calc(29px * var(--ui-scale));
+  height: calc(29px * var(--ui-scale));
+}
+.shell[data-size] :is(main, dialog, .inspector) .icon svg {
+  width: calc(15px * var(--ui-scale));
+  height: calc(15px * var(--ui-scale));
+}
+.shell[data-size] .hero.nocturne {
+  min-height: calc(166px * var(--ui-scale));
+}
+.shell[data-size] .hero.nocturne.discoveryCard {
+  min-height: calc(206px * var(--ui-scale));
+}
+.shell[data-size] .prefsNav nav button {
+  font-size: calc(12px * var(--ui-scale));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: calc(32px * var(--ui-scale));
+}
+.shell[data-size] .prefsNav nav {
+  min-height: 0;
+  overflow: auto;
+}
+.shell[data-size] :is(button, input, select, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.startupOutput {
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (min-width: 1100px) {
+  .shell[data-size] aside .libraryTabs [role='radio'] {
+    font-size: calc(13px * var(--ui-scale));
+    min-height: calc(34px * var(--ui-scale));
+    white-space: normal;
+  }
+}
+@media (min-width: 741px) {
+  .shell[data-size]:has(.prefsNav) {
+    --side: max(186px, calc(161px * var(--ui-scale)));
+  }
+  .shell[data-size] .prefsNav .filter {
+    font-size: calc(12px * var(--ui-scale));
+  }
+}
+@media (max-width: 740px) {
+  .shell[data-palette]:not([data-size]) {
+    grid-template-rows: 44px minmax(0, 1fr) 76px 60px;
+  }
+  .shell[data-palette]:not([data-size]):has(.prefsNav) {
+    grid-template-rows: 90px minmax(0, 1fr) 76px 60px;
+  }
+  .shell[data-palette] aside.panel.prefsNav {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .shell[data-palette] .prefsNav .prefsBack {
+    white-space: nowrap;
+    padding-inline: 8px;
+  }
+  .shell[data-palette] footer.panel {
+    padding-block: 6px 23px;
+  }
+  .shell[data-palette] footer.panel .progress {
+    pointer-events: auto;
+    bottom: 0;
+  }
+  .shell[data-size][data-palette] {
+    grid-template-rows: 44px minmax(0, 1fr) 82px 60px;
+  }
+  .shell[data-size][data-palette]:has(.prefsNav) {
+    grid-template-rows: 106px minmax(0, 1fr) 82px 60px;
+  }
+  .shell[data-size] footer .currentTrack {
+    margin-bottom: 8px;
+  }
+  .shell:not([data-spacing]) .prefsNav nav button {
+    width: auto;
+  }
+}
+@media (max-width: 700px) {
+  .shell .prefsNav nav {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .shell .prefsNav nav button {
+    flex: none;
+    width: auto;
+  }
+  .appearanceDialog[open] {
+    padding: 14px;
+  }
+  .appearanceCards button {
+    padding: 6px;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+  .appearanceHome {
+    padding: 8px;
+  }
+}
+@media (forced-colors: active), (prefers-contrast: more) {
+  .shell[data-palette] .appearanceHome::before,
+  .shell[data-palette] :is(.fabric, .ambience, .sharedLens, [data-glass-highlight]) {
+    display: none;
+  }
+  .shell[data-palette]::before,
+  .shell[data-palette] :is(.panel, .inspector, .prefBody .field, .hero, .appearanceHome, dialog) {
+    background: Canvas !important;
+    color: CanvasText !important;
+    backdrop-filter: none !important;
+    border: 1px solid CanvasText;
+  }
+  .shell :is(button, input, select, summary):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .shell[data-custom-glass]:not([data-solid])::before,
+  .shell[data-custom-glass] :is(.panel, .inspector, .bar .search) {
+    backdrop-filter: none !important;
+    background: #202020 !important;
+  }
+}

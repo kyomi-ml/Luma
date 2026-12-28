@@ -44,6 +44,22 @@ function Invoke-PlayerButton([string] $Name, [string] $English) {
     $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 400
 }
+function Test-WindowControls {
+    $initial = [AutomationElement]::FromHandle($player.MainWindowHandle).Current.BoundingRectangle
+    Invoke-PlayerButton 'Во весь экран' 'Full screen'
+    [void](Find-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen')
+    Invoke-PlayerButton 'Свернуть' 'Minimize'
+    & (Join-Path $PSScriptRoot 'restore-test-window.ps1') -ProcessId $player.Id -Executable $player.Path
+    Invoke-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen'
+    [void](Find-PlayerButton 'Во весь экран' 'Full screen')
+    Start-Sleep -Milliseconds 1100
+    $player.Refresh()
+    $returned = [AutomationElement]::FromHandle($player.MainWindowHandle).Current.BoundingRectangle
+    if ($initial.IsEmpty -or $returned -ne $initial) {
+        throw "Window bounds changed after full screen and minimize: $initial to $returned"
+    }
+    Write-Output 'PASS full screen, minimize, restore and original window bounds'
+}
 try {
     $launcher = Start-Process -FilePath $Exe -PassThru -WindowStyle Hidden
     $deadline = [DateTime]::UtcNow.AddSeconds(120)
@@ -61,6 +77,7 @@ try {
     $window = [AutomationElement]::FromHandle($player.MainWindowHandle)
     Write-Output "Verified running window $Version"
     Start-Sleep -Seconds 2
+    if ($Phase -eq 'restart') { Test-WindowControls }
     Invoke-PlayerButton 'Настроить главную' 'Customize home'
     if ($Phase -eq 'first') { Invoke-PlayerButton 'Скрыть · Моя волна' 'Hide · My Wave' }
     [void](Find-PlayerButton 'Показать · Моя волна' 'Show · My Wave')

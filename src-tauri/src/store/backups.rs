@@ -230,11 +230,11 @@ fn merge_media(c: &Connection, owner: i64) -> Result<()> {
     Ok(())
 }
 
-fn preferences(c: &Connection) -> Result<Value> {
+fn profile_map(c: &Connection, key: &str) -> Result<Value> {
     let text: Option<String> = c
         .query_row(
-            "SELECT value FROM main.profile_values WHERE key='settings'",
-            [],
+            "SELECT value FROM main.profile_values WHERE key=?",
+            [key],
             |r| r.get(0),
         )
         .optional()?;
@@ -243,6 +243,34 @@ fn preferences(c: &Connection) -> Result<Value> {
         return Err("invalid snapshot preferences".into());
     }
     Ok(value)
+}
+
+// A recording can keep its key while its personal text is replaced. A grant
+// for the new text must never expose an older draft on the desktop.
+fn restore_captions(c: &Connection, current: &Value) -> Result<()> {
+    let mut edits = profile_map(c, "lyricEdits")?;
+    let mut changed = false;
+    for (key, edit) in edits.as_object_mut().ok_or("invalid lyric edits")? {
+        let Some(source @ ("personal" | "imported")) = edit["showCaption"].as_str() else {
+            continue;
+        };
+        let live = &current[key];
+        if live["showCaption"] != source
+            || !edit[source]["text"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty() && live[source]["text"] == text)
+        {
+            edit["showCaption"] = json!(false);
+            changed = true;
+        }
+    }
+    if changed {
+        c.execute(
+            "UPDATE main.profile_values SET value=? WHERE key='lyricEdits'",
+            [edits.to_string()],
+        )?;
+    }
+    Ok(())
 }
 
 fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
@@ -254,7 +282,8 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
     attach(&c, "device", &root.join("device.sqlite3"))?;
     attach(&c, "archive", path)?;
     let tx = c.transaction()?;
-    let current = preferences(&tx)?;
+    let current = profile_map(&tx, "settings")?;
+    let captions = profile_map(&tx, "lyricEdits")?;
     tx.execute_batch(
         "DELETE FROM main.playback;
          DELETE FROM main.collections;
@@ -269,16 +298,26 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
         )?;
     }
     // Permission to share activity, receive commands or transfer files belongs
-    // to the live profile. Missing keys retain the app's opt-in defaults.
-    let mut restored = preferences(&tx)?;
+    // to the live profile. Missing keys retain the current app defaults.
+    let mut restored = profile_map(&tx, "settings")?;
     if let Value::Object(ref mut map) = restored {
+        // Device settings (updates, OS shortcuts, etc.) come from the live
+        // device database, including when restoring an older profile.
+        for key in COMMON {
+            map.remove(*key);
+        }
         for key in [
             "personalAuto",
             "personalRemote",
             "personalList",
+            "personalLists",
+            "personalQuotaMiB",
             "privateMode",
             "discord",
+            "discordArtist",
+            "discordCover",
             "clientId",
+            "soundCloudAssist",
         ] {
             if let Some(value) = current.get(key) {
                 map.insert(key.into(), value.clone());
@@ -288,6 +327,7 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
         }
     }
     apply(&tx, &json!({"settings":restored}))?;
+    restore_captions(&tx, &captions)?;
     // Restoring an old playlist must never reinstate revoked access.
     tx.execute("DELETE FROM device.published WHERE owner=?", [owner])?;
     tx.execute(
@@ -296,6 +336,82 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
         [],
     )?;
     merge_media(&tx, owner)?;
+    verify(&tx)?;
+    tx.commit()?;
+    Ok(())
+}
+
+// A snapshot can hold many thousands of tracks. Only return short, path-free
+// samples to the chooser, then read the selected playlist after confirmation.
+fn playlist_previews(c: &Connection) -> Result<Value> {
+    let mut statement = c.prepare(
+        "SELECT name, json_extract(metadata,'$.id'), substr(json_extract(metadata,'$.title'),1,160),
+                (SELECT count(*) FROM entries WHERE collection=collections.name)
+         FROM collections WHERE name LIKE 'list:%'
+         AND json_type(metadata,'$.id')='text' AND trim(json_extract(metadata,'$.id'))<>''
+         ORDER BY name",
+    )?;
+    let mut sample = c.prepare(
+        "SELECT substr(json_extract(t.payload,'$.title'),1,100) FROM entries e
+         JOIN tracks t ON e.track=t.id WHERE collection=? ORDER BY slot LIMIT 3",
+    )?;
+    let mut lists = Vec::new();
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let slot: String = row.get(0)?;
+        let titles = sample
+            .query_map([&slot], |r| r.get::<_, Option<String>>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        lists.push(json!({"slot":slot, "id":row.get::<_,String>(1)?,
+            "title":row.get::<_,Option<String>>(2)?, "count":row.get::<_,i64>(3)?, "sample":titles}));
+    }
+    Ok(Value::Array(lists))
+}
+
+fn restore_playlist(
+    live: &mut Connection,
+    owner: i64,
+    list_id: &str,
+    mut metadata: Value,
+    rows: &Value,
+) -> Result<()> {
+    let tx = live.transaction()?;
+    let mut matches = tx.prepare(
+        "SELECT name,metadata FROM collections
+         WHERE name LIKE 'list:%' AND json_extract(metadata,'$.id')=? LIMIT 2",
+    )?;
+    let mut matching = matches.query([list_id])?;
+    let slot = if let Some(row) = matching.next()? {
+        let current: Value = serde_json::from_slice(row.get_ref(1)?.as_bytes()?)?;
+        for key in ["pinned", "folder"] {
+            if let Some(value) = current.get(key) {
+                metadata[key] = value.clone();
+            }
+        }
+        let name: String = row.get(0)?;
+        if matching.next()?.is_some() {
+            return Err("ambiguous playlist".into());
+        }
+        name
+    } else {
+        let n: i64 = tx.query_row(
+            "SELECT coalesce(max(cast(substr(name,6) AS INTEGER)), -1)+1 FROM collections WHERE name LIKE 'list:%'",
+            [], |r| r.get(0))?;
+        format!("list:{n:012}")
+    };
+    drop(matching);
+    drop(matches);
+    // Sharing requires fresh consent even if this list was public in the snapshot.
+    metadata["shared"] = json!(false);
+    tx.execute(
+        "DELETE FROM device.published WHERE owner=? AND list=?",
+        params![owner, list_id],
+    )?;
+    replace_rows(&tx, &slot, &metadata, rows)?;
+    tx.execute(
+        "DELETE FROM tracks WHERE NOT EXISTS (SELECT 1 FROM entries WHERE track=tracks.id)",
+        [],
+    )?;
     verify(&tx)?;
     tx.commit()?;
     Ok(())
@@ -319,11 +435,16 @@ impl Hub {
         match cmd {
             "backupList" => list(&dir, self.owner),
             "backupCreate" => create(&root, &dir, self.owner, false),
-            "backupDelete" | "backupRestore" => {
-                let id = request["id"]
-                    .as_str()
-                    .filter(|s| valid_id(s))
-                    .ok_or("invalid backup id")?;
+            "backupDelete" | "backupRestore" | "backupPlaylists" | "backupRestorePlaylist" => {
+                let selection = &request["id"];
+                let id = if cmd == "backupRestorePlaylist" {
+                    &selection["snapshot"]
+                } else {
+                    selection
+                }
+                .as_str()
+                .filter(|s| valid_id(s))
+                .ok_or("invalid backup id")?;
                 let path = dir.join(format!("{id}.sqlite3"));
                 if !path.symlink_metadata()?.file_type().is_file() {
                     return Err("invalid snapshot path".into());
@@ -335,8 +456,53 @@ impl Hub {
                 if digest(&path)? != id {
                     return Err("snapshot checksum failed".into());
                 }
-                check(&open_read(&path)?, self.owner)?;
+                let archive = open_read(&path)?;
+                check(&archive, self.owner)?;
+                if cmd == "backupPlaylists" {
+                    return playlist_previews(&archive);
+                }
+                if cmd == "backupRestorePlaylist" {
+                    let slot = selection["slot"]
+                        .as_str()
+                        .filter(|s| s.starts_with("list:"))
+                        .ok_or("invalid slot")?;
+                    let playlist = selection["playlist"]
+                        .as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .ok_or("invalid playlist")?;
+                    let raw: String = archive.query_row(
+                        "SELECT metadata FROM collections WHERE name=?",
+                        [slot],
+                        |r| r.get(0),
+                    )?;
+                    let metadata: Value = serde_json::from_str(&raw)?;
+                    let tracks = get_rows(&archive, slot)?;
+                    if metadata["id"].as_str() != Some(playlist)
+                        || !tracks.as_array().is_some_and(|items| {
+                            !items.is_empty()
+                                && items.iter().all(|t| {
+                                    t["id"].is_u64()
+                                        || t["id"].as_str().is_some_and(|id| !id.trim().is_empty())
+                                })
+                        })
+                    {
+                        return Err("empty or damaged playlist".into());
+                    }
+                    let safety = create(&root, &dir, self.owner, true)?;
+                    restore_playlist(
+                        self.db.as_mut().ok_or("profile is closed")?,
+                        self.owner,
+                        playlist,
+                        metadata,
+                        &tracks,
+                    )?;
+                    self.epoch += 1;
+                    return Ok(json!({"safety":safety["id"]}));
+                }
+                drop(archive);
                 let safety = create(&root, &dir, self.owner, true)?;
+                // merge_media writes through a separate connection.
+                search::invalidate(self.db.as_ref().ok_or("profile is closed")?)?;
                 restore(&root, &path, self.owner)?;
                 // Fence off writes queued before the required UI reload.
                 self.epoch += 1;
@@ -373,13 +539,22 @@ mod tests {
         let (mut hub, dir, _) = fixture()?;
         let account = json!({"account":{"uid":815}});
         let profile = hub.run(&dir, "profileOpen", account.clone())?;
-        let old = json!({"settings":{"personalAuto":true,"personalRemote":true,
-            "personalList":"p1","privateMode":false,"motion":false}});
+        let old = json!({"settings":{
+            "personalAuto":true,"personalRemote":true,"personalList":"p1",
+            "personalLists":["p1","p2"],"personalQuotaMiB":1024,"privateMode":false,
+            "discord":true,"clientId":"old","discordArtist":true,"discordCover":true,
+            "soundCloudAssist":true,"updates":true,"autoInstall":true,"keysOn":true,
+            "motion":false
+        }});
         hub.run(&dir, "storageWrite", req(&profile, old))?;
         let copy = hub.run(&dir, "backupCreate", profile.clone())?;
-        let current = json!({"settings":{"personalAuto":false,"personalRemote":false,
-            "personalList":"","privateMode":true,"motion":true}});
-        hub.run(&dir, "storageWrite", req(&profile, current))?;
+        let current = json!({"settings":{
+            "personalAuto":false,"personalRemote":false,"personalList":"","privateMode":true,
+            "discord":true,"clientId":"current","discordArtist":false,"discordCover":false,
+            "soundCloudAssist":false,"updates":false,"autoInstall":false,"keysOn":false,
+            "motion":true
+        }});
+        hub.run(&dir, "storageWrite", req(&profile, current.clone()))?;
         hub.run(
             &dir,
             "backupRestore",
@@ -387,11 +562,119 @@ mod tests {
         )?;
         hub.run(&dir, "profileOpen", account)?;
         let state = hub.run(&dir, "storageRead", Value::Null)?;
+        let mut expected = current["settings"].clone();
+        expected["motion"] = json!(false);
+        assert_eq!(state["settings"], expected);
+        Ok(())
+    }
+
+    #[test]
+    fn restore_keeps_missing_permissions_missing_and_respects_new_opt_outs() -> Result<()> {
+        let (mut h, dir, profile) = fixture()?;
+        let old = json!({"settings":{"discord":true,"clientId":"old","discordCover":true}});
+        h.run(&dir, "storageWrite", req(&profile, old))?;
+        let copy = h.run(&dir, "backupCreate", profile.clone())?;
+        let current = json!({"settings":{"discordArtist":false,"soundCloudAssist":false}});
+        h.run(&dir, "storageWrite", req(&profile, current.clone()))?;
+        h.run(
+            &dir,
+            "backupRestore",
+            json!({"epoch":profile["epoch"],"id":copy["id"]}),
+        )?;
         assert_eq!(
-            state["settings"],
-            json!({"personalAuto":false,"personalRemote":false,
-            "personalList":"","privateMode":true,"motion":false})
+            h.run(&dir, "storageRead", Value::Null)?["settings"],
+            current["settings"]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn restore_rechecks_caption_permission_for_each_personal_text() -> Result<()> {
+        let (mut h, dir, profile) = fixture()?;
+        let old = json!({"lyricEdits":{
+            "same":{"imported":{"text":"A"},"showCaption":"imported"},
+            "revoked":{"personal":{"text":"B"},"showCaption":"personal"},
+            "changed":{"personal":{"text":"C"},"showCaption":"personal"},
+            "deleted":{"imported":{"text":"D"},"showCaption":"imported"}
+        }});
+        h.run(&dir, "storageWrite", req(&profile, old.clone()))?;
+        let copy = h.run(&dir, "backupCreate", profile.clone())?;
+        let mut current = old.clone();
+        current["lyricEdits"]["revoked"]["showCaption"] = json!(false);
+        current["lyricEdits"]["changed"]["personal"]["text"] = json!("E");
+        current["lyricEdits"]
+            .as_object_mut()
+            .unwrap()
+            .remove("deleted");
+        h.run(&dir, "storageWrite", req(&profile, current))?;
+        h.run(
+            &dir,
+            "backupRestore",
+            json!({"epoch":profile["epoch"],"id":copy["id"]}),
+        )?;
+        let mut expected = old["lyricEdits"].clone();
+        for key in ["revoked", "changed", "deleted"] {
+            expected[key]["showCaption"] = json!(false);
+        }
+        assert_eq!(
+            h.run(&dir, "storageRead", Value::Null)?["lyricEdits"],
+            expected
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn restore_one_list_only_keeps_other_edits_and_rejects_empty_or_swapped_targets() -> Result<()>
+    {
+        let (mut h, dir, a) = fixture()?;
+        let originals =
+            json!([{"id":"local-y","title":"Sample"},{"id":123},{"id":"local-y","title":"Sample"}]);
+        let backup_data = json!({"lists":[{"id":"to-restore","title":"Original","tracks":originals,"shared":true},
+            {"id":"empty","title":"Empty","tracks":[]},{"id":"removed","tracks":[{"id":"removed-1"}]}]});
+        h.run(&dir, "storageWrite", req(&a, backup_data))?;
+        let copy = h.run(&dir, "backupCreate", a.clone())?;
+        let preview = h.run(
+            &dir,
+            "backupPlaylists",
+            json!({"epoch":a["epoch"],"id":copy["id"]}),
+        )?;
+        assert_eq!(preview[0]["sample"], json!(["Sample", null, "Sample"]));
+        assert_eq!(preview[0]["count"], 3);
+        assert_eq!(preview[1]["count"], 0);
+        let other = json!({"id":"other","tracks":[{"id":"untouched"}],"shared":true});
+        let queue = json!([{"id":"new"}]);
+        let live = json!({"lists":[other,{"id":"to-restore","tracks":[],"pinned":true,"shared":true}],"queue":queue,"position":0});
+        h.run(&dir, "storageWrite", req(&a, live))?;
+        let restore = |p: &Value, n: usize, id: &str| {
+            json!({"epoch":p["epoch"],"id":{
+            "snapshot":copy["id"],"slot":preview[n]["slot"],"playlist":id}})
+        };
+        for bad in [restore(&a, 1, "empty"), restore(&a, 0, "other")] {
+            assert!(h.run(&dir, "backupRestorePlaylist", bad).is_err());
+        }
+        let result = h.run(&dir, "backupRestorePlaylist", restore(&a, 0, "to-restore"))?;
+        assert!(result["safety"].is_string());
+        assert!(
+            h.run(&dir, "storageWrite", req(&a, json!({"lists":[]})))
+                .is_err()
+        );
+        let a = h.run(&dir, "profileOpen", json!({}))?;
+        let state = h.run(&dir, "storageRead", Value::Null)?;
+        assert_eq!(state["queue"], queue);
+        assert_eq!(state["lists"][0], other);
+        assert_eq!(state["lists"][1]["tracks"], originals);
+        assert_eq!(state["lists"][1]["shared"], false);
+        assert_eq!(state["lists"][1]["pinned"], true);
+        let shares: i64 = h.db.as_ref().unwrap().query_row(
+            "SELECT count(*) FROM device.published WHERE owner=? AND list='other'",
+            [h.owner],
+            |r| r.get(0),
+        )?;
+        assert_eq!(shares, 1);
+        h.run(&dir, "backupRestorePlaylist", restore(&a, 2, "removed"))?;
+        h.run(&dir, "profileOpen", json!({}))?;
+        let state = h.run(&dir, "storageRead", Value::Null)?;
+        assert_eq!(state["lists"][2]["tracks"], json!([{"id":"removed-1"}]));
         Ok(())
     }
 

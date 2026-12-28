@@ -1,4 +1,5 @@
 import { migrateLibrary } from './migrate.mjs'
+import { startup } from './performanceMeasure.mjs'
 
 const arrays = 'queue files history likes lists folders rules journal news'.split(' ')
 const objects = 'settings choices edits albumEdits following counts eq trackEq'.split(' ')
@@ -145,20 +146,28 @@ export const writer = createWriter(
   (error) => window.dispatchEvent(new CustomEvent('storage-full', { detail: error.message })),
 )
 
-export async function initialize() {
+export async function initialize(onStage = () => {}) {
   const { call } = window.music
   let warning = ''
+  startup.begin()
+  onStage('profile')
   let profile = await call('profileOpen')
   // Only a new on-device database asks for a Web Storage snapshot. Older profiles
   // with localStorage, SQL data or a pending transfer always keep their usual home.
-  const firstLaunch = profile.needSnapshot === true && window.localStorage.length === 0
+  const firstLaunch = profile.needSnapshot === true && (
+    window.localStorage.length === 0 ||
+    (window.localStorage.length === 1 && window.localStorage.getItem('noctlume.fabric-start') != null)
+  )
   if (profile.needSnapshot) {
     const legacy = legacyState(window.localStorage)
     warning = legacy.warning
     profile = await call('profileOpen', legacy.state)
   }
+  startup.profileReady()
+  onStage('library')
   await call('storageMount')
   initial = await call('storageRead')
+  startup.opened()
   initial.profile = profile
   initial.firstLaunch =
     firstLaunch &&

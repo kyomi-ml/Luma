@@ -1,6 +1,7 @@
 import { tr, selectLanguage, trStatus, uiLocale } from './uiText.mjs'
-import { coverUrl } from './host'
-import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
+import { Cover, useCoverVisibility } from './Cover'
+import { useWindowsMedia } from './useWindowsMedia'
+import { lazy, Suspense, useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { filterTracks, matchesFilter } from './filterTracks.mjs'
 import { useListView } from './views'
 import { canIndex, otherLayout } from './librarySearch.mjs'
@@ -74,6 +75,7 @@ import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { Fabric } from './graphics'
 import { engine, call, saved, unique, usePlayer, clock } from './player'
 import { initialize, writer, releaseInitialState, storedValue } from './storage.mjs'
+import { useResourceMode } from './useResourceMode'
 import { Mix, Sleep } from './mix.jsx'
 import { Sense } from './Sense.jsx'
 import { Replay } from './Replay.jsx'
@@ -87,19 +89,40 @@ import './finish.css'
 import './desktop.css'
 import './noctlume.css'
 import { SilverSettings, ListeningRoom, Compare } from './ListeningRoom'
+import { AppearanceDialog, AppearanceSettings, useAppearance } from './Appearance.jsx'
+import { appearanceAttributes } from './appearance.mjs'
+import { BackgroundLayer } from './BackgroundChoice'
+import { NewRelease, OutputStatus, ReleaseHighlights, StartupOffer, startupProgress } from './appearanceStartup'
 import { Home, Customize, defaultLayout, layoutOf } from './Home'
+import { HistoryFinds } from './HistoryFinds'
+import { CatalogReport } from './CatalogReport'
+import { CacheCare } from './CacheCare'
+import { useFavorites } from './useFavorites'
+import { QuickSearch, quickProfiles } from './QuickSearch.jsx'
+import { createSearchPreview, parseMusicLink, sensitiveText } from './quickSearch.mjs'
 import { Inspector } from './Inspector'
 import { Profiles, Sharing, Transfer, pending, transition } from './Profiles'
 import { LibraryHealth } from './LibraryHealth'
 import { personalLibrary } from './fileTags.mjs'
 import { PlaylistFiles } from './PlaylistFiles'
+import { canExportRecording, RecordingExport } from './RecordingExport'
+const SoundCloud = lazy(() => import('./SoundCloud.jsx').then(module => ({ default:module.SoundCloud })))
+import { soundCloudIntent, soundCloudLink, soundCloudQuery } from './soundcloud.mjs'
+import { playlistFileSource } from './playlistSources.mjs'
+import { parseYandexPlaylistLink } from './yandexPlaylistLink.mjs'
+import { TransportStatus } from './TransportStatus'
+import { queueText } from './queueText.mjs'
+import { createListSession } from './listSession.mjs'
+import { transferText } from './playlistTransferText.mjs'
 import { Backups, FolderTools, ReindexTags, useLibraryScan, ServiceStatus } from './LibraryCare'
 import { WindowButtons } from './WindowButtons'
 import { SeekWave } from './SeekWave'
 import { FooterTools } from './FooterTools'
 import { Preferences, SettingsRail, Tools } from './settings'
-import { useUpdates } from './Updates'
+import { RecoveryAfterUpdate, useUpdates } from './Updates'
+import { useTrayStatus } from './WindowsIntegration'
 import { releaseRepo, useExperience } from './events'
+import { LyricsContext } from './lyricLibrary.js'
 import { CloudPanel, usePersonalCloud } from './CloudPanel'
 import { Ambience } from './ambience'
 import { useAnalysis } from './analyser'
@@ -167,24 +190,6 @@ const shuffleRows = (rows) =>
     .sort(([a], [b]) => a - b)
     .map(([, row]) => row)
 const albumSize = () => (window.devicePixelRatio > 1 || window.innerWidth > 1450 ? 400 : 200)
-function Cover({ item, size = 100 }) {
-  const cover = coverUrl(item?.cover)
-  const [failed, set] = useState('')
-  const preview =
-    cover && /^https:\/\/avatars\.yandex\.(net|ru)\//i.test(cover)
-      ? cover.replace(/\/400x400$/, '/' + size + 'x' + size)
-      : cover
-  const src = failed === preview ? cover : preview
-  return (
-    <span className={'cover ' + (['artist', 'localArtist'].includes(item?.kind) ? 'artist' : '')}>
-      {src && failed !== cover ? (
-        <img src={src} alt="" decoding="async" draggable="false" loading="lazy" onError={() => set(src)} />
-      ) : (
-        <Disc3 />
-      )}
-    </span>
-  )
-}
 const optics = {
   bendMode: 'bezel',
   refraction: -3.55,
@@ -259,6 +264,10 @@ function App({ warning }) {
     return () => media.removeEventListener('change', update)
   }, [])
   const movement = settings.motion && !reduced
+  const fabricMotion = movement && settings.backgroundMotion !== false
+  const resources = useResourceMode(settings)
+  useCoverVisibility()
+  const effectiveEco = !!resources.reason
   const change = (opts) => {
     if (Object.hasOwn(opts, 'language')) selectLanguage(opts.language)
     setSettings((s) => ({ ...s, ...opts }))
@@ -268,7 +277,9 @@ function App({ warning }) {
   const [profile, setProfile] = useState(() => storedValue('profile', {}))
   const [account, setUser] = useState(profile.account)
   const [layout, storeLayout] = saved('homeLayout', defaultLayout)
-  const [welcome, setWelcome] = useState(() => (storedValue('firstLaunch', false) ? 'offer' : 'existing'))
+  const [firstLaunch] = useState(() => storedValue('firstLaunch', false))
+  const [welcome, setWelcome] = useState(firstLaunch ? 'offer' : 'existing')
+  const look = useAppearance({ settings, profile, change, layout, storeLayout, fabricMotion, effectiveEco })
   const focusStart = useRef(false)
   const [draft, setDraft] = useState(null)
   const [drawer, setDrawer] = useState('')
@@ -298,10 +309,18 @@ function App({ warning }) {
   const [choices, setChoices] = saved('choices', {})
   const [custom, setCustom] = saved('edits', {})
   const [albums, setAlbums] = saved('albumEdits', {})
-  const [likes, setLikes] = saved('likes', [])
   const [cloud, setCloud] = useState({ tracks: [], playlists: [] })
-  const [lists, setLists] = saved('lists', [])
-  const [files, replaceFiles] = useState(() => storedValue('files', []))
+  const [lists, publishLists] = useState(() => storedValue('lists', []))
+  const [listSession] = useState(() => createListSession(lists, publishLists, writer, (patch) => call('storageWrite', patch)))
+  const setLists = listSession.set
+  const [transferRequest, setTransferRequest] = useState(0)
+  const [files, publishFiles] = useState(() => storedValue('files', []))
+  const currentFiles = useRef(files)
+  // File pickers can finish out of order, after a removal or a committed scan.
+  function replaceFiles(next) {
+    currentFiles.current = next
+    publishFiles(next)
+  }
   const [fileRules, replaceRules] = useState(() => storedValue('fileRules', []))
   const libraryScan = useLibraryScan({ setFiles: replaceFiles, notice })
   const [fileTags, setFileTags] = useState(() => storedValue('fileTags', {}))
@@ -321,7 +340,7 @@ function App({ warning }) {
     }
   }
   function setFiles(update) {
-    const filesNext = update(files)
+    const filesNext = update(currentFiles.current)
     replaceFiles(filesNext)
     writer.put({ files: filesNext })
   }
@@ -341,8 +360,11 @@ function App({ warning }) {
     page = route.kind
   // A local query must stay local when history is revisited after a source change.
   const defaultSource = ['Яндекс', 'На устройстве'].includes(settings.searchSource) ? settings.searchSource : 'Все'
-  const source = page === 'search' ? route.searchSource : defaultSource
+  const soundCloud = page === 'browse' && route.soundCloud
+  const source = soundCloud ? 'SoundCloud' : page === 'search' ? route.searchSource : defaultSource
   const localOnly = source === 'На устройстве'
+  const searchPreview = useMemo(() => createSearchPreview((text, number) => call('search', text, number)),
+    [account?.uid, settings.privateMode, source])
   const localPage = isLocalPage(page)
   const localDetails = useMemo(() => {
     const details = localCatalog.page(route)
@@ -354,19 +376,19 @@ function App({ warning }) {
   const [error, setError] = useState('')
   const [toast, setToast] = useState('')
   const [query, setQuery] = useState('')
+  const presetCursor = useRef(0)
   const [tab, setTab] = useState('Треки')
   const [filter, setFilter] = useState('')
   const [modalText, setModalText] = useState('')
   const [pageSize, setPageSize] = useState(100)
   const [progress, setProgress] = useState('')
-  const [cache, setCache] = useState(0)
   const [retry, setRetry] = useState(0)
 
   const [chartError, setChartError] = useState(false)
   const [listBusy, setListBusy] = useState(false)
   const [listError, setListError] = useState('')
-  const [likesError, setLikesError] = useState('')
-  const [libraryBusy, setLibraryBusy] = useState(false)
+  const favoriteActions = useFavorites({ account, retry, notice, oldestFirst: settings.oldestLikes })
+  const { favorites, liked, likedIds, like, busy: libraryBusy, error: likesError } = favoriteActions
   const search = useRef(),
     main = useRef(),
     timer = useRef(),
@@ -389,10 +411,12 @@ function App({ warning }) {
     return selectVersion(t, choices[t.id], db.tracks[t.id], custom[t.id], merge)
   }
   const p = usePlayer({ resolve, notice, settings, chart, files, change })
+  useTrayStatus({ p, settings, liked, like, profile })
+  useWindowsMedia(p, settings, profile.epoch)
   const now = p.selected
   const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile })
   const integration = useIntegrations(p, settings, notice)
-  const experience = useExperience(settings, p, notice)
+  const experience = useExperience(settings, p, notice, change)
   const updates = useUpdates(settings, notice, closePlayer)
   useLayoutEffect(() => {
     installOnExit = updates.onExit
@@ -402,6 +426,7 @@ function App({ warning }) {
   p.analysis.current = analysis.info
   const motion = movement && !experience.hidden
   const [folder, chooseFolder] = useState('')
+  const [bookmarks, setBookmarks] = saved('soundCloudLinks', [])
   const [folders, storeFolders] = saved('folders', [])
   const section = route.tab || 'account'
   const configure = (tab) => go({ kind: 'settings', tab })
@@ -484,7 +509,11 @@ function App({ warning }) {
   }
   function chooseSource(value) {
     if (value === source) return
+    // Opening the widget is temporary. Never send the previous query to a
+    // different provider, or restore a player on navigation through history.
+    if (value === 'SoundCloud') return go({ kind: 'browse', soundCloud: {} })
     change({ searchSource: value })
+    if (soundCloud) return go('browse')
     if (page === 'search') {
       const searchTab = value === 'На устройстве' && !localSearchTabs.includes(tab) ? 'Треки' : tab
       go({ ...route, searchTab, searchSource: value, number: 0 })
@@ -492,6 +521,35 @@ function App({ warning }) {
   }
   function runSearch(text = query) {
     if (!text.trim()) return
+    if (soundCloud || soundCloudIntent(text)) {
+      const url = soundCloudLink(text)?.url
+      const safe = url || soundCloudQuery(text)
+      setQuery('')
+      return go({ kind: 'browse', soundCloud: { text: safe, error: !safe } })
+    }
+    const playlist = parseYandexPlaylistLink(text)
+    if (playlist) {
+      setQuery('')
+      setTransferRequest(playlist.url)
+      return go('lists')
+    }
+    const fileSource = playlistFileSource(text)
+    if (fileSource) {
+      setQuery('')
+      setTransferRequest({ fileSource })
+      return go('lists')
+    }
+    const target = parseMusicLink(text)
+    if (target) {
+      setQuery('')
+      return go(target)
+    }
+    if (sensitiveText(text)) {
+      setQuery('')
+      notice(tr('Нужна публичная ссылка на музыку. Личные адреса в поиск не отправляются.'))
+      return
+    }
+    search.current?.remember(text, source)
     setQuery(text)
     go({ kind: 'search', searchTab: 'Треки', searchSource: source, text: text.trim(), number: 0 })
   }
@@ -523,9 +581,9 @@ function App({ warning }) {
     window.addEventListener('storage-full', storage)
     const off = window.music.events((event, data) => events.current.handle(event, data))
     const keyboard = (e) => {
-      if (e.ctrlKey && e.code === 'KeyK') {
+      if (e.ctrlKey && e.code === 'KeyK' && !document.querySelector('dialog[open]')) {
         e.preventDefault()
-        search.current?.focus()
+        search.current?.open()
         return
       }
       if (e.code === 'F11') {
@@ -601,6 +659,23 @@ function App({ warning }) {
         if (data === 'toggle') p.toggle()
         if (data === 'prev') p.step(-1)
         if (data === 'next') p.step()
+        if (data === 'like' && p.active) like(p.queue[p.index])
+        if (data === 'sound') {
+          const options = quickProfiles(p)
+          const profile = options[presetCursor.current % options.length]
+          if (profile?.apply()) {
+            presetCursor.current++
+            notice(profile.title)
+          }
+        }
+        if (data === 'loop' && p.duration && !p.direct) {
+          if (p.loop.b) p.setLoop({})
+          else if (p.loop.a == null) p.setLoop({ a: p.elapsed })
+          else if (p.elapsed - p.loop.a >= 0.3) p.setLoop({ ...p.loop, b: p.elapsed })
+          else p.setLoop({})
+        }
+        if ((data === 'back10' || data === 'forward10') && p.active && p.duration)
+          p.seek(Math.max(0, Math.min(p.duration, p.elapsed + (data === 'back10' ? -10 : 10))))
       }
     },
   }
@@ -631,10 +706,8 @@ function App({ warning }) {
   }, [account?.uid])
   useEffect(() => {
     let live = true
-    setLibraryBusy(!!account)
     setListBusy(!!account)
     setListError('')
-    setLikesError('')
 
     if (account) {
       call('playlists')
@@ -654,16 +727,6 @@ function App({ warning }) {
         .finally(() => {
           if (live) setListBusy(false)
         })
-      call('favorites')
-        .then((tracks) => {
-          if (live) setCloud((old) => ({ ...old, tracks }))
-        })
-        .catch((e) => {
-          if (live) setLikesError(e.message.split('Error: ').at(-1))
-        })
-        .finally(() => {
-          if (live) setLibraryBusy(false)
-        })
     }
     return () => {
       live = false
@@ -674,15 +737,16 @@ function App({ warning }) {
     setContent(null)
     setError('')
     setBusy(false)
-    if (page === 'settings') call('cacheSize').then(setCache)
     if (page === 'browse') {
       setQuery('')
-      search.current?.focus()
+      if (!route.soundCloud) search.current?.focus()
     }
     let request
     if (page === 'search') {
       setQuery(route.text)
-      if (!localOnly) request = call('search', route.text, route.number)
+      if (!localOnly) request = searchPreview.submit(route.text, route.number)
+    } else if (page === 'track') {
+      request = call('trackDetails', route.id)
     } else if (['artist', 'album', 'playlist'].includes(page)) {
       request = call(page, route.id, page === 'playlist' ? route.uid : true)
     }
@@ -703,11 +767,24 @@ function App({ warning }) {
       live = false
     }
   }, [route, retry, searchRetry, localOnly])
-  const favorites = useMemo(() => unique([...cloud.tracks, ...likes]), [cloud.tracks, likes])
   const library = useMemo(
     () => unique([...favorites, ...files, ...lists.flatMap((l) => l.tracks)]),
     [favorites, files, lists],
   )
+  // Match personal display tags, but never resurrect a file removed from the library.
+  const transferCatalog = useMemo(() => {
+    if (page !== 'lists') return []
+    const entries = []
+    const known = new Map(favorites.map((track) => [track.id, track]))
+    for (const track of library) {
+      if (!track.file) entries.push(known.get(track.id) || track)
+      else {
+        const current = localIndex.get(track.id)
+        if (current?.file === track.file) entries.push(current)
+      }
+    }
+    return entries
+  }, [page, library, favorites, localIndex])
   const libraryCards = useMemo(() => {
     if (page !== 'library' || !['Альбомы', 'Артисты'].includes(libTab)) return []
     const artists = libTab === 'Артисты'
@@ -725,30 +802,6 @@ function App({ warning }) {
       artists ? 'title' : albumOrder,
     )
   }, [page, libTab, albumOrder, library, localIndex, localCatalog])
-  const likedIds = useMemo(() => new Set(favorites.map((t) => t.id)), [favorites])
-  const changingLikes = useRef(new Set())
-  const currentUser = useRef()
-  currentUser.current = account?.uid
-  const liked = (t) => likedIds.has(t.id)
-  async function like(t) {
-    if (changingLikes.current.has(t.id)) return
-    changingLikes.current.add(t.id)
-    const on = !liked(t)
-    const toggle = (items) => (on ? unique([t, ...items]) : items.filter((x) => x.id !== t.id))
-    try {
-      if (account && !t.file && /^\d{1,18}$|^[a-f\d-]{36}$/i.test(t.id)) {
-        await call('like', t.id, on)
-        if (currentUser.current !== account.uid) return
-        setCloud((s) => ({ ...s, tracks: toggle(s.tracks) }))
-        if (!on) setLikes(toggle)
-      } else setLikes(toggle)
-      notice(on ? 'Добавлено в «Мне нравится»' : 'Убрано из «Мне нравится»')
-    } catch (e) {
-      failed(e)
-    } finally {
-      changingLikes.current.delete(t.id)
-    }
-  }
   async function importFiles() {
     try {
       if (libraryScan.busy) return
@@ -761,8 +814,8 @@ function App({ warning }) {
       failed(e)
     }
   }
-  function saveList(name, rows, existing) {
-    const list = {
+  function makeList(name, rows, existing) {
+    return {
       kind: 'list',
       folder: existing?.folder || folder,
       title: name,
@@ -772,6 +825,9 @@ function App({ warning }) {
       tracks: rows,
       cover: rows.find((t) => t.cover)?.cover,
     }
+  }
+  function saveList(name, rows, existing) {
+    const list = makeList(name, rows, existing)
     setLists((all) => [list, ...all.filter((x) => x.id !== list.id)])
     return list
   }
@@ -858,10 +914,10 @@ function App({ warning }) {
       try {
         await writer.flush()
         if (!live) return
-        const rows = await call('searchLocal', { text: localQuery.normalize('NFKC') })
+        const rows = await call('searchLocal', { text: localQuery.normalize('NFKC'), ranked: true })
         if (!live) return
         if (!Array.isArray(rows) || rows.some(i => !Number.isSafeInteger(i) || !files[i])) throw Error()
-        items = tagged.reconcile(rows, localQuery)
+        items = tagged.reconcile(rows, localQuery, true)
       } catch {
         if (!live) return
         items = localCatalog.search('tracks', localQuery).map(tagged.source)
@@ -995,7 +1051,7 @@ function App({ warning }) {
           const current = playingSlot === null ? t.id === p.active?.id : position === playingSlot
           function start() {
             if (current) p.toggle()
-            else p.play(context, position)
+            else p.play(context, position, isQueue && p.wave)
           }
           function openMenu() {
             show({ kind: 'track', item: raw, index: slots?.[i] ?? i, entries: page === 'list' ? rows : null })
@@ -1003,7 +1059,7 @@ function App({ warning }) {
           return (
             <div
               {...layout}
-              key={i + '-' + t.id}
+              key={isQueue ? p.queueEntries[position] : i + '-' + t.id}
               data-track={raw.id}
               className={'track ' + (current ? 'selected' : '')}
               onDoubleClick={(e) => {
@@ -1127,6 +1183,7 @@ function App({ warning }) {
   function chooseStart(source) {
     setWelcome('dismissed')
     if (!source) return
+    look.setOffer(true)
     focusStart.current = true
     go(source === 'files' ? 'files' : { kind: 'settings', tab: 'account' })
   }
@@ -1135,15 +1192,18 @@ function App({ warning }) {
     focusStart.current = false
     main.current?.querySelector('[data-start-action]')?.focus()
   }, [page, welcome])
-  function home() {
+  function home(previewLayout = null) {
     return (
       <Home
+        canPreview={!integration.exclusive && !integration.busy && !p.direct}
+        {...{ liked, like, openArtist, notice }}
         localIndex={localIndex}
         source={tagged.source}
         change={change}
-        layout={surface}
-        editing={drawer === 'home'}
-        welcome={welcome}
+        layout={previewLayout || surface}
+        preview={!!previewLayout}
+        editing={!previewLayout && drawer === 'home'}
+        welcome={previewLayout ? 'preview' : welcome}
         chooseStart={chooseStart}
         albums={homeAlbums}
         focus={() => setFocus(true)}
@@ -1225,7 +1285,13 @@ function App({ warning }) {
             {sharedGrid}
             <div className="section">
               <h2>{tr("Мои плейлисты")}</h2>
-              <Icon title={tr("Новый плейлист")} icon={Plus} onClick={() => create()} />
+              <div className="hrow">
+                <Button icon={ListMusic} onClick={() => {
+                  setTransferRequest(1)
+                  go('lists')
+                }}>{transferText('fromApps')}</Button>
+                <Icon title={tr("Новый плейлист")} icon={Plus} onClick={() => create()} />
+              </div>
             </div>
             {lists.length ? (
               Grid({ items: lists })
@@ -1270,8 +1336,12 @@ function App({ warning }) {
   function settingsPage() {
     return (
       <Preferences
-        {...{ tab: section, settings, p, change, notice, go, integration, analysis, updates }}
-        lookView={<SilverSettings {...{ settings, change }} />}
+        {...{ tab: section, settings, p, change, notice, go, integration, analysis, updates, resources, reduced }}
+        lookView={<>
+          <SilverSettings {...{ settings, change }} />
+          <AppearanceSettings {...{ settings, change, look }} />
+        </>}
+        releaseView={<ReleaseHighlights {...{ go, inspect }} />}
         accountView={
           <>
             <h3>{tr("Профиль · ")}{profile.name}</h3>
@@ -1297,7 +1367,10 @@ function App({ warning }) {
                 <Button data-start-action="" icon={UserRound} onClick={login}>{tr("Войти по коду")}</Button>
               )}
             </div>
-            <CloudPanel cloud={personal} />
+            <CloudPanel cloud={personal} circle={{
+              lists, favorites, privateMode:settings.privateMode,
+              copy:(title,tracks) => listSession.insert(makeList(title,tracks)),
+            }}/>
           </>
         }
         quality={
@@ -1338,13 +1411,7 @@ function App({ warning }) {
             <div className="field">{tr("Медиатека · ")}{profile.name}
               <Button onClick={() => show({ kind: 'backups' })}>{tr("Резервные копии")}</Button>
             </div>
-            <div className="field">{tr("Кэш версий · ")}{Math.round(cache / 1048576)}{tr(" МБ")}<Button
-                onClick={async () => {
-                  await call('clearCache')
-                  setCache(await call('cacheSize'))
-                }}
-              >{tr("Очистить")}</Button>
-            </div>
+            <CacheCare {...{settings,change,personal,p,lists,choices}}/>
           </>
         }
       />
@@ -1386,19 +1453,22 @@ function App({ warning }) {
         <>
           <div className="section">
             <h1>{tr("Поиск")}</h1>
-            <Button onClick={() => search.current.focus()} icon={Search}>{tr("Ввести запрос")}</Button>
+            {!soundCloud && <Button onClick={() => search.current.focus()} icon={Search}>{tr("Ввести запрос")}</Button>}
           </div>
           <div className="searchOptions">
-            <Tabs label={tr("Источник")} values={['Все', 'На устройстве', 'Яндекс']} value={source} onChange={chooseSource} />
+            <Tabs label={tr("Источник")} values={['Все', 'На устройстве', 'Яндекс', 'SoundCloud']} value={source} onChange={chooseSource} />
           </div>
+          {soundCloud && <Suspense fallback={<p role="status">{tr('Загрузка…')}</p>}>
+            <SoundCloud draft={soundCloud} {...{p, integration, settings, change, bookmarks, setBookmarks}} />
+          </Suspense>}
           {localOnly && <p className="muted">{tr("Поисковый запрос остаётся на этом компьютере.")}</p>}
-          {source !== 'Яндекс' && files.length > 0 && (
+          {!soundCloud && source !== 'Яндекс' && files.length > 0 && (
             <>
               <h2>{tr("На устройстве")}</h2>
               {TrackRows({ items: files.slice(0, 5), context: files })}
             </>
           )}
-          {!localOnly && <>
+          {!soundCloud && !localOnly && <>
           <h2>{tr("Альбомы из чарта")}</h2>
           {homeAlbums.length ? (
             Grid({ items: homeAlbums.slice(0, 10) })
@@ -1465,7 +1535,12 @@ function App({ warning }) {
             <h2>{tr("На компьютере ")}<small>{lists.length}</small>
             </h2>
           </div>
-          <PlaylistFiles {...{ files, lists, saveList, notice }} />
+          <PlaylistFiles
+            {...{ files, lists, account, transferRequest, notice }}
+            catalog={transferCatalog}
+            onTransferOpen={() => setTransferRequest(0)}
+            saveList={(title, rows, options) => listSession.importPlaylist(makeList(title, rows.map(tagged.source)), options)}
+          />
           <div className="hrow actions folders">
             <Choice aria-label={tr("Папка")} value={folder} onChange={(e) => chooseFolder(e.target.value)}>
               <option value="">{tr("Все папки")}</option>
@@ -1523,14 +1598,21 @@ function App({ warning }) {
           {page === 'likes' &&
             (!account ? (
               <Button onClick={login}>{tr("Войти в Яндекс")}</Button>
+            ) : libraryBusy ? (
+              <Button onClick={favoriteActions.stop}>{tr('Отменить обновление')}</Button>
             ) : (
               <Icon
                 title={tr("Обновить любимые треки")}
                 icon={RefreshCw}
-                disabled={libraryBusy}
                 onClick={() => setRetry((n) => n + 1)}
               />
             ))}
+          {page === 'likes' && rows.length > 1 && (
+            <Button aria-pressed={!!settings.oldestLikes}
+              onClick={() => change({ oldestLikes: !settings.oldestLikes })}>
+              {settings.oldestLikes ? tr('Сначала старые') : tr('Сначала новые')}
+            </Button>
+          )}
           {page === 'history' && !!rows.length && (
             <Icon icon={Trash2} title={tr("Очистить историю")} onClick={() => show({ kind: 'clear' })} />
           )}
@@ -1618,6 +1700,9 @@ function App({ warning }) {
           </button>
         )}
         {page === 'history' && (
+          <HistoryFinds {...{ p, favorites, settings, Cover }} />
+        )}
+        {page === 'history' && (
           <p className="muted">{tr("Прослушано ")}{p.counts.played}{tr(" · Подменено ")}{p.counts.replaced}{tr(" · Ошибок ")}{p.counts.failed}
           </p>
         )}
@@ -1625,7 +1710,7 @@ function App({ warning }) {
           <div className="searchOptions">
             <Tabs
               label={tr("Источник")}
-              values={['Все', 'На устройстве', 'Яндекс']}
+              values={['Все', 'На устройстве', 'Яндекс', 'SoundCloud']}
               value={source}
               onChange={chooseSource}
             />
@@ -1684,6 +1769,14 @@ function App({ warning }) {
             {!!rows.length && (
               <div className="actions hrow">
                 <Button primary icon={Play} disabled={!playable.length} onClick={playRows}>{tr("Слушать")}</Button>
+                {['list', 'shared', 'playlist', 'album', 'localAlbum'].includes(page) && (
+                  <Icon
+                    icon={ListPlus}
+                    title={queueText('nextBatch')}
+                    disabled={!playable.length}
+                    onClick={() => p.enqueueBatch(playable)}
+                  />
+                )}
                 <Icon icon={Shuffle} title={tr("Перемешать")} disabled={!playable.length} onClick={() => p.play(shuffleRows(playable))} />
                 {!isQueue && <Icon icon={Timer} title={tr("Микс на время")} onClick={openMix} />}
                 {page === 'album' && (
@@ -1704,12 +1797,7 @@ function App({ warning }) {
                   />
                 )}
                 {isQueue && (
-                  <button
-                    className="link"
-                    onClick={() => {
-                      p.keepCurrent()
-                    }}
-                  >{tr("Оставить текущий")}</button>
+                  <button className="link" onClick={() => inspect('queue')}>{tr("Управление очередью")}</button>
                 )}
                 {!isQueue && (rows.length > 8 || filter) && (
                   <input
@@ -1725,6 +1813,13 @@ function App({ warning }) {
               <div role="alert" className="hrow">
                 {trStatus(likesError)}
                 <Button onClick={reload}>{tr("Повторить")}</Button>
+              </div>
+            )}
+            {page === 'likes' && favoriteActions.failed && (
+              <div role="alert" className="hrow">
+                <span className="truncate">{tr('Не удалось изменить лайк')} · {favoriteActions.failed.track.title}</span>
+                <Button onClick={favoriteActions.repeat}>{tr('Повторить')}</Button>
+                <Icon icon={X} title={tr('Закрыть')} onClick={favoriteActions.dismiss} />
               </div>
             )}
             {visible.length ? (
@@ -1791,11 +1886,13 @@ function App({ warning }) {
       </Modal>
     )
     if (kind === 'backups') return <Backups name={profile.name} close={close} />
+    if (kind === 'recordingExport') return <RecordingExport track={localIndex.get(item.id) || item} close={close} notice={notice} />
     if (kind === 'reindex') return <ReindexTags {...{ files, replaceFiles, close, notice }} />
     if (kind === 'health')
       return wrap(
         tr("Проверка медиатеки"),
         <LibraryHealth
+          personal={personal} lists={lists} scan={libraryScan}
           files={tagged.files}
           source={tagged.source}
           close={close}
@@ -1926,7 +2023,7 @@ function App({ warning }) {
         </>,
       )
     if (kind === 'replay')
-      return wrap('Replay', <Replay journal={p.journal} initial={modal} />, true)
+      return wrap('Replay', <Replay journal={p.journal} initial={modal} settings={settings} change={change} />, true)
     if (kind === 'sense')
       return wrap(
         'Sense',
@@ -2169,31 +2266,9 @@ function App({ warning }) {
           }}
         >{tr("Подтвердить")}</Button>,
       )
-    if (kind === 'upload') {
-      const eligible = rows.map(resolve).filter((t) => t.file || t.audio || t.albumId)
-      const uploads = eligible.filter((t) => t.file || t.audio).length
-      return wrap(
-        tr("Сохранить в Яндекс Музыке"),
-        <>
-          <p>{tr("В приватный плейлист «")}{heading}{tr("» попадут ")}{eligible.length}{tr(" из ")}{rows.length}{tr(" треков. Аудиофайлов для загрузки в ваш аккаунт — ")}{uploads}.
-          </p>
-          <Button
-            disabled={!eligible.length || !!progress}
-            onClick={() =>
-              call('upload', heading, eligible)
-                .then(({ added, skipped }) => {
-                  close()
-                  notice(tr('Добавлено ') + added + tr(' · Пропущено ') + skipped)
-                  setRetry((n) => n + 1)
-                })
-                .catch(failed)
-            }
-          >
-            {trStatus(progress) || tr("Создать плейлист")}
-          </Button>
-        </>,
-      )
-    }
+    if (kind === 'upload')
+      return <CatalogReport title={heading} items={rows} {...{resolve,progress,close}}
+        done={(message) => { close(); notice(message); setRetry(n => n + 1) }} />
     if (kind === 'listEdit')
       return wrap(
         tr("Изменить плейлист"),
@@ -2268,6 +2343,11 @@ function App({ warning }) {
           <ListPlus />{tr("Играть следующим")}</button>
         <button onClick={() => show({ kind: 'add', item })}>
           <ListMusic />{tr("В плейлист")}</button>
+        {canExportRecording(item) && localIndex.has(item.id) && (
+          <button onClick={() => show({ kind: 'recordingExport', item })}>
+            <ArrowDownToLine />{tr('Копия с тегами')}
+          </button>
+        )}
         {albumTarget(t) && (
           <button onClick={() => openAlbum(t)}>
             <Disc3 />{tr("К альбому")}</button>
@@ -2325,45 +2405,21 @@ function App({ warning }) {
         <Icon title={tr("Назад")} icon={ChevronLeft} onClick={back} disabled={stack.length < 2 && !focus} />
         <Icon title={tr("Вперёд")} icon={ChevronRight} onClick={forward} disabled={!future.length} />
       </div>
-      <form
-        data-glass-host=""
-        className="search"
-        onSubmit={(e) => {
-          e.preventDefault()
-          runSearch()
+      <QuickSearch ref={search} Lens={Lens} files={tagged.files} original={tagged.source}
+        signedIn={!!account?.uid} preview={searchPreview}
+        {...{ route, query, setQuery, source, runSearch, localIndex, lists, p, go, configure, notice }}
+        privateMode={settings.privateMode}
+        openPanel={(view) => {
+          setDraft(null)
+          setFocus(false)
+          setDrawer(view)
         }}
-      >
-        <Lens />
-        <Search />
-        <input
-          ref={search}
-          aria-label={tr("Поиск музыки")}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown' && page === 'search') {
-              e.preventDefault()
-              if (trackWindow.current) trackWindow.current.first()
-              else main.current?.querySelector('.track .artButton,.gridArt button')?.focus()
-            }
-          }}
-          placeholder={tr("Поиск музыки")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        {query ? (
-          <Icon
-            title={tr("Очистить")}
-            icon={X}
-            onClick={() => {
-              setQuery('')
-              if (page === 'search') go('browse')
-              search.current.focus()
-            }}
-            type="button"
-          />
-        ) : (
-          <kbd>Ctrl K</kbd>
-        )}
-      </form>
+        onClear={() => { if (page === 'search') go('browse') }}
+        onResults={() => {
+          if (trackWindow.current) trackWindow.current.first()
+          else main.current?.querySelector('.track .artButton,.gridArt button')?.focus()
+        }}
+      />
       <div className="spacer" />
       <Icon title={tr("Качество и дубли")} icon={ScanLine} onClick={() => go('tools')} />
       <Icon title={tr("Статистика")} icon={History} onClick={() => go('stats')} />
@@ -2385,7 +2441,7 @@ function App({ warning }) {
           <GlassTabs
             className="libraryTabs"
             rail
-            staticLens={reduced || settings.solid}
+            staticLens={!movement || settings.solid}
             aria-label={tr("Раздел")}
             orientation="vertical"
             size="lg"
@@ -2449,14 +2505,14 @@ function App({ warning }) {
           disabled={!now}
           onClick={() => setFocus(!focus)}
         >
-          <Cover item={now} />
+          <Cover item={now} current />
         </button>
         <div className="names grow">
           <button className="title" onClick={() => now && setFocus(!focus)}>
             {now?.title || 'noctlume'}
           </button>
           <button onClick={() => openArtist(now)}>{now?.artist || service}</button>
-          {!!p.tag && (
+          {p.transportStatus ? <TransportStatus p={p} findFile={() => show({ kind: 'health' })} /> : !!p.tag && (
             <button
               className="sourceInfo"
               title={p.tag}
@@ -2497,7 +2553,7 @@ function App({ warning }) {
             disabled={!now}
             onClick={p.toggle}
           >
-            <GlassLayer material="tinted" pulse={motion && settings.eco !== true && p.playing ? 1 : 0} />
+            <GlassLayer material="tinted" pulse={motion && !effectiveEco && p.playing ? 1 : 0} />
             {p.loading ? (
               <LoaderCircle className="spin" />
             ) : p.playing ? (
@@ -2518,7 +2574,7 @@ function App({ warning }) {
           <button title={tr("Управление треком")} onClick={() => show({ kind: 'listen' })}>
             {p.loop.b ? 'A–B' : clock(p.elapsed)}
           </button>
-          <SeekWave elapsed={p.elapsed} duration={p.duration || now?.seconds} motion={motion}>
+          <SeekWave p={p} duration={p.duration || now?.seconds} motion={motion}>
             <input
               type="range"
               disabled={!p.duration || p.loading}
@@ -2539,27 +2595,29 @@ function App({ warning }) {
     </footer>
   )
   return (
+    <LyricsContext.Provider value={experience.lyrics}>
     <div
-      data-palette={settings.silver || 'graphite'}
-      style={{
-        '--silver-light':
-          ((settings.silver === 'black' ? 0.15 : settings.silver === 'silver' ? 0.46 : 0.33) *
-            (settings.glass ?? 100)) /
-          50,
-        '--pane-strength': (60 + (settings.glass ?? 100) * 0.4) + '%',
-        '--silver-shine': 0.018 + 0.00105 * (settings.glass ?? 100),
-      }}
+      {...appearanceAttributes(look.visual, look.custom ? look.material.media : null)}
       data-panel={drawer || undefined}
       data-solid={settings.solid || undefined}
+      data-eco={effectiveEco || undefined}
       data-still={!movement || undefined}
       className="shell"
     >
-      <Fabric motion={movement && !settings.solid} eco={settings.eco === true} />
-      <Ambience enabled={settings.tint !== false} cover={now?.cover} />
+      {look.custom
+        ? <BackgroundLayer media={look.material.media} motion={fabricMotion && !effectiveEco} fail={look.material.fail} />
+        : <Fabric motion={fabricMotion && !settings.solid && !look.recovery.safe} eco={effectiveEco} />}
+      <Ambience enabled={!settings.solid && settings.tint !== false} cover={now?.cover} />
       <Surface motion={motion && !settings.solid} />
       {titlebar}
       {sidebar}
+      {look.dialog && <AppearanceDialog look={look}>{home(look.dialog.value.home)}</AppearanceDialog>}
       <main ref={main} onFocusCapture={focusIn} key={page + focus + (page === 'settings' ? section : '')}>
+        {!focus && <OutputStatus device={p.device} />}
+        {!focus && (look.recovery.safe || (look.offer && (page === 'files' || (page === 'settings' && section === 'account')))) &&
+          <StartupOffer look={look} />}
+        {!focus && page === 'home' && !look.recovery.safe &&
+          <NewRelease {...{ settings, change, firstLaunch, go, inspect }} />}
         {focus && now ? (
           <ListeningRoom
             {...{ p, now, settings, change, motion, Cover }}
@@ -2610,9 +2668,13 @@ function App({ warning }) {
       {(toast || progress) && !modal && !libraryScan.offline && (
         <div role="status" className="toast">
           {trStatus(progress) || toast}
+          {!progress && favoriteActions.failed && toast.startsWith(tr('Не удалось изменить лайк')) && (
+            <Button onClick={favoriteActions.repeat}>{tr('Повторить')}</Button>
+          )}
         </div>
       )}
     </div>
+    </LyricsContext.Provider>
   )
 }
 const root = createRoot(document.getElementById('root'))
@@ -2713,20 +2775,11 @@ let starting = false
 async function start(retry = false) {
   if (starting) return
   starting = true
-  const loading = setTimeout(
-    () =>
-      root.render(
-        <div className="libraryStatus" role="status">
-          <img src="/icon.png" alt="" width="68" height="68" />
-          <strong>noctlume</strong>
-          <p>{tr("Открываем медиатеку…")}</p>
-        </div>,
-      ),
-    450,
-  )
+  const loading = startupProgress(root)
   try {
+    if (retry) loading.stage('service')
     if (retry) await retryStartupService()
-    const warning = await initialize()
+    const warning = await initialize(loading.stage)
     selectLanguage(storedValue('settings', {}).language)
     root.render(<App warning={warning} />)
   } catch (e) {
@@ -2738,11 +2791,12 @@ async function start(retry = false) {
           <Button onClick={() => start(true)}>{tr("Повторить")}</Button>
           <Button onClick={() => call('exitAfterSave')}>{tr("Закрыть")}</Button>
         </div>
+        <RecoveryAfterUpdate />
         <RecoveryHelp />
       </div>,
     )
   } finally {
-    clearTimeout(loading)
+    loading.done()
     starting = false
   }
 }

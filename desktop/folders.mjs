@@ -6,6 +6,7 @@ import { lstat, opendir, realpath, writeFile } from 'node:fs/promises'
 import { basename, join, relative, isAbsolute, parse, sep } from 'node:path'
 import { formatLabel } from './quality.mjs'
 import { readGain } from './replayGain.mjs'
+import { decodeChapters } from '../src/lyricTiming.mjs'
 
 const music = /\.(?:mp3|m4a|aac|wav|ogg|opus|flac|webm)$/i
 export const pathKey = (path) => (process.platform === 'win32' ? path.toLowerCase() : path)
@@ -88,6 +89,18 @@ async function fingerprint(path, signal) {
   return hash.digest('hex')
 }
 
+// Preserve only explicit chapter markers, never the remaining comment text.
+export function tagChapters(common) {
+  const comments = Array.isArray(common?.comment) ? common.comment : [common?.comment]
+  let text = ''
+  for (const item of [...comments.slice(0, 64), common?.description]) {
+    const body = item?.text ?? item
+    if (typeof body !== 'string' || text.length >= 65536) continue
+    text += body.slice(0, 65536 - text.length) + '\n'
+  }
+  return decodeChapters(text).filter(({ title }) => !/[\\]|:\/\/|\S@\S/.test(title))
+}
+
 function catalogTags(common) {
   const tags = {}
   for (const field of ['albumArtist', 'mbReleaseId']) {
@@ -101,6 +114,8 @@ function catalogTags(common) {
   if (common?.compilation === true) tags.compilation = true
   const replayGain = readGain(common)
   if (replayGain) tags.replayGain = replayGain
+  const chapters = tagChapters(common)
+  if (chapters.length) tags.chapters = chapters
   return tags
 }
 

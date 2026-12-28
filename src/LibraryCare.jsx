@@ -6,6 +6,7 @@ import {
   FolderPlus,
   FolderSearch,
   LibraryBig,
+  ListMusic,
   Pause,
   Play,
   Trash2,
@@ -16,6 +17,7 @@ import { Button, IconButton, Modal } from './panels'
 import { call } from './player'
 import { transition } from './Profiles'
 import { writer } from './storage.mjs'
+import { offlineText as offline } from './offlineText.mjs'
 import { labels, readMissingTags, mergeMissingTags } from './reindexTags.mjs'
 import './libraryCare.css'
 
@@ -35,6 +37,8 @@ export function Backups({ close, name }) {
   const [error, setError] = useState('')
   const [busy, wait] = useState(false)
   const [confirm, ask] = useState(null)
+  const [copy, chooseCopy] = useState(null)
+  const [page, setPage] = useState(0)
   const lock = useRef(false)
   const act = async (action, id) => {
     if (lock.current) return
@@ -42,6 +46,16 @@ export function Backups({ close, name }) {
     wait(true)
     setError('')
     try {
+      if (action === 'playlists') {
+        const lists = await call('backupPlaylists', id)
+        chooseCopy({ id, lists })
+        setPage(0)
+        return
+      }
+      if (action === 'one') {
+        await transition('backupRestorePlaylist', { snapshot: copy.id, slot: id.slot, playlist: id.id })
+        return
+      }
       if (action === 'restore') {
         await transition('backupRestore', id)
         return
@@ -55,7 +69,7 @@ export function Backups({ close, name }) {
       ask(null)
       setRows(await call('backupList'))
     } catch (e) {
-      setError(e.message)
+      setError(action === 'one' || action === 'playlists' ? offline('copyFailed') : e.message)
     } finally {
       lock.current = false
       wait(false)
@@ -66,34 +80,106 @@ export function Backups({ close, name }) {
   }, [])
   return (
     <Modal
-      title={tr("Резервные копии")}
+      title={tr('Резервные копии')}
       wide
       close={() => {
         if (!busy) {
+          setError('')
           if (confirm) ask(null)
+          else if (copy) chooseCopy(null)
           else close()
         }
       }}
     >
       <div className="backups">
-        {confirm ? (
+        {copy ? (
+          <>
+            <h3>{offline('recoverList')}</h3>
+            <p>
+              {confirm
+                ? offline('confirmCopy')
+                : copy.lists.length
+                  ? offline('chooseCopy')
+                  : offline('copyNone')}
+            </p>
+            {(confirm ? [confirm] : copy.lists.slice(page * 15, (page + 1) * 15)).map((item) => (
+              <div key={item.slot} className="backupRow">
+                <ListMusic size={19} />
+                <div className="grow">
+                  <strong>{item.title || offline('listTitle')}</strong>
+                  <small>{item.count ? offline('listCount', item.count) : offline('listEmpty')}</small>
+                  {!!item.sample?.length && <small>{item.sample.filter(Boolean).join(' · ')}</small>}
+                </div>
+                {!confirm && (
+                  <IconButton
+                    title={offline('recoverList')}
+                    icon={RotateCcw}
+                    disabled={!item.count || busy}
+                    onClick={() => ask(item)}
+                  />
+                )}
+              </div>
+            ))}
+            <div className="careActions">
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  setError('')
+                  confirm ? ask(null) : chooseCopy(null)
+                }}
+              >
+                {offline('cancel')}
+              </Button>
+              {confirm ? (
+                <Button primary disabled={busy} onClick={() => act('one', confirm)}>
+                  {tr('Восстановить')}
+                </Button>
+              ) : (
+                copy.lists.length > 15 && (
+                  <>
+                    <Button disabled={busy || page === 0} onClick={() => setPage(page - 1)}>
+                      {offline('previous')}
+                    </Button>
+                    <span>
+                      {page + 1} / {Math.ceil(copy.lists.length / 15)}
+                    </span>
+                    <Button
+                      disabled={busy || (page + 1) * 15 >= copy.lists.length}
+                      onClick={() => setPage(page + 1)}
+                    >
+                      {offline('next')}
+                    </Button>
+                  </>
+                )
+              )}
+            </div>
+          </>
+        ) : confirm ? (
           <>
             <h3>
-              {confirm.action === 'restore' ? tr("Восстановить профиль «") + name + tr('»?') : tr("Удалить эту копию?")}
+              {confirm.action === 'restore'
+                ? tr('Восстановить профиль «') + name + tr('»?')
+                : tr('Удалить эту копию?')}
             </h3>
             <p>
-              {confirm.row.damaged ? tr("Повреждённая копия") : when(confirm.row.createdAt)} ·{' '}
+              {confirm.row.damaged ? tr('Повреждённая копия') : when(confirm.row.createdAt)} ·{' '}
               {bytes(confirm.row.bytes)}
             </p>
             <p>
               {confirm.action === 'restore'
-                ? tr("Сначала сохраним текущее состояние. Плеер перезапустит интерфейс, вернёт личные настройки, историю, очередь и плейлисты. Доступ к плейлистам нужно будет открыть заново. Текущие пути к музыке сохранятся.")
-                : tr("Восстановить удалённую копию будет нельзя. Текущая медиатека и файлы останутся на месте.")}
+                ? tr(
+                    'Сначала сохраним текущее состояние. Плеер перезапустит интерфейс, вернёт личные настройки, историю, очередь и плейлисты. Доступ к плейлистам нужно будет открыть заново. Текущие пути к музыке сохранятся.',
+                  )
+                : tr(
+                    'Восстановить удалённую копию будет нельзя. Текущая медиатека и файлы останутся на месте.',
+                  )}
             </p>
             <div className="careActions">
-              <Button disabled={busy} onClick={() => ask(null)}>{tr("Отмена")}</Button>
+              <Button disabled={busy} onClick={() => ask(null)}>
+                {tr('Отмена')}
+              </Button>
               <Button primary disabled={busy} onClick={() => act(confirm.action, confirm.row.id)}>
-                {confirm.action === 'restore' ? tr("Восстановить") : tr("Удалить")}
+                {confirm.action === 'restore' ? tr('Восстановить') : tr('Удалить')}
               </Button>
             </div>
           </>
@@ -101,38 +187,56 @@ export function Backups({ close, name }) {
           <>
             <div className="backupHead">
               <div className="grow">
-                <h3>{tr("Профиль «")}{name}{tr('»')}</h3>
-                <p>{tr("Копии хранятся на этом компьютере. В них входят списки, очередь, история, настройки и ссылки на ваши файлы. Аудиофайлы и данные входа в копию не входят.")}</p>
+                <h3>
+                  {tr('Профиль «')}
+                  {name}
+                  {tr('»')}
+                </h3>
+                <p>
+                  {tr(
+                    'Копии хранятся на этом компьютере. В них входят списки, очередь, история, настройки и ссылки на ваши файлы. Аудиофайлы и данные входа в копию не входят.',
+                  )}
+                </p>
               </div>
-              <Button icon={Archive} primary disabled={busy} onClick={() => act('create')}>{tr("Создать копию")}</Button>
+              <Button icon={Archive} primary disabled={busy} onClick={() => act('create')}>
+                {tr('Создать копию')}
+              </Button>
             </div>
-            {rows?.length === 0 && <p>{tr("Пока нет сохранённых копий.")}</p>}
+            {rows?.length === 0 && <p>{tr('Пока нет сохранённых копий.')}</p>}
             {rows?.map((row) => (
               <div key={row.id} className="backupRow">
                 <ArchiveRestore size={19} />
                 <div className="grow">
-                  <strong>{row.damaged ? tr("Повреждённая копия") : when(row.createdAt)}</strong>
+                  <strong>{row.damaged ? tr('Повреждённая копия') : when(row.createdAt)}</strong>
                   <small>
                     {row.damaged
-                      ? tr("Проверка не пройдена")
+                      ? tr('Проверка не пройдена')
                       : tr(row.automatic ? 'До восстановления' : 'Вручную') +
-                        tr(" · Плейлисты ") +
+                        tr(' · Плейлисты ') +
                         row.lists +
-                        tr(" · Файлы ") +
+                        tr(' · Файлы ') +
                         row.files +
-                        tr(" · В очереди ") +
+                        tr(' · В очереди ') +
                         row.queue}{' '}
                     · {bytes(row.bytes)}
                   </small>
                 </div>
+                {!!row.lists && !row.damaged && (
+                  <IconButton
+                    title={offline('recoverList')}
+                    icon={ListMusic}
+                    disabled={busy}
+                    onClick={() => act('playlists', row.id)}
+                  />
+                )}
                 <IconButton
-                  title={tr("Восстановить копию")}
+                  title={tr('Восстановить копию')}
                   icon={RotateCcw}
                   disabled={busy || row.damaged}
                   onClick={() => ask({ action: 'restore', row })}
                 />
                 <IconButton
-                  title={tr("Удалить копию")}
+                  title={tr('Удалить копию')}
                   icon={Trash2}
                   disabled={busy}
                   onClick={() => ask({ action: 'delete', row })}
@@ -141,10 +245,10 @@ export function Backups({ close, name }) {
             ))}
           </>
         )}
-        {busy && <p role="status">{tr("Работаем с копиями…")}</p>}
+        {busy && <p role="status">{tr('Работаем с копиями…')}</p>}
         {error && (
           <div role="alert">
-            {tr(error)} {!confirm && <Button onClick={() => act('list')}>{tr("Обновить")}</Button>}
+            {tr(error)} {!confirm && !copy && <Button onClick={() => act('list')}>{tr('Обновить')}</Button>}
           </div>
         )}
       </div>

@@ -96,6 +96,23 @@ async function checkPlayback(page) {
   const seek = wave.locator('input')
   await row.scrollIntoViewIfNeeded()
   await page.locator('.sharedLens').waitFor({ state: 'attached' })
+  const next = page.locator('footer [data-next-track]')
+  await next.hover()
+  await page.waitForFunction(() => document.querySelector('.sharedLens').style.visibility === 'visible')
+  const duringZoom = await next.evaluate(async (button) => {
+    const lens = document.querySelector('.sharedLens')
+    document.documentElement.dataset.windowZoom = ''
+    window.dispatchEvent(new Event('window-zoom-start'))
+    try {
+      button.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }))
+      await new Promise(requestAnimationFrame)
+      return getComputedStyle(lens).visibility
+    } finally {
+      delete document.documentElement.dataset.windowZoom
+      window.dispatchEvent(new Event('window-zoom-end'))
+    }
+  })
+  assert.equal(duringZoom, 'hidden', 'A viewport-fixed lens followed a scaling window')
   const bounds = await row.boundingBox()
   for (const fraction of [0.02, 0.1, 0.3, 0.5, 0.75, 0.9, 0.975]) {
     await page.mouse.move(bounds.x + bounds.width * fraction, bounds.y + bounds.height / 2)
@@ -156,7 +173,7 @@ async function checkPlayback(page) {
       position: parseFloat(el.style.getPropertyValue('--position')),
       expected: (100 * input.valueAsNumber) / Number(input.max),
       uninterrupted: el.querySelector('svg').getAnimations()[0] === window.waveAnimation,
-      mask: getComputedStyle(el).maskImage,
+      mask: getComputedStyle(el.querySelector('.waveMask')).maskImage,
     }
   })
   assert(
@@ -315,7 +332,10 @@ async function check(browser, language) {
     await page.getByRole('switch', { name: en ? 'Interface sounds' : 'Звуки интерфейса' }).isChecked(),
     false,
   )
-  assert.equal(await page.locator('.prefBody input[type=range][max="100"]').inputValue(), '100')
+  const transparency = page.locator('.prefBody').getByRole('slider', {
+    name: en ? /^Glass transparency · \d+ %$/ : /^Прозрачность стекла · \d+ %$/,
+  })
+  assert.equal(await transparency.inputValue(), '100')
   await snapshot(page, 'settings')
   await button(en ? 'Account' : 'Аккаунт').click()
   const details = page.locator('.personalCloud details').filter({

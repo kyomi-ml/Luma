@@ -6,16 +6,30 @@
   height: 24px;
   overflow: clip;
   border-radius: 6px;
-  mask-image: linear-gradient(90deg, black var(--position), rgb(0 0 0 / 32%) var(--position));
+}
+.waveMask {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 200%;
+  transform: translateX(calc((var(--position) - 100%) / 2));
+  mask-image: linear-gradient(90deg, black 50%, rgb(0 0 0 / 32%) 50%);
+  pointer-events: none;
+}
+.waveMask > div {
+  width: 50%;
+  height: 100%;
+  transform: translateX(calc(100% - var(--position)));
 }
 .waveSeek svg {
   position: absolute;
+  inset: 0 auto auto 0;
   width: calc(100% + 36px);
   height: 24px;
   pointer-events: none;
+  animation: seek-current 1.65s linear infinite paused;
 }
 .waveSeek[data-running] svg {
-  animation: seek-current 1.65s linear infinite;
+  animation-play-state: running;
 }
 @keyframes seek-current {
   to { transform: translateX(-36px); }
@@ -33,5 +47,5 @@
   outline-offset: -2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .waveSeek[data-running] svg { animation: none; }
+  .waveSeek svg { animation: none; }
 }

@@ -1,12 +1,23 @@
 #![windows_subsystem = "windows"]
 mod distribution;
+mod documents;
 mod library;
+mod media_export;
+mod player_tray;
 mod playlists;
 mod replay;
+mod resources;
 mod service;
+mod startup;
 mod store;
 mod updater;
+mod window_motion;
+mod window_placement;
+mod windows_media;
 use std::sync::Arc;
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
 type Database = Arc<Mutex<store::profiles::Hub>>;
 async fn database(app: &AppHandle, op: &str, data: Value) -> Reply {
     let store = app.state::<Database>().inner().clone();
@@ -16,10 +27,11 @@ async fn database(app: &AppHandle, op: &str, data: Value) -> Reply {
         store.lock().map_err(|_| "Хранилище недоступно".to_string())?
             .run(&dir, &op, data).map_err(|_| match op.as_str() {
                 "importSelected" | "profileOpen" => "Не удалось открыть данные профиля. Проверьте исходную медиатеку и свободное место.".to_string(),
-                "backupRestore" => "Не удалось восстановить профиль. Проверьте целостность копии и свободное место.".to_string(),
-                "backupList" | "backupCreate" | "backupDelete" => "Копия недоступна. Проверьте место на диске и права на папку профиля.".to_string(),
+                "backupRestore" | "backupRestorePlaylist" => "Не удалось восстановить данные. Проверьте целостность копии и свободное место.".to_string(),
+                "backupPlaylists" | "backupList" | "backupCreate" | "backupDelete" => "Копия недоступна. Проверьте место на диске и права на папку профиля.".to_string(),
                 "cloudContext" => "Для облака войдите в Яндекс и выберите файлы своего профиля.".to_string(),
                 "playlistBindings" => "Не удалось получить файлы текущего профиля. Откройте плейлист заново.".to_string(),
+                "ownedRecording" => "Выберите локальную запись, добавленную в этом профиле.".to_string(),
                 "libraryCommit" => "Файлы изменились после проверки. Отмените задачу и повторите поиск.".to_string(),
                 "storageRead" => "Не удалось проверить базу медиатеки. Сохраните копию профиля перед восстановлением.".to_string(),
                 _ => "Не удалось сохранить данные. Проверьте свободное место и доступ к профилю.".to_string(),
@@ -36,18 +48,22 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use tauri::{
-    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    menu::MenuBuilder,
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 const WEB_ARGS: &str = "--disable-accelerated-video-decode --disable-accelerated-video-encode --autoplay-policy=no-user-gesture-required --disk-cache-size=67108864 --js-flags=--optimize-for-size";
 type Reply = Result<Value, String>;
 #[derive(Default)]
 struct Ui {
     tray: AtomicBool,
+    tray_ready: AtomicBool,
+    tray_session: player_tray::Session,
+    started_hidden: AtomicBool,
+    profile_read: AtomicBool,
+    placement: window_placement::Persistence,
     ready: AtomicBool,
+    suspended: AtomicBool,
+    return_to_normal: AtomicBool,
+    exit_on_restore: AtomicBool,
     dir: PathBuf,
 }
 fn send(app: &AppHandle, event: &str, data: Value) {
@@ -55,39 +71,30 @@ fn send(app: &AppHandle, event: &str, data: Value) {
 }
 fn reveal(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        app.state::<Ui>()
+            .started_hidden
+            .store(false, Ordering::Release);
         let _ = w.show();
         let _ = w.unminimize();
+        window_placement::ensure_accessible(&w);
+        window_motion::sync_visibility(&w);
         let _ = w.set_focus();
         send(app, "sound", json!("tray_show"))
     }
 }
-fn control(w: &WebviewWindow, op: &str) -> tauri::Result<()> {
-    match op {
-        "close" => w.close()?,
-        "min" => w.minimize()?,
-        "max" => {
-            if w.is_maximized()? {
-                w.unmaximize()?
-            } else {
-                w.maximize()?
-            }
-        }
-        "fullscreen" | "exitFullscreen" | "toggleFullscreen" => {
-            let full = match op {
-                "toggleFullscreen" => !w.is_fullscreen()?,
-                _ => op == "fullscreen",
-            };
-            w.set_fullscreen(full)?;
-            send(w.app_handle(), "fullscreen", json!(full));
-        }
-        "tray" => w.hide()?,
-        _ => {}
-    }
-    Ok(())
-}
 fn bind(app: &AppHandle, bindings: &Value) -> Result<(), String> {
     let mut parsed = Vec::new();
-    for action in ["prev", "toggle", "next", "mute"] {
+    for action in [
+        "prev",
+        "toggle",
+        "next",
+        "mute",
+        "like",
+        "sound",
+        "loop",
+        "back10",
+        "forward10",
+    ] {
         if let Some(key) = bindings[action].as_str().filter(|x| !x.is_empty()) {
             if !key.contains('+') || key.len() > 60 {
                 return Err("Добавьте клавишу-модификатор".into());
@@ -146,11 +153,30 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
     let svc = app.state::<Service>();
     let arg = args[0].as_str().unwrap_or("");
     match name.as_str() {
+        "widgetRouting" => return Ok(json!(svc.web_args != WEB_ARGS)),
+        "resourceHint" => return Ok(resources::hint()),
+        "rendererMemory" => return Ok(resources::memory(&window).await),
+        "mediaSync" => return windows_media::sync(&window, args[0].take()).await,
+        "mediaArt" => return windows_media::art(&window, args[0].take()).await,
         "updateStatus" | "updateDownload" | "updateCancel" | "updateInstall" => {
+            if name == "updateStatus"
+                && arg == "profileReady"
+                && (!ui.ready.load(Ordering::Acquire) || !ui.profile_read.load(Ordering::Acquire))
+            {
+                return Err("Медиатека ещё не открыта.".to_string());
+            }
+            if name == "updateStatus"
+                && arg == "recovery"
+                && ui.started_hidden.swap(false, Ordering::AcqRel)
+            {
+                reveal(app);
+            }
             return updater::call(name, arg.to_string(), args.get(1).is_none_or(|v| v == true))
                 .await;
         }
         "profileOpen" => {
+            ui.profile_read.store(false, Ordering::Release);
+            player_tray::reset(app, 0);
             let account = svc.request("__identity", json!([])).await?;
             let mut info = database(
                 app,
@@ -159,16 +185,29 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             )
             .await?;
             info["account"] = account;
+            player_tray::reset(app, info["epoch"].as_u64().unwrap_or_default());
+            windows_media::reset(app, info["epoch"].as_u64().unwrap_or_default());
             return Ok(info);
         }
-        "searchLocal" | "listenSummary" | "storageRead" | "storageWrite" | "profileInfo"
-        | "chooseLocal" | "deferImport" | "importSelected" => {
+        "storageRead" => {
+            let result = database(app, &name, Value::Null).await?;
+            ui.profile_read
+                .store(ui.ready.load(Ordering::Acquire), Ordering::Release);
+            return Ok(result);
+        }
+        "searchLocal" | "listenSummary" | "storageWrite" | "profileInfo" | "chooseLocal"
+        | "deferImport" | "importSelected" => {
             return database(
                 app,
                 &name,
                 args.get_mut(0).map(Value::take).unwrap_or_default(),
             )
             .await;
+        }
+        "catalogPreview" | "upload" => {
+            let context =
+                database(app, "cloudContext", json!({"epoch":args[2],"op":"owned"})).await?;
+            return svc.request(&name, json!([args[0], args[1], context])).await;
         }
         "cloud" => {
             let req = &args[0]["request"];
@@ -195,7 +234,12 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             ui.ready.store(true, Ordering::Release);
             return Ok(result);
         }
-        "backupList" | "backupCreate" | "backupDelete" | "backupRestore" => {
+        "backupList"
+        | "backupCreate"
+        | "backupDelete"
+        | "backupRestore"
+        | "backupPlaylists"
+        | "backupRestorePlaylist" => {
             return database(
                 app,
                 &name,
@@ -224,6 +268,9 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             return Ok(json!(true));
         }
         "exitAfterSave" => {
+            let target = window.clone();
+            let _ =
+                tauri::async_runtime::spawn_blocking(move || window_placement::save(&target)).await;
             svc.stop();
             updater::after_save();
             app.exit(0)
@@ -232,8 +279,20 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             ui.tray.store(false, Ordering::Relaxed);
             reveal(app);
         }
-        "window" => control(&window, arg).map_err(|_| "Не удалось изменить окно")?,
+        "window" => {
+            let operation = if arg == "tray" && !ui.tray_ready.load(Ordering::Acquire) {
+                "min"
+            } else {
+                arg
+            };
+            return window_motion::change(&window, operation, args[1] != false).await;
+        }
         "tray" => ui.tray.store(args[0] == true, Ordering::Relaxed),
+        "trayUpdate" => player_tray::apply(app, args[0].take()),
+        "startupStatus" | "startupSet" => {
+            let change = (name == "startupSet").then(|| args[0].take());
+            return startup::call(change, ui.tray_ready.load(Ordering::Acquire)).await;
+        }
         "device" => {
             return tauri::async_runtime::spawn_blocking(default_output)
                 .await
@@ -247,11 +306,27 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
                 .map_err(|_| "Буфер обмена занят")?;
             return Ok(json!(true));
         }
+        "copyMoment" => {
+            documents::copy_moment(arg)?;
+            return Ok(json!(true));
+        }
+        "saveDocument" => {
+            return documents::save(&window, args[0].take()).await;
+        }
+        "exportClip" | "exportTagged" => {
+            return media_export::run(&window, args[0].take(), name == "exportClip").await;
+        }
         "open" => {
             let url = match arg {
                 "releases" | "msi" => distribution::url(arg, args[1].as_str())
                     .ok_or("Не удалось открыть релиз. Повторите проверку обновлений.")?,
                 "login" => "https://ya.ru/device".to_owned(),
+                "soundcloud" | "soundcloudSearch" | "soundcloudPeople" | "soundcloudSets"
+                | "soundcloudTracks" | "soundcloudReposts" | "soundcloudLikes"
+                | "soundcloudReleases" => {
+                    documents::soundcloud_address(arg, args[1].as_str().unwrap_or(""))
+                        .ok_or("Проверьте ссылку SoundCloud.")?
+                }
                 "report" => {
                     let id = args[1].as_str().unwrap_or("");
                     if !id.chars().all(|c| c.is_ascii_digit()) {
@@ -272,7 +347,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
                 WebviewWindowBuilder::new(app, "lyrics", WebviewUrl::App("lyrics.html".into()))
                     .title("noctlume · Текст")
                     .data_directory(ui.dir.join("web"))
-                    .additional_browser_args(WEB_ARGS)
+                    .additional_browser_args(&svc.web_args)
                     .inner_size(660., 100.)
                     .min_inner_size(340., 70.)
                     .decorations(false)
@@ -398,17 +473,16 @@ fn main() {
                     .set_description("Для запуска noctlume нужен Microsoft Edge WebView2 Runtime. Установите Evergreen Runtime и снова откройте noctlume. Открыть страницу загрузки Microsoft?")
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show();
-                if choice == rfd::MessageDialogResult::Yes {
-                    if open::that_detached(
+                if choice == rfd::MessageDialogResult::Yes
+                    && open::that_detached(
                         "https://developer.microsoft.com/microsoft-edge/webview2/#download",
                     )
                     .is_err()
-                    {
-                        rfd::MessageDialog::new()
+                {
+                    rfd::MessageDialog::new()
                             .set_title("noctlume")
                             .set_description("Не удалось открыть браузер. Скачайте WebView2 Runtime на странице developer.microsoft.com/microsoft-edge/webview2/")
                             .show();
-                    }
                 }
                 return;
             }
@@ -458,70 +532,70 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             music,
             close_overlay,
-            replay::export_replay
+            replay::export_replay,
+            replay::copy_replay
         ])
         .setup(move |app| {
             let h = app.handle().clone();
             app.manage(Service::start(h.clone(), &root, &dir)?);
-            let menu = MenuBuilder::new(app)
-                .text("open", "Открыть")
-                .text("prev", "Назад")
-                .text("toggle", "Играть / пауза")
-                .text("next", "Дальше")
-                .separator()
-                .text("quit", "Выйти")
-                .build()?;
-            TrayIconBuilder::new()
-                .tooltip("noctlume")
-                .icon(tauri::image::Image::from_bytes(include_bytes!(
-                    "../../public/tray.png"
-                ))?)
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "open" => reveal(app),
-                    "quit" => {
-                        if app.state::<Ui>().ready.load(Ordering::Acquire) {
-                            send(app, "request-close", Value::Null)
-                        } else {
-                            app.exit(0);
-                        }
-                    }
-                    key => send(app, "control", json!(key)),
-                })
-                .on_tray_icon_event(|icon, event| {
-                    if matches!(
-                        event,
-                        TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            ..
-                        }
-                    ) {
-                        reveal(icon.app_handle())
-                    }
-                })
-                .build(app)?;
+            let tray = player_tray::setup(&h).is_ok();
+            let hidden = tray && startup::hidden();
+            h.state::<Ui>().tray_ready.store(tray, Ordering::Release);
+            h.state::<Ui>()
+                .started_hidden
+                .store(hidden, Ordering::Release);
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("noctlume")
                 .inner_size(1330., 875.)
                 .min_inner_size(870., 600.)
                 .center()
+                .visible(false)
                 .decorations(false)
                 .background_color(tauri::window::Color(9, 9, 9, 255))
                 .data_directory(dir.join("web"))
-                .additional_browser_args(WEB_ARGS)
+                .additional_browser_args(&app.state::<Service>().web_args)
                 .on_navigation(|url| {
                     url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri"
                 })
                 .build()?;
+            window_placement::restore(&win);
+            windows_media::install(&win);
+            if !hidden {
+                win.show()?;
+            }
+            window_motion::sync_visibility(&win);
             let w = win.clone();
             win.on_window_event(move |e| {
+                if matches!(
+                    e,
+                    tauri::WindowEvent::Moved(_)
+                        | tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::ScaleFactorChanged { .. }
+                ) {
+                    window_placement::changed(
+                        &w,
+                        matches!(e, tauri::WindowEvent::ScaleFactorChanged { .. }),
+                    );
+                }
+                if matches!(
+                    e,
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)
+                ) {
+                    window_motion::sync_visibility(&w);
+                }
                 if let tauri::WindowEvent::CloseRequested { api, .. } = e {
-                    if h.state::<Ui>().tray.load(Ordering::Relaxed) {
-                        api.prevent_close();
-                        let _ = w.hide();
-                    } else if h.state::<Ui>().ready.load(Ordering::Acquire) {
+                    let ui = h.state::<Ui>();
+                    if ui.tray.load(Ordering::Relaxed) {
+                        // Explorer can be unavailable at launch. Honour the
+                        // preference without leaving an unreachable window.
+                        let hidden = ui.tray_ready.load(Ordering::Acquire) && w.hide().is_ok();
+                        if hidden || (!w.is_minimized().unwrap_or(false) && w.minimize().is_ok()) {
+                            api.prevent_close();
+                            window_motion::sync_visibility(&w);
+                            return;
+                        }
+                    }
+                    if ui.ready.load(Ordering::Acquire) {
                         api.prevent_close();
                         send(&h, "request-close", Value::Null)
                     }

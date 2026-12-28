@@ -51,11 +51,13 @@ try {
     $msi = Join-Path $work $name
     $wix = Join-Path $work 'wix/tools/net6.0/any/wix.dll'
     $ui = Join-Path $work 'wixtoolset.ui.wixext/wixext5/WixToolset.UI.wixext.dll'
+    $payloadMiB = [Math]::Ceiling((Get-Item -LiteralPath $portable).Length / 1MB)
     $arguments = @(
         'build', (Join-Path $root 'installer/noctlume.wxs'), (Join-Path $root 'installer/shortcuts.wxs'), '-arch', 'x64',
         '-ext', $ui, '-culture', 'ru-RU', '-pdbtype', 'none',
         '-d', "Version=$version", '-d', "ProductCode=$product", '-d', "Work=$work",
-        '-d', "Root=$root", '-d', "Portable=$portable", '-d', "PayloadSha256=$sha", '-out', $msi
+        '-d', "Root=$root", '-d', "Portable=$portable", '-d', "PayloadSha256=$sha",
+        '-d', "PayloadMiB=$payloadMiB", '-out', $msi
     )
     dotnet $wix @arguments
     if ($LASTEXITCODE) { throw 'MSI build failed.' }

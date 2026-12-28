@@ -23,6 +23,8 @@ jobs:
           - { mode: player, baseline: '3.0.0' }
           - { mode: player, baseline: '3.0.1' }
           - { mode: player, baseline: '3.0.2' }
+          - { mode: player, baseline: '3.1.0' }
+          - { mode: player, baseline: '3.1.1' }
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:
@@ -74,6 +76,14 @@ jobs:
           }
           "APP_VERSION=$v" >> $env:GITHUB_ENV
           "APP_HASH=$env:APP_HASH" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@v4
+        if: matrix.mode == 'player' && matrix.baseline == 'clean'
+        with:
+          node-version: '24.22.0'
+          cache: npm
+      - name: Prepare WebView2 checks on a disposable machine
+        if: matrix.mode == 'player' && matrix.baseline == 'clean'
+        run: npm.cmd ci --ignore-scripts
       - name: Install, start, verify the profile, repair, reopen and uninstall
         run: |
           $v = $env:APP_VERSION
@@ -83,6 +93,7 @@ jobs:
           if ('${{ matrix.mode }}' -eq 'installer') { $options.CheckWizard = $true }
           if ('${{ matrix.mode }}' -eq 'player') {
             $options.CheckPlayer = $true
+            if ($base -eq 'clean') { $options.CheckIntegration = $true }
             Write-Output "Interactive desktop $([Environment]::UserInteractive), Explorer processes $(@(Get-Process explorer -ErrorAction Ignore).Count)"
           }
           ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -ExpectedSha256 $env:APP_HASH @options

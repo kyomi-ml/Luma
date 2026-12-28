@@ -2,6 +2,7 @@
 export function directTransport(api, update, finish) {
   let state = null
   let timer
+  let factor = 1
   function stop(reason = 'stopped', error) {
     if (!state) return
     const old = state
@@ -14,13 +15,20 @@ export function directTransport(api, update, finish) {
     state = { ...state, ...changes }
     update(state)
   }
-  function command(action, value) {
+  function transientGain(next) {
+    if (!state?.wave || !Number.isFinite(next) || factor === next) return
+    factor = Math.min(1, Math.max(0, next))
+    command('gain', state.volume, true)
+  }
+  function command(action, value, transient = false) {
     if (!state?.wave) return
     const { session } = state
     if (action === 'gain') {
       if (!Number.isFinite(value)) return
       value = Math.max(0, Math.min(1, value))
-      patch({ volume: value, levelEdited: true, beforeMute: value || state.volume || state.beforeMute })
+      if (!transient)
+        patch({ volume: value, levelEdited: true, beforeMute: value || state.volume || state.beforeMute })
+      value *= factor
     } else if (action === 'seek') {
       if (!Number.isFinite(value)) return
       value = Math.max(0, Math.min(state.duration, value))
@@ -35,6 +43,7 @@ export function directTransport(api, update, finish) {
   }
   async function start(track, device, elapsed, current) {
     if (state || !track?.file || !device) return
+    factor = 1
     const session = crypto.randomUUID()
     const volume = Number.isFinite(current) ? Math.min(0.25, Math.max(0, current)) : 0
     patch({
@@ -75,5 +84,5 @@ export function directTransport(api, update, finish) {
     clearTimeout(timer)
     patch({ elapsed: data.frame / state.wave.rate, playing: data.playing, gain: data.gain, loading: false })
   }
-  return { start, stop, event, command, current: () => state }
+  return { start, stop, event, command, transientGain, current: () => state }
 }

@@ -1,36 +1,41 @@
 import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Download } from 'lucide-react'
-import { Button } from './panels'
+import { Copy, Download } from 'lucide-react'
+import { Button, IconButton } from './panels'
 import { Choice } from './Choice'
 import { call } from './player'
-import { dayBounds } from './insights.mjs'
+import { dayBounds, monthAt } from './insights.mjs'
 import { periods, replayCard, replaySummary, replayYears } from './replay.mjs'
+import { comparePeriod, monthKey, monthLabel, replayMonths, replayReport, replayText as t } from './replayStats.mjs'
+import { ReplayDetails } from './ReplayDetails'
 import { drawReplay, posterHeight, posterWidth, replayPNG } from './replayCanvas.mjs'
 import './replay.css'
 
-export function Replay({ journal, initial }) {
+export function Replay({ journal, initial, settings, change }) {
   // Keep the poster stable while a new track starts or a save dialog is open.
   const [snapshot] = useState(() => ({ journal, now: Date.now() }))
   const { now } = snapshot
   const years = useMemo(() => replayYears(snapshot.journal, now), [snapshot])
+  const months = useMemo(() => replayMonths(snapshot.journal, now), [snapshot])
   const [period, setPeriod] = useState(initial.selected != null ? 'Дата' : initial.period || 'Год')
   const [year, setYear] = useState(initial.year ?? years[0])
+  const [month, setMonth] = useState(months.includes(initial.month) ? initial.month : months[0])
   const locale = uiLocale()
-  const summary = useMemo(
-    () =>
-      replaySummary(
-        snapshot.journal,
-        {
-          period,
-          year,
-          selected: period === 'Дата' ? initial.selected : null,
-          today: dayBounds(now).from,
-        },
-        now,
-      ),
-    [snapshot, period, year, initial.selected, locale],
-  )
+  const { summary, comparison } = useMemo(() => {
+    const selection = {
+      period, year, month, selected: period === 'Дата' ? initial.selected : null,
+      today: dayBounds(now).from,
+    }
+    return {
+      summary: replaySummary(snapshot.journal, selection, now),
+      comparison: comparePeriod(selection, now),
+    }
+  }, [snapshot, period, year, month, initial.selected, locale])
+  useEffect(() => {
+    if (period === 'Месяц' && month === monthAt(now, -1) && summary.starts &&
+        !settings?.privateMode && settings?.replayMonthSeen !== monthKey(month))
+      change?.({ replayMonthSeen: monthKey(month) })
+  }, [period, month, summary, settings?.privateMode, settings?.replayMonthSeen, change])
   const [measurement, setMeasurement] = useState(null)
   const [status, report] = useState('')
   const [busy, setBusy] = useState(false)
@@ -49,7 +54,7 @@ export function Replay({ journal, initial }) {
     }
     if (summary.starts) {
       timer = setTimeout(() => finish({ error: true }), 5000)
-      call('listenSummary', summary.bounds)
+      call('listenSummary', { ...summary.bounds, previous: comparison.previous, events: true })
         .then((time) => finish({ time }))
         .catch(() => finish({ error: true }))
     }
@@ -57,7 +62,10 @@ export function Replay({ journal, initial }) {
       active = false
       clearTimeout(timer)
     }
-  }, [summary])
+  }, [summary, comparison])
+  const details = useMemo(() => measurement?.summary === summary
+    ? replayReport(snapshot.journal, summary, comparison, measurement.time, now)
+    : null, [measurement, summary, comparison, snapshot])
   const card = useMemo(
     () => measurement?.summary === summary && replayCard(summary, measurement.time),
     [summary, measurement],
@@ -71,17 +79,30 @@ export function Replay({ journal, initial }) {
       fail(true)
     }
   }, [card])
-  async function save() {
-    if (saving.current || !card || drawError) return
+  async function save(kind = 'png', text) {
+    if (saving.current || !card || (drawError && kind !== 'csv')) return
     saving.current = true
     setBusy(true)
     report('')
     try {
-      const pixels = await replayPNG(canvas.current)
-      const saved = await call('exportReplay', pixels)
-      report(saved ? 'Карточка сохранена' : 'Сохранение отменено')
+      if (kind === 'csv') {
+        const saved = await call('saveDocument', { kind: 'stats', text })
+        report(saved ? t('Таблица сохранена', 'Spreadsheet saved') : 'Сохранение отменено')
+      } else {
+        const pixels = await replayPNG(canvas.current)
+        if (kind === 'copy') {
+          if (!await call('copyReplay', pixels)) throw Error('clipboard')
+          report(t('Картинка скопирована', 'Image copied'))
+        } else {
+          const saved = await call('exportReplay', pixels)
+          report(saved ? 'Карточка сохранена' : 'Сохранение отменено')
+        }
+      }
     } catch {
-      report('Не удалось сохранить PNG. Выберите доступную папку и повторите.')
+      report(kind === 'copy'
+        ? t('Не удалось скопировать. Повторите попытку или сохраните PNG.', 'Could not copy. Try again or save the PNG.')
+        : kind === 'csv' ? t('Не удалось сохранить CSV. Проверьте доступ к папке.', 'Could not save CSV. Check folder access.')
+          : 'Не удалось сохранить PNG. Выберите доступную папку и повторите.')
     } finally {
       saving.current = false
       setBusy(false)
@@ -117,11 +138,19 @@ export function Replay({ journal, initial }) {
             ))}
           </Choice>
         )}
-        {card && !drawError && (
-          <Button primary icon={Download} disabled={busy} aria-busy={busy} onClick={save}>
+        {period === 'Месяц' && (
+          <Choice aria-label={t('Месяц Replay', 'Replay month')} value={month} disabled={busy}
+            onChange={(e) => setMonth(+e.target.value)}>
+            {months.map((at) => <option key={at} value={at}>{monthLabel(at)}</option>)}
+          </Choice>
+        )}
+        {card && !drawError && <>
+          <Button primary icon={Download} disabled={busy} aria-busy={busy} onClick={() => save()}>
             {tr("Сохранить PNG")}
           </Button>
-        )}
+          <IconButton title={t('Скопировать картинку', 'Copy image')} icon={Copy} disabled={busy}
+            onClick={() => save('copy')} />
+        </>}
       </div>
       <div className="replayStatus" role="status">{busy ? tr("Сохранение…") : tr(status)}</div>
       {!summary.starts ? (
@@ -150,6 +179,8 @@ export function Replay({ journal, initial }) {
           {measurement.error && (
             <small>{tr("Время воспроизведения недоступно. На карточке только данные журнала.")}</small>
           )}
+          {details && <ReplayDetails key={summary.bounds.from + ':' + summary.bounds.to}
+            report={details} period={period} save={save} busy={busy} />}
           <details>
             <summary>{tr("Как посчитано")}</summary>
             <p>{tr("Один запуск учитывается даже при пропуске. Треки различаются по исполнителю и названию. Серия показывает дни с запусками подряд. На графике запуски сгруппированы по местному часу. Время учитывается только по сохранённым интервалам воспроизведения.")}</p>

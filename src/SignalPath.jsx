@@ -2,6 +2,9 @@ import { tr, uiLocale } from './uiText.mjs'
 import { useEffect, useState } from 'react'
 import { engine } from './player'
 import { levelMode } from './dsp.mjs'
+import { graphic } from './equalizerGrid.mjs'
+import { effectLabel } from './SoundControls'
+import { soundText as say } from './soundProfiles.mjs'
 import { Button } from './panels'
 import './signalPath.css'
 
@@ -13,6 +16,7 @@ const levels = {
   adaptive: 'По уровню',
   track: 'ReplayGain · трек',
   album: 'ReplayGain · альбом',
+  lufs: 'LUFS',
 }
 
 function DirectControl({ p, integration }) {
@@ -59,7 +63,9 @@ function DirectStatus({ p }) {
         <dl>
           <dt>{tr('Источник')}</dt>
           <dd>WAV · {rateText(wave.rate)} · {wave.valid}{tr(' бит')}</dd>
-          <dt>{tr('Устройство')}</dt>
+          <dt>{say('Выбрано', 'Requested')}</dt>
+          <dd>{p.device?.name || tr('Устройство WASAPI')}</dd>
+          <dt>{say('Фактический выход', 'Actual output')}</dt>
           <dd>{format.device || tr('Устройство WASAPI')}</dd>
           <dt>{tr('Согласованный PCM')}</dt>
           <dd>{rateText(format.rate)} · {format.valid}{tr(' бит')}{format.valid !== format.bits && tr(' в ') + format.bits}{tr(' · стерео')}</dd>
@@ -95,12 +101,14 @@ export function SignalPath({ p, settings, integration }) {
   const eq = p.eq
   const effects = [
     p.profile ?? eq.profile,
-    eq.gains.some((gain, i) => gain && (eq.bands === 12 || i % 2 === 0)) && 'EQ',
+    graphic(eq).gains.some((v) => v) && 'EQ × ' + graphic(eq).size,
     info?.filters > 0 && 'PEQ × ' + info.filters,
     !!eq.bass && tr('Бас'),
     eq.level && tr('Компрессор'),
     eq.orbit && '8D',
-    settings.slowed ? tr('Реверберация') : eq.effect !== 'Без эффекта' && tr(eq.effect),
+    settings.slowed ? tr('Реверберация') : eq.effect !== 'Без эффекта' && effectLabel(eq.effect),
+    eq.mono ? say('Моно', 'Mono') : eq.width != null && eq.width !== 1 && say('Ширина', 'Width') + ' ' + fmt(eq.width * 100) + '%',
+    !!eq.balance && say('Баланс', 'Balance') + ' ' + fmt(eq.balance * 100) + '%',
     eq.limiter && tr('Лимитер'),
     !!info?.pitch && tr('Тональность ') + info.pitch,
   ].filter(Boolean)
@@ -125,6 +133,8 @@ export function SignalPath({ p, settings, integration }) {
               {tr(levels[info.level]) || tr("Ожидание")}
               {info.level && info.level !== 'off' && ' · ' + db(info.gain)}
               {fallback && tr(" · нет тега")}
+              {info.level === 'lufs' && ' · ' + (settings.lufsTarget ?? -16) + ' LUFS'}
+              {info.level === 'adaptive' && levelMode(settings) === 'lufs' && say(' · пока нет измерения', ' · no measurement yet')}
             </dd>
             <dt>{tr("Обработка")}</dt>
             <dd>{effects.join(' · ') || tr("Нет активных эффектов")}</dd>
@@ -133,6 +143,7 @@ export function SignalPath({ p, settings, integration }) {
             <dt>{tr("Громкость плеера")}</dt>
             <dd>
               {fmt(100 * info.volume, 0)} % · {db(info.volume)}
+              {info.sleep < 0.999 && ' · ' + say('Таймер сна', 'Sleep timer') + ' × ' + fmt(info.sleep, 2)}
             </dd>
           </>
         )}
@@ -148,9 +159,13 @@ export function SignalPath({ p, settings, integration }) {
                   ? tr("Микшер Windows")
                   : tr("Движок ещё не запущен")}
         </dd>
+        {info?.route && <>
+          <dt>{say('Выбрано', 'Requested')}</dt>
+          <dd>WASAPI Exclusive{info.route.requested && ' · ' + info.route.requested}</dd>
+        </>}
         {route ? (
           <>
-            <dt>{tr("Устройство")}</dt>
+            <dt>{say('Фактический выход', 'Actual output')}</dt>
             <dd>{fmtOut.device || tr("Устройство WASAPI")}</dd>
             <dt>{tr("Согласованный PCM")}</dt>
             <dd>
@@ -169,10 +184,17 @@ export function SignalPath({ p, settings, integration }) {
             <>
               <dt>{tr("По умолчанию")}</dt>
               <dd>{p.device.name}</dd>
+              {info && <><dt>{say('Фактический выход', 'Actual output')}</dt>
+                <dd>{info.mutedSink || info.route?.failed
+                  ? tr('Вывод отключён') : say('Микшер Windows · устройство не подтверждено', 'Windows mixer · endpoint unconfirmed')}</dd></>}
             </>
           )
         )}
       </dl>
+      {info?.route?.fallback && !route && <p role="status">{say('WASAPI Exclusive недоступен. Используется резервный вывод через микшер Windows.',
+        'WASAPI Exclusive unavailable. Using the Windows mixer as fallback.')}</p>}
+      {info?.route?.failed && !route && <p role="status">{say('Не удалось восстановить звук. Проверьте устройство и перезапустите плеер.',
+        'Could not restore audio. Check the output and restart the player.')}</p>}
       <p className="muted">
         {route
           ? tr("Формат согласован с WASAPI после обработки в Web Audio. Период буфера не равен полной задержке.")

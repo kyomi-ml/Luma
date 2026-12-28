@@ -1,0 +1,38 @@
+.mediaDetail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.mediaDetail > button {
+  justify-self: start;
+}
+.preferences .prefBody input.filter.discordId {
+  width: min(212px, 100%);
+}
+.mediaDetail .actions,
+.mediaAddress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mediaAddress + .mediaAddress {
+  margin-top: 9px;
+}
+.mediaAddress input {
+  flex: 1 1 155px;
+  min-width: 0;
+  max-width: 100%;
+}
+.mediaPreview {
+  margin: 0;
+  padding-inline-start: 2.4em;
+  font-variant-numeric: tabular-nums;
+}
+.mediaPreview li + li {
+  margin-top: 6px;
+}
+.mediaPreview small {
+  display: block;
+}

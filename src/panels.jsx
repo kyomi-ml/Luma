@@ -1,10 +1,15 @@
 import { tr } from './uiText.mjs'
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react'
+import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useRef } from 'react'
 import { X, ArrowUp, ArrowDown, Trash2, FolderOpen, ImagePlus, RotateCcw, Check } from 'lucide-react'
 import { GlassTabs } from './components/liquid-glass/glass-tabs'
 import { GlassButton } from './components/liquid-glass/glass-button'
 import { call, engine } from './player'
-import { effects, frequencies, presets, defaultEQ } from './audio'
+import { effects, presets, defaultEQ } from './audio'
+import { graphic, presetChange } from './equalizerGrid.mjs'
+import {
+  ApoControls, EffectDepth, effectLabel, GraphicBands, GridChoice,
+  Headroom, ProfileControls, StereoControls,
+} from './SoundControls'
 import { Spectrum } from './graphics'
 import { ParametricEQ } from './ParametricEQ'
 import { Choice } from './Choice'
@@ -44,7 +49,7 @@ export function IconButton({ title, icon: Icon, active, filled, ...props }) {
 }
 export function Modal({ title, close, children, wide = false }) {
   const ref = useRef()
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current
     dialog.showModal()
     return () => dialog.close()
@@ -83,19 +88,20 @@ export function Switch({ label, value, onChange }) {
 export function Equalizer({ player: p }) {
   const eq = p.eq
   const change = (opts) => p.setEq({ ...eq, ...opts })
+  const grid = graphic(eq)
+  const preset = Object.keys(presets).find((key) => {
+    const projected = presetChange(eq, presets[key])
+    const gains = projected.gains ?? projected.grids[grid.size]
+    return gains.every((v, i) => v === (projected.gains ? eq.gains[i] : grid.gains[i]))
+  })
   return (
     <>
       <div className="section">
-        <Tabs
-          label={tr("Полосы")}
-          values={['6 полос', '12 полос']}
-          value={eq.bands + ' полос'}
-          onChange={(v) => change({ bands: parseInt(v) })}
-        />
+        <GridChoice eq={eq} change={change} />
         <Choice
           aria-label={tr("Пресет")}
-          value={Object.keys(presets).find((k) => presets[k].every((v, i) => v === eq.gains[i])) || ''}
-          onChange={(e) => change({ gains: presets[e.target.value] })}
+          value={preset || ''}
+          onChange={(e) => change(presetChange(eq, presets[e.target.value]))}
         >
           <option value="" disabled>{tr("Свой")}</option>
           {Object.keys(presets).map((v) => (
@@ -105,39 +111,20 @@ export function Equalizer({ player: p }) {
         <IconButton
           title={tr("Сбросить")}
           icon={RotateCcw}
-          onClick={() => {
-            p.setEq(defaultEQ)
-            p.setCenter(0)
-          }}
+          onClick={() => p.setEq(defaultEQ)}
         />
       </div>
       {p.direct ? (
         <p role="status">{tr('WASAPI Direct обходит эффекты. Настройки EQ применятся при обычном воспроизведении.')}</p>
       ) : <Spectrum engine={engine} playing={p.playing} />}
-      <div className="bands">
-        {frequencies.map((f, i) =>
-          eq.bands === 12 || i % 2 === 0 ? (
-            <label key={f}>
-              {eq.gains[i] > 0 ? '+' : ''}
-              {eq.gains[i]}
-              <input
-                type="range"
-                min="-12"
-                max="12"
-                value={eq.gains[i]}
-                onChange={(e) => change({ gains: eq.gains.map((v, j) => (j === i ? +e.target.value : v)) })}
-              />
-              {f >= 1000 ? f / 1000 + 'k' : f}
-            </label>
-          ) : null,
-        )}
-      </div>
+      <GraphicBands eq={eq} change={change} />
       <label className="field">{tr("Эффект")}<Choice value={eq.effect} onChange={(e) => change({ effect: e.target.value })}>
           {effects.map((v) => (
-            <option key={v} value={v}>{tr(v)}</option>
+            <option key={v} value={v}>{effectLabel(v)}</option>
           ))}
         </Choice>
       </label>
+      <EffectDepth eq={eq} change={change} />
       <ParametricEQ eq={eq} change={change} />
       <Switch label={tr("Автоматическое предусиление")} value={eq.auto} onChange={(auto) => change({ auto })} />
       {!eq.auto && (
@@ -150,75 +137,15 @@ export function Equalizer({ player: p }) {
           />
         </label>
       )}
+      <Headroom eq={eq} change={change} />
       <Switch label={tr("Лимитер")} value={eq.limiter} onChange={(limiter) => change({ limiter })} />
+      <ProfileControls p={p} />
+      <StereoControls eq={eq} change={change} p={p} />
+      <ApoControls change={change} />
     </>
   )
 }
-export function Lyrics({ track, elapsed, seek }) {
-  const [text, set] = useState('')
-  const line = useRef()
-  const [follow, setFollow] = useState(true)
-  useEffect(() => {
-    setFollow(true)
-    let live = true
-    set('')
-    if (track.file) set(track.lyrics || tr('В файле нет текста'))
-    else
-      call('lyrics', track.id, !!track.audio)
-        .then((v) => {
-          if (live) set(v)
-        })
-        .catch(() => {
-          if (live) set(tr('Текст недоступен для этой записи'))
-        })
-    return () => {
-      live = false
-    }
-  }, [track.id, track.audio, track.file])
-  const rows = React.useMemo(
-    () =>
-      text.split(/\r?\n/).map((s) => {
-        const m = s.match(/^\[(\d+):([\d.]+)\](.*)/)
-        return m ? { time: +m[1] * 60 + Number(m[2]), text: m[3] } : { text: s }
-      }),
-    [text],
-  )
-  const current = rows.findLastIndex((r) => r.time <= elapsed)
-  useEffect(() => {
-    if (follow)
-      line.current?.scrollIntoView({
-        block: 'center',
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-      })
-  }, [current, follow])
-  return (
-    <div className="lyricView" onWheel={() => setFollow(false)} onTouchMove={() => setFollow(false)}>
-      {!follow && current >= 0 && (
-        <button className="returnLine" onClick={() => setFollow(true)}>{tr("К текущей строке")}</button>
-      )}
-      <div className="lyrics">
-        {!text
-          ? tr("Загрузка…")
-          : rows.map((r, i) =>
-              r.time == null ? (
-                <p key={i}>
-                  {r.text}
-                </p>
-              ) : (
-                <button
-                  key={i}
-                  className={current === i ? 'current' : ''}
-                  ref={current === i ? line : null}
-                  onClick={() => seek(r.time)}
-                >
-                  {r.text}
-                </button>
-              ),
-            )}
-      </div>
-    </div>
-  )
-}
+export { Lyrics } from './LyricView'
 export function Editor({ item, save, reset, notice, isAlbum }) {
   const [value, set] = useState({ ...item })
   const change = (patch) => set((v) => ({ ...v, ...patch }))

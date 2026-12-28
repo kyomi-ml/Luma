@@ -1,12 +1,17 @@
 import { tr, uiLocale } from './uiText.mjs'
-import { useState, useRef, useEffect } from 'react'
+import { lazy, Suspense, useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
+import { flushSync } from 'react-dom'
 import { Cloud, RefreshCw, Play, Download, Pause, SkipBack, SkipForward } from 'lucide-react'
 import { Button, IconButton, Switch } from './panels'
 import { call, clock } from './player'
 import { writer } from './storage.mjs'
 import './cloud.css'
 import { Choice } from './Choice'
+import { followedLists, offlineSelection, quotaMiB, reviewUploads, uploadPlan } from './offlinePlan.mjs'
+import { offlineText as offlineLabel } from './offlineText.mjs'
+import { TransferQueue, FollowLists } from './OfflineControls'
 
+const FriendCircle = lazy(() => import('./FriendCircle.jsx'))
 const rpc = (op, data = {}) => call('cloud', { op, ...data })
 const toTrack = (t) => ({
   id: 'personal-' + t.id,
@@ -47,25 +52,48 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   const [deviceId, setDeviceId] = useState('')
   const [syncLists, setSyncLists] = useState(false)
   const [syncQueue, setSyncQueue] = useState(false)
-  const [queueReport, setQueueReport] = useState(null)
+  const [queueResult, rememberQueueResult] = useState(null)
   const selectedQueue = useRef(null)
   const playingQueue = useRef(null)
   const retryQueue = useRef(null)
   const [listReport, setListReport] = useState('')
   const [fileReport, setFileReport] = useState('')
+  const [uploadQueue,setUploadQueue] = useState(null)
+  const [offlineReport,setOfflineReport] = useState('')
   const changingConsent = useRef(false)
   const activeProfile = useRef(null)
   activeProfile.current = account?.uid
   const activeLists = useRef(lists)
   activeLists.current = lists
   const task = useRef(null)
+  const library = useRef(files)
+  useLayoutEffect(() => {
+    if (files === library.current) return
+    library.current = files
+    const review = reviewUploads(files)
+    task.current?.reviewUpload?.(review)
+    setUploadQueue(review)
+  }, [files])
   const player = useRef(p)
   player.current = p
   const auto = settings.personalAuto === true
   const receive = settings.personalRemote === true
   const follow = settings.personalList || ''
+  const followed=useMemo(()=>followedLists(settings),[settings.personalList,settings.personalLists])
+  const quota=quotaMiB(settings)
   const paused = !!account?.offline || !!settings.privateMode
   const queuePaused = paused || !!p.privateTrack
+  // An acknowledgement belongs to one queue and transport state. A passive
+  // effect resets after the first commit, which otherwise leaves the old
+  // success visible alongside an already paused or repositioned player.
+  const queueView = useMemo(() => ({}), [
+    ready, connected, deviceId, account?.uid, syncQueue, queuePaused, p.playId, p.playing,
+    p.loading, p.queue, p.index, p.seekId, p.playing ? null : p.elapsed,
+  ])
+  const queueReport = queueResult?.view === queueView ? queueResult : null
+  function setQueueReport(report) {
+    rememberQueueResult(report && { ...report, view: queueView })
+  }
   const blocked = useRef(queuePaused)
   blocked.current = queuePaused
   const stop = () => {
@@ -169,70 +197,152 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
         (skipped ? tr(' · пропущено ') + skipped + tr('. Проверьте владельцев, загрузку файлов и названия.') : ''),
     )
   }
-  async function upload(job) {
+  async function prepareUpload(job) {
+    job.transfer = true
     await writer.flush()
     if (job.cancelled) return
-    const owned = new Set(await rpc('owned'))
-    const records = files.filter((t) => owned.has(t.file))
-    if (job.cancelled) return
     const { files: existing } = await rpc('files')
+    if (job.cancelled) return
     const known = new Set(existing.map((t) => t.id))
-    let checked = 0,
-      sent = 0,
-      skipped = 0
-    const errors = []
-    for (const t of records) {
-      if (job.cancelled) break
-      checked++
-      if (known.has(t.digest)) continue
-      if (job.automatic && !/^[a-f0-9]{64}$/.test(t.digest)) {
-        skipped++
-        continue
-      }
-      progress(tr('Отправка · проверено ') + checked + ' / ' + records.length + tr(' · отправлено ') + sent)
-      try {
-        const { id } = await rpc('upload', {
-          key: t.file,
-          digest: t.digest,
-          title: t.title,
-          artist: t.artist,
-          seconds: t.seconds,
-        })
-        known.add(id)
-        sent++
-      } catch (e) {
-        errors.push(e.message)
-        if (errors.length >= 3) break
+    const records = job.automatic ? files.filter((t) => !known.has(t.digest)) : files
+    const keys = [...new Set(records.map((t) => t.file).filter(Boolean))]
+    const sizes = []
+    for (let i = 0; i < keys.length; i += 100000) {
+      const result = await rpc('owned', { sizes: true, keys: keys.slice(i, i + 100000) })
+      if (job.cancelled) return
+      for (const item of result) sizes.push(item)
+    }
+    let plan = uploadPlan(records, sizes, existing, job.automatic)
+    if (files !== library.current) plan = reviewUploads(library.current)(plan)
+    if (job.automatic) return plan
+    if (activeProfile.current === account?.uid) {
+      setFileReport('')
+      setUploadQueue(plan)
+    }
+    return false
+  }
+  async function upload(job, only) {
+    job.transfer = true
+    let plan = job.automatic ? await prepareUpload(job) : uploadQueue
+    if (!plan || job.cancelled) return
+    const rows = only ? plan.pending.filter((t) => t.key === only) : plan.pending
+    const complete = new Set()
+    let retained = null
+    let sending = null
+    job.reviewUpload = (review) => {
+      const revised = review(plan, complete)
+      if (revised === plan) return
+      plan = revised
+      retained = new Set(plan.pending)
+      if (sending && !retained.has(sending)) {
+        rpc('cancel', { uploadKey: sending.key }).catch(() => {})
+        sending = null
       }
     }
+    if (files !== library.current) job.reviewUpload(reviewUploads(library.current))
+    let known = new Set()
+    if (!job.automatic) {
+      await writer.flush()
+      if (job.cancelled) return
+      const { files: existing } = await rpc('files')
+      known = new Set(existing.map((t) => t.id))
+    }
+    let checked = 0,
+      sent = 0,
+      failed = 0
+    const issues = new Set(plan.issues)
+    let failure = ''
+    for (const t of rows) {
+      if (job.cancelled || activeProfile.current !== account?.uid) break
+      if (retained && !retained.has(t)) continue
+      checked++
+      if (known.has(t.digest)) {
+        complete.add(t.key)
+        issues.delete(t.key)
+        continue
+      }
+      progress(tr('Отправка · проверено ') + checked + ' / ' + rows.length + tr(' · отправлено ') + sent)
+      try {
+        sending = t
+        const { id } = await rpc('upload', t)
+        known.add(id)
+        complete.add(t.key)
+        issues.delete(t.key)
+        sent++
+      } catch (e) {
+        if (job.cancelled) break
+        if (retained && !retained.has(t)) continue
+        issues.add(t.key)
+        failure = tr(e.message)
+        if (++failed >= 3) break
+      } finally {
+        sending = null
+      }
+    }
+    job.reviewUpload = null
     if (activeProfile.current !== account?.uid) return
+    const pending = plan.pending.filter((t) => !complete.has(t.key))
+    const bytes = pending.reduce((sum, t) => sum + t.expectedSize, 0)
+    const retry = pending.filter((t) => issues.has(t.key)).map((t) => t.key)
+    if (!job.automatic)
+      setUploadQueue(pending.length ? { ...plan, pending, bytes, issues: retry, started: true } : null)
     setFileReport(
       tr('Мои файлы · проверено ') +
         checked +
         ' / ' +
-        records.length +
+        rows.length +
         tr(' · отправлено ') +
         sent +
-        (skipped ? tr(' · требуется пересканировать ') + skipped : '') +
-        (errors.length ? tr(' · ошибок ') + errors.length : ''),
+        (plan.excluded.reindex ? tr(' · требуется пересканировать ') + plan.excluded.reindex : '') +
+        (plan.excluded.changedFile ? ' · ' + offlineLabel('changedFile') + ' · ' + plan.excluded.changedFile : '') +
+        (retry.length ? tr(' · ошибок ') + retry.length : '') +
+        (job.cancelled ? ' · ' + offlineLabel('stopped') : ''),
     )
     if (job.cancelled) return
     if (sent || !job.automatic) await refresh()
-    if (errors.length) throw Error(tr('Не всё отправлено. ') + tr(errors[0]))
-    if (!records.length && !job.automatic) throw Error('Нет файлов, добавленных этим профилем.')
+    if (failure && retry.length) throw Error(tr('Не всё отправлено. ') + failure)
+    if (retry.length || plan.excluded.changedFile) return false
   }
-  async function download(rows, job) {
+  async function download(rows, job, selection) {
+    job.transfer = true
     const ids = new Set((await rpc('status')).local)
-    let count = 0
+    const batch = crypto.randomUUID()
+    let count = 0,
+      downloaded = 0,
+      limited = 0,
+      lastUpdate = 0
     for (const t of rows) {
       if (job.cancelled) break
       count++
-      if (ids.has(t.id)) continue
+      if (ids.has(t.id) || t.localOnly) continue
       progress(tr('На устройство · ') + count + ' / ' + rows.length)
-      await rpc('download', { id: t.id, type: t.type, size: t.size })
+      const reply = await rpc('download', { id: t.id, type: t.type, size: t.size, quotaMiB: quota, batch })
+      if (reply?.quota) {
+        limited++
+        continue
+      }
+      if (reply?.id !== t.id) throw Error(offlineLabel('reportError'))
       ids.add(t.id)
-      setLocal([...ids])
+      downloaded++
+      if (!job.cancelled && activeProfile.current === account?.uid && Date.now() - lastUpdate > 400) {
+        setLocal([...ids])
+        lastUpdate = Date.now()
+      }
     }
+    if (downloaded && activeProfile.current === account?.uid) setLocal([...ids])
+    if (job.cancelled || activeProfile.current !== account?.uid) return
+    if (selection) {
+      setOfflineReport(
+        offlineLabel('offlineSummary', downloaded, selection.skipped, selection.removed) +
+          (limited ? ' ' + offlineLabel('quotaSkipped', limited) : ''),
+      )
+    } else if (limited) throw Error(offlineLabel('limitReached'))
+  }
+  async function updateOffline(job) {
+    const update = await refresh()
+    if (job.cancelled) return
+    const selection = offlineSelection(followed, update.state.data.playlists, update.files)
+    await download(selection.rows, job, selection)
   }
   useEffect(() => {
     setReady(false)
@@ -251,6 +361,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     setAuth(null)
     setListReport('')
     setFileReport('')
+    setUploadQueue(null)
+    setOfflineReport('')
     warn('')
     if (!account?.uid) return
     let live = true
@@ -296,17 +408,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
           }
           if (auto) await attempt(() => upload(job))
           if (syncLists) await attempt(() => exchange(job))
-          if (follow)
-            await attempt(async () => {
-              const update = await refresh()
-              const list = update.state.data.playlists.find((l) => l.id === follow)
-              if (!list) throw Error('Плейлист больше не доступен. Локальные копии сохранены.')
-              const ids = new Set(list.tracks.map((t) => t.fileId))
-              await download(
-                update.files.filter((t) => ids.has(t.id)),
-                job,
-              )
-            })
+          if (follow) await attempt(()=>updateOffline(job))
           if (failures.length) throw Error([...new Set(failures)].join(' '))
         },
         true,
@@ -320,7 +422,11 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       clearInterval(repeat)
       window.removeEventListener('online', synchronize)
     }
-  }, [ready, account?.uid, connected, deviceId, auto, files, follow, paused, syncLists, syncLists && lists])
+  }, [ready, account?.uid, connected, deviceId, auto, files, followed, quota, paused, syncLists, syncLists && lists])
+  useEffect(()=>{
+    setOfflineReport('')
+    if(task.current?.automatic && task.current.transfer) stop()
+  },[followed,quota])
   useEffect(() => {
     setQueueReport(null)
     if (!syncQueue || !ready || !connected || queuePaused) {
@@ -389,8 +495,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       window.removeEventListener('online', tick)
       if (task.current?.queue && task.current.automatic) stop()
     }
-  }, [ready, connected, deviceId, syncQueue, queuePaused, p.playId, p.playing, p.loading, p.queue, p.index,
-    p.playing ? null : p.elapsed])
+  }, [queueView])
   useEffect(() => {
     if (!connected || !receive) return
     let live = true
@@ -399,15 +504,22 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     const check = async () => {
       try {
         const { commands } = await rpc('commands')
-        if (!live) return
-        for (const c of commands) {
-          const current = player.current
-          if (c.action === 'next' || c.action === 'previous') current.step(c.action === 'next' ? 1 : -1)
-          if (
-            (c.action === 'play' && !current.playing && !current.loading) ||
-            (c.action === 'pause' && (current.playing || current.loading))
-          )
-            await current.toggle()
+        for (const [i, { action }] of commands.entries()) {
+          if (!live || activeProfile.current !== account?.uid) return
+          const skip = action === 'next' || action === 'previous'
+          // Consecutive play/pause requests describe one final intent. Direct
+          // output in particular reports its state asynchronously.
+          if (!skip && ['play', 'pause'].includes(commands[i + 1]?.action)) continue
+          const perform = () => {
+            const current = player.current
+            if (skip) return current.step(action === 'next' ? 1 : -1)
+            const running = current.playing || current.loading
+            if ((action === 'play' && !running) || (action === 'pause' && running)) return current.toggle()
+          }
+          // Publish the new slot/loading state before interpreting the next
+          // command. Waiting for the stream here would also delay its Pause.
+          if (i + 1 < commands.length) flushSync(() => { void perform() })
+          else void perform()
         }
         backoff = 4500
       } catch {
@@ -496,7 +608,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     snapshot,
     run,
     busy,
-    stoppable: task.current?.automatic || busy === 'Передача файлов' || busy === 'На устройство' ||
+    stoppable: task.current?.automatic || task.current?.transfer || busy === 'Передача файлов' || busy === 'На устройство' ||
       busy.startsWith(tr('На устройство · ')) || busy.startsWith(tr('Отправка · проверено ')),
     problem,
     stop() {
@@ -511,6 +623,9 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       setRemote(status.cached)
     },
     upload,
+    prepareUpload,
+    uploadQueue,
+    clearUpload:()=>setUploadQueue(null),
     fileReport,
     listReport,
     syncLists,
@@ -526,6 +641,9 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     download,
     auto,
     follow,
+    followed,
+    offlineReport,
+    updateOffline,
     receive,
     reloadProfile,
     auth,
@@ -540,7 +658,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   }
 }
 
-export function CloudPanel({ cloud: c }) {
+export function CloudPanel({ cloud: c, circle }) {
+  const [friends, openFriends] = useState(false)
   const [name, rename] = useState(() => tr('Мой ПК'))
   const [invite, setInvite] = useState('')
   const [query, filter] = useState('')
@@ -690,7 +809,7 @@ export function CloudPanel({ cloud: c }) {
           />
           <p>{tr("Отправляются только добавленные вами записи из «Моих файлов». Убедитесь, что у вас есть права на их хранение в облаке.")}</p>
           {c.fileReport && <p role="status">{c.fileReport}</p>}
-          <Button disabled={!!busy} onClick={() => c.run('Передача файлов', c.upload)}>{tr("Загрузить мои файлы или продолжить")}</Button>
+          <TransferQueue cloud={c}/>
           <Switch
             label={tr("Обмениваться личными плейлистами на этом ПК")}
             value={c.syncLists}
@@ -795,8 +914,12 @@ export function CloudPanel({ cloud: c }) {
                 <Button onClick={() => c.saveList(l.title + tr(' · копия'), l.tracks.map(asTrack))}>{tr("Копировать")}</Button>
               </div>
             ))}
-            <label className="field">{tr("Обновлять офлайн")}<Choice value={c.follow} onChange={(e) => change({ personalList: e.target.value })}>
+            <label className="field">{tr("Обновлять офлайн")}<Choice value={c.follow} onChange={(e) => {
+              const primary=e.target.value
+              change({ personalList: primary, personalLists:primary?c.followed.slice(1).filter(id=>id!==primary):[] })
+            }}>
                 <option value="">{tr("Не загружать")}</option>
+                {!!c.follow && !snapshot.data.playlists.some(l=>l.id===c.follow) && <option value={c.follow}>{offlineLabel('noList')}</option>}
                 {snapshot.data.playlists.map((l) => (
                   <option key={l.id} value={l.id}>
                     {l.title}
@@ -805,6 +928,7 @@ export function CloudPanel({ cloud: c }) {
               </Choice>
             </label>
             <small>{tr("Сохраняются только личные аудиофайлы. Позиции из каталога требуют подключения.")}</small>
+            {c.follow && <FollowLists cloud={c}/>}
           </details>
           <details>
             <summary>{tr("Резервные копии облака · ")}{c.copies.length}</summary>
@@ -822,6 +946,14 @@ export function CloudPanel({ cloud: c }) {
             ))}
           </details>
         </>
+      )}
+      {connected && info && circle && (
+        <details className="circleContainer" onToggle={e=>openFriends(e.currentTarget.open)}>
+          <summary>{tr('Друзья и общие записи')}</summary>
+          {friends && <Suspense fallback={<p role="status">{tr('Загрузка…')}</p>}>
+            <FriendCircle key={account.uid} {...circle} p={c.p} />
+          </Suspense>}
+        </details>
       )}
       {connected && info && (
         <details>

@@ -10,15 +10,11 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #ffffff57, 0 1px 2px #0006;
-  background: conic-gradient(from 25deg, transparent, #fff7, transparent 33%, transparent 58%, #fff8, transparent), var(--wax, #111);
+  box-shadow: inset 3px 2px 3px #fff5, inset -2px -2px 3px #1117, 0 0 0 1px #fff3;
+  background: var(--wax, #111);
 }
-[data-finish=graphite] { --wax: #454545; --grooves: #424242 0, #505050 1.4px, #343434 2px, #525252 2.5px; }
-[data-finish=silver] { --wax: #adadad; --grooves: #acacac 0, #b9b9b9 1.4px, #919191 2px, #ccc 2.5px; }
-.discPlatter[data-finish=silver]::before {
-  opacity: .63;
-  background: conic-gradient(from 25deg, #555, #fff 11%, #ddd 14%, #888 20%, #444 35%, #fff 43%, #999 49%, #555 56%, #fff 62%, #ccc 68%, #555 82%, #fff 92%, #555);
-}
+[data-finish=graphite] { --wax: #454545; }
+[data-finish=silver] { --wax: #adadad; }
 .roomInfo .turntable {
   width: min(100%, 58vh, max(225px, 125vh - 570px));
   aspect-ratio: 5 / 4;
@@ -34,9 +30,8 @@
   aspect-ratio: 5 / 4;
   position: relative;
   display: block;
-  background: radial-gradient(ellipse closest-side at 38% 50%, #bbbbbb15, transparent);
 }
-.discPlatter, .discLabel, .discPlatter::before, .discPlatter::after {
+.discPlatter, .discLabel, .discPlatter::after {
   border-radius: 50%;
   position: absolute;
   display: grid;
@@ -47,19 +42,13 @@
   top: 5.5%;
   width: 71.2%;
   aspect-ratio: 1;
-  background:
-    repeating-radial-gradient(circle closest-side, var(--grooves, #151515 0, #181818 0.62%, #050505 0.86%, #282828 1%)),
-    var(--wax, #111);
+  /* Fixed grooves and reflections from scripts/render-vinyl-textures.mjs. */
+  background: var(--wax, #111) url('./vinyl/black.webp') center / 100% 100%;
   box-shadow: inset 0 0 0 2px #0e0e0e, 0 0 0 1px #888, 0 0 0 3px #111, 0 0 0 4px #8885,
     0 3px 0 6px #050505, 0 14px 28px #000b;
 }
-.discPlatter::before {
-  content: '';
-  inset: 0;
-  background: conic-gradient(from 25deg, transparent, #fffe 10%, #ffffff59 13%, transparent 16%, transparent 33%, #ffffff87 42%, transparent 45%, transparent 51%, #fff8 59%, #fff3 63%, transparent 68%, transparent 84%, #fffa 92%, transparent);
-  opacity: .43;
-  mask-image: radial-gradient(closest-side, transparent 33%, black 70%, #000e 98%, transparent 100%);
-}
+.discPlatter[data-finish=graphite] { background-image: url('./vinyl/graphite.webp'); }
+.discPlatter[data-finish=silver] { background-image: url('./vinyl/silver.webp'); }
 .discLabel {
   inset: 34%;
   background: linear-gradient(145deg, #eee, #aaa 60%, #dedede);
@@ -90,8 +79,8 @@
 .discPlatter::after {
   content: '';
   inset: 48.5%;
-  background: radial-gradient(circle at 30% 25%, #fff, #888 43%, #333 80%);
-  box-shadow: 0 1px 2px 2px #000a;
+  background: #aaa;
+  box-shadow: inset 1px 1px 2px #fff, inset -1px -1px 2px #111, 0 1px 2px 2px #000a;
 }
 .tonearm {
   position: absolute;
@@ -101,12 +90,19 @@
   pointer-events: none;
   filter: drop-shadow(2px 4px 3px #000a);
 }
-.deckArm { transform-origin: 430px 66px; transition: transform .38s linear; }
+.tonearm > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Keep the pivot at (430,66). Rotating a separate, tightly bounded surface
+   avoids repainting the full filtered SVG on every frame. */
+.tonearm > .deckArm {
+  inset: 4% auto auto 74%;
+  width: 60%;
+  height: 25%;
+  transform-origin: 20% 50%;
+}
+.turntable[data-spin=off]:not([data-static]) .deckArm { transition: transform .16s ease; }
 @keyframes platterRotation { to { transform: rotate(1turn); } }
-.turntable[data-static] .deckArm { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .discLabel { animation: none; }
-  .deckArm { transition: none; }
 }
 @container (max-width: 620px) {
   .focus.room .roomBar { gap: 4px; padding: 0 0 0 44px; }

@@ -41,6 +41,24 @@
       <RegistrySearch Id="PreviousDesktop" Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI"
                       Name="Desktop" Type="raw" Bitness="always64" />
     </Property>
+    <Property Id="SAVED_VERSION">
+      <RegistrySearch Id="InstalledPlayerVersion" Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI"
+                      Name="Version" Type="raw" Bitness="always64" />
+    </Property>
+    <!-- A normal install, repair or upgrade NEVER writes to Run. The marker
+         lives in our private key. On complete removal, route only the one
+         Registry table row to the Run key if its quoted value exactly
+         matches this user's fixed launcher. No executable custom action. -->
+    <Property Id="NoctlumeStartupKey" Value="Software\kyomi-ml\noctlume\MSI\Cleanup" />
+    <Property Id="NOCTLUME_REGISTERED_STARTUP" Hidden="yes" Secure="yes">
+      <RegistrySearch Id="ExistingStartupCommand" Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run"
+                      Name="noctlume (MSI)" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="NoctlumeExpectedStartup" Value="&quot;[LocalAppDataFolder]Programs\noctlume MSI\noctlume.exe&quot;"
+                 After="CostFinalize" Sequence="execute" Condition="Installed AND NOT UPGRADINGPRODUCTCODE" />
+    <SetProperty Id="NoctlumeStartupKey" Value="Software\Microsoft\Windows\CurrentVersion\Run"
+                 Before="RemoveRegistryValues" Sequence="execute"
+                 Condition="Installed AND REMOVE = &quot;ALL&quot; AND $Player = 2 AND NOT REINSTALL AND NOT UPGRADINGPRODUCTCODE AND NoctlumeExpectedStartup AND NOCTLUME_REGISTERED_STARTUP = NoctlumeExpectedStartup" />
     <SetProperty Id="MenuChoice" Value="1" Before="CostInitialize"
                  Condition="STARTMENU_SHORTCUT = &quot;1&quot; OR (NOT STARTMENU_SHORTCUT AND (NOT SAVED_CHOICES OR SAVED_MENU = &quot;1&quot;))" />
     <SetProperty Id="DesktopChoice" Value="1" Before="CostInitialize"
@@ -73,6 +91,9 @@
                            Type="string" Value="[ProductVersion]" KeyPath="yes" />
             <RegistryValue Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI" Name="ShortcutChoices"
                            Type="string" Value="1" />
+            <RegistryKey Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI\Cleanup" ForceDeleteOnUninstall="yes" />
+            <RegistryValue Id="StartupOwnership" Root="HKCU" Key="[NoctlumeStartupKey]"
+                           Name="noctlume (MSI)" Type="string" Value="[ProductVersion]" />
             <RemoveFolder Id="RemoveNoctlumeDir" Directory="NoctlumeDir" On="uninstall" />
           </Component>
         </Directory>

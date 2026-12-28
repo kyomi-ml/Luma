@@ -68,6 +68,27 @@
   height: 100%;
   text-align: left;
 }
+.lyricView { position: relative; padding-bottom: 36px; }
+.lyricView .lyrics { position: relative; overscroll-behavior: contain; }
+.lyricView .lyrics:has(> button) {
+  scroll-padding-block: 12px;
+  mask-image: linear-gradient(transparent, black 12px, black calc(100% - 12px), transparent);
+}
+.lyricView .returnLine {
+  position: absolute;
+  inset: auto 0 0 auto;
+  max-width: 100%;
+  margin: 0;
+}
+.focus.room .lyricView .lyrics { max-height: 100%; }
+.inspectorScroll:has(.lyricView) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+.inspectorScroll .lyricView { flex: 1; min-height: 0; }
+.inspectorScroll .lyricView .lyrics { height: 100%; overflow: auto; }
 .comparison {
   border-top: 1px solid var(--line);
   margin-top: 16px;

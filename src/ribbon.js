@@ -27,18 +27,25 @@ void main(){color=dye;}`
 export function createRibbon(canvas) {
   const gl = canvas.getContext('webgl2', {
     alpha: true,
-    preserveDrawingBuffer: false,
+    // On the main thread the glass can sample this canvas between two frames.
+    // An OffscreenCanvas already exposes its last presented frame to the DOM.
+    preserveDrawingBuffer: typeof document !== 'undefined',
     antialias: true,
     depth: false,
     stencil: false,
   })
   if (!gl) return null
   const program = gl.createProgram()
+  if (!program) return null
   for (const [type, src] of [
     [gl.VERTEX_SHADER, vertex],
     [gl.FRAGMENT_SHADER, fragment],
   ]) {
     const shader = gl.createShader(type)
+    if (!shader) {
+      gl.deleteProgram(program)
+      return null
+    }
     gl.shaderSource(shader, src)
     gl.compileShader(shader)
     gl.attachShader(program, shader)
@@ -57,8 +64,8 @@ export function createRibbon(canvas) {
     thickness = gl.getUniformLocation(program, 'thickness')
   return {
     resize(w, h) {
-      canvas.width = w
-      canvas.height = h
+      if (canvas.width !== w) canvas.width = w
+      if (canvas.height !== h) canvas.height = h
       gl.viewport(0, 0, w, h)
       gl.uniform1f(thickness, Math.max(2.4 / h, 0.006))
     },

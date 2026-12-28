@@ -72,8 +72,10 @@ button:not(:disabled) {
     color 0.14s,
     translate 0.18s var(--ease);
 }
-button:not(:disabled):active {
-  scale: 0.968;
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active {
+    scale: 0.968;
+  }
 }
 button:focus-visible,
 input:focus-visible,
@@ -230,7 +232,9 @@ dialog,
 .fabric {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  /* The sidebar's glass is the shell's ::before at -1. A later sibling
+     on that same layer would paint bright folds over both glass and tint. */
+  z-index: -3;
   background: #000 url('/hub/silver.webp') center/cover no-repeat;
   opacity: 0.72;
   pointer-events: none;
@@ -592,7 +596,7 @@ main > h2 {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: scale 0.32s var(--ease);
+  transition: transform 0.25s var(--ease);
 }
 .artButton > span + span {
   position: absolute;
@@ -642,9 +646,6 @@ main > h2 {
 .gridArt button {
   text-align: left;
 }
-.gridArt button:hover {
-  translate: 0 -2px;
-}
 .gridArt .cover {
   width: 100%;
   border-radius: 15px;
@@ -654,9 +655,6 @@ main > h2 {
 .gridArt .artist,
 .heading .artist {
   border-radius: 50%;
-}
-.gridArt .cover:hover img {
-  scale: 1.03;
 }
 .gridArt strong {
   font-size: 15px;
@@ -725,9 +723,6 @@ footer {
   width: 42px;
   height: 42px;
   border-radius: 50%;
-}
-.mainPlay:enabled:hover {
-  scale: 1.05;
 }
 .mainPlay .lucide-play {
   translate: 1px;
@@ -807,14 +802,11 @@ input[type='checkbox']:before {
   height: 19px;
   width: 19px;
   border-radius: 50%;
-  background: linear-gradient(145deg, #fff, #bcbcbc);
-  transition: translate 0.18s var(--ease);
-}
-input[type='checkbox']:checked {
-  background: linear-gradient(135deg, #999, #616161);
+  background: #fff;
+  transition: transform 0.18s var(--ease);
 }
 input[type='checkbox']:checked:before {
-  translate: 18px;
+  transform: translateX(18px);
 }
 select,
 dialog input:not([type]),
@@ -984,18 +976,6 @@ dialog form {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  dialog[open],
-  .toast {
-    animation: enter 0.2s var(--ease);
-  }
-  @keyframes enter {
-    from {
-      opacity: 0;
-      transform: translateY(7px) scale(0.985);
-    }
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1195,12 +1175,19 @@ aside nav:first-child {
 }
 @media (prefers-reduced-motion: no-preference) {
   main {
-    animation: slideIn 0.3s var(--ease);
+    /* Keep the scrollport, saved row and focus coordinates stationary. */
+    animation: pageIn 0.15s var(--ease);
   }
-  @keyframes slideIn {
-    from {
-      transform: translateY(7px);
-    }
+  @keyframes pageIn {
+    from { opacity: 0.86; }
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .mainPlay:enabled:hover {
+    scale: 1.05;
+  }
+  .gridArt .cover:hover img {
+    transform: scale(1.03);
   }
   .gridArt button:enabled:hover {
     translate: 0 -4px;

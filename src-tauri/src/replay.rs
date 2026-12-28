@@ -16,6 +16,63 @@ fn valid_card(bytes: &[u8]) -> bool {
         && tauri::image::Image::from_bytes(bytes).is_ok()
 }
 
+// A top-down, 32 bpp BI_RGB DIB lets older Windows programs paste the opaque card.
+// Prefer the original PNG in programs that support it.
+fn card_dib(width: i32, height: i32, rgba: &[u8]) -> Vec<u8> {
+    let mut dib = Vec::with_capacity(rgba.len() + 40);
+    for field in [
+        40,
+        width,
+        -height,
+        (32 << 16) | 1,
+        0,
+        rgba.len() as i32,
+        0,
+        0,
+        0,
+        0,
+    ] {
+        dib.extend_from_slice(&field.to_le_bytes());
+    }
+    for pixel in rgba.chunks_exact(4) {
+        dib.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+    }
+    dib
+}
+
+#[tauri::command]
+pub async fn copy_replay(window: WebviewWindow, request: Request<'_>) -> Result<bool, String> {
+    if window.label() != "main" {
+        return Err("Недоступно".into());
+    }
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Нужна карточка PNG".into());
+    };
+    if bytes.len() > MAX_BYTES {
+        return Err("Слишком большая карточка".into());
+    }
+    let bytes = bytes.to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        use clipboard_win::{Clipboard, formats, raw, register_format};
+        if !valid_card(&bytes) {
+            return Err("Не удалось проверить карточку".to_string());
+        }
+        let image =
+            tauri::image::Image::from_bytes(&bytes).map_err(|_| "Не удалось открыть карточку")?;
+        let dib = card_dib(1080, 1350, image.rgba());
+        let Some(png) = register_format("PNG") else {
+            return Ok(false);
+        };
+        let Ok(_clipboard) = Clipboard::new_attempts(5) else {
+            return Ok(false);
+        };
+        Ok(raw::set(png.get(), &bytes).is_ok()
+            && raw::set_without_clear(formats::CF_DIB, &dib).is_ok())
+    })
+    .await
+    .map_err(|_| "Не удалось скопировать карточку".to_string())?
+}
+
 // Only the main window supplies pixels. The OS picker owns the destination.
 #[tauri::command]
 pub async fn export_replay(window: WebviewWindow, request: Request<'_>) -> Result<bool, String> {
@@ -53,6 +110,14 @@ pub async fn export_replay(window: WebviewWindow, request: Request<'_>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn card_copy_retains_rows_and_converts_to_bgr() {
+        let dib = card_dib(1, 2, &[1, 2, 3, 255, 4, 5, 6, 255]);
+        assert_eq!(&dib[8..12], &(-2i32).to_le_bytes());
+        assert_eq!(&dib[12..16], &[1, 0, 32, 0]);
+        assert_eq!(&dib[40..], &[3, 2, 1, 255, 6, 5, 4, 255]);
+    }
 
     #[test]
     fn card_checks_dimensions_and_decodes_pixels() {

@@ -371,11 +371,10 @@ main > h2 {
   border-radius: 13px;
   box-shadow: 0 5px 16px #0003;
 }
-.shelfGrid .cover img {
-  transition: transform 0.32s var(--ease);
-}
-.shelfGrid button:hover img {
-  transform: scale(1.055);
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .shelfGrid button:hover img {
+    transform: scale(1.055);
+  }
 }
 .shelfGrid strong,
 .shelfGrid small {
@@ -862,13 +861,15 @@ footer .tools .icon.active {
 }
 input[type='checkbox'] {
   background: #6c6c6c59;
+  box-shadow: inset 0 1px 1px #ffffff2b, inset 0 -1px 1px #0002;
 }
 input[type='checkbox']:checked {
-  background: linear-gradient(180deg, #f7f7f7, #a2a2a2);
+  background: #d3d3d3;
   border-color: #d7d7d7;
+  box-shadow: inset 0 1px 1px #fffa, inset 0 -1px 1px #0003;
 }
 input[type='checkbox']:checked:before {
-  background: linear-gradient(145deg, #454545, #101010);
+  background: #242424;
   box-shadow:
     inset 0 1px 1px #fff3,
     0 1px 2px #0005;

@@ -21,6 +21,8 @@ export async function launch(test, opts = {}) {
     WEBVIEW2_USER_DATA_FOLDER: join(root, 'web'),
   }
   if (opts.defaultDir) delete env.WEBVIEW2_USER_DATA_FOLDER
+  if (opts.blockWidgetNetwork)
+    env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --host-resolver-rules="MAP *.soundcloud.com ~NOTFOUND, MAP *.sndcdn.com ~NOTFOUND"'
   if (opts.fixed)
     env.WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = resolve(
       '.cache/v05/edge/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.78.x64',

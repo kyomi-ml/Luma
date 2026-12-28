@@ -19,8 +19,9 @@ function bridge() {
     people: [],
   }
   const state = { settings }
-  const native = mode === 'manual' || mode === 'auto' || mode === 'fail'
-  if (mode === 'auto') Object.assign(settings, { repo: 'kyomi-ml/noctlume', autoInstall: true })
+  const native = ['manual', 'fail', 'retry', 'leave'].includes(mode) || mode.startsWith('auto')
+  const restarted = mode === 'retry' && sessionStorage.getItem('mock-updated') === 'done'
+  if (mode.startsWith('auto')) Object.assign(settings, { repo: 'kyomi-ml/noctlume', autoInstall: true })
   let emit
   const test = (window.test = {
     online: mode !== 'broken',
@@ -30,6 +31,10 @@ function bridge() {
     retries: 0,
     timers: 0,
     polls: 0,
+    statusReads: [],
+    profileFailures: mode === 'retry' && !restarted ? 3 : 0,
+    pollFailures: 0,
+    detach: () => emit('account', { uid: '202' }),
     exit: () => emit('request-close'),
     actions: [],
     status: { supported: true, phase: 'idle' },
@@ -95,6 +100,19 @@ function bridge() {
                 resolve({ update: true, latest: '50.0.1', sha256: 'a'.repeat(64), size: 2 ** 25 })
             })
           case 'updateStatus':
+            test.statusReads.push(args[0] || 'poll')
+            if (args[0] === 'profileReady' && test.profileFailures > 0) {
+              test.profileFailures--
+              throw Error('Synthetic busy')
+            }
+            if (!args.length && test.pollFailures > 0) {
+              test.pollFailures--
+              throw Error('Synthetic transient')
+            }
+            if (restarted && args[0] === 'profileReady') {
+              await new Promise(resolve => { test.finishVerification = resolve })
+              return { supported: true, phase: 'updated', version: '50.0.1', profileVerified: true }
+            }
             return native ? structuredClone(test.status) : null
           case 'updateDownload':
             test.actions.push([name, ...args])
@@ -106,6 +124,10 @@ function bridge() {
             return structuredClone(test.status)
           case 'updateInstall':
             test.actions.push([name, ...args])
+            if (mode === 'retry') {
+              await new Promise(resolve => { test.finishInstall = resolve })
+              sessionStorage.setItem('mock-updated', 'done')
+            }
             return { supported: true, phase: 'installing' }
           case 'exitAfterSave':
           case 'showSaveError':
@@ -149,6 +171,73 @@ try {
   const nav = page.locator('.prefsNav nav')
   const body = page.locator('.prefBody')
   const cloud = page.locator('.personalCloud')
+  const settings = button('Настройки', page.locator('aside .bottom'))
+  const toStorage = async () => {
+    await settings.click()
+    await button('Хранилище', nav).click()
+  }
+  const statusReads = () => page.evaluate(() => window.test.statusReads)
+  await page.goto(origin + '/?ru-retry')
+  await toStorage()
+  const retry = button('Повторить', body)
+  await retry.waitFor()
+  await page.waitForTimeout(600)
+  assert.deepEqual(await statusReads(), ['profileReady', 'profileReady', 'profileReady'])
+  await retry.click()
+  await button('Проверить обновления').click()
+  await page.evaluate(() => { window.test.pollFailures = 4 })
+  await button('Скачать обновление').click()
+  await page.evaluate(() => { window.test.status.phase = 'ready' })
+  await retry.waitFor()
+  assert.equal(await body.getByRole('progressbar', { name: 'Загрузка MSI' }).count(), 0)
+  assert.deepEqual(await statusReads(), [...Array(4).fill('profileReady'), ...Array(3).fill('poll')])
+  await retry.click()
+  const restart = button('Установить и перезапустить')
+  await restart.waitFor()
+  assert.deepEqual(await statusReads(), [...Array(4).fill('profileReady'), ...Array(5).fill('poll')])
+  await restart.evaluate(el => {
+    el.click()
+    el.click()
+    window.test.exit()
+  })
+  await page.waitForFunction(() => !!window.test.finishInstall)
+  await page.evaluate(() => window.test.finishInstall())
+  await page.waitForFunction(() => window.test.actions.includes('exitAfterSave'))
+  assert.deepEqual(await page.evaluate(() => window.test.actions), [
+    ['updateDownload', '50.0.1'], 'checkpoint', ['updateInstall', '50.0.1', true], 'exitAfterSave',
+  ])
+  await page.reload()
+  await page.waitForFunction(() => !!window.test.finishVerification)
+  await settings.focus()
+  await page.evaluate(() => window.test.finishVerification())
+  await page.locator('.toast').filter({ hasText: 'Установлена версия 50.0.1' }).waitFor()
+  assert.ok(await settings.evaluate(el => document.activeElement === el), 'Confirmation must preserve keyboard focus')
+  await toStorage()
+  await body.getByText('Профиль и медиатека открылись успешно.', { exact: true }).waitFor()
+  assert.deepEqual(await statusReads(), ['profileReady'])
+  console.log('PASS bounded status retries, single simulated MSI install, restart verification and focus')
+
+  await page.goto(origin + '/?ru-leave')
+  await toStorage()
+  await button('Проверить обновления').click()
+  await page.evaluate(() => { window.test.pollFailures = 6 })
+  await button('Скачать обновление').click()
+  await page.waitForFunction(() => window.test.statusReads.includes('poll'))
+  await button('Отменить загрузку').click()
+  await body.getByText('Загрузка отменена').waitFor()
+  await page.waitForTimeout(850)
+  assert.deepEqual(await statusReads(), ['profileReady', 'poll'])
+  await button('Скачать обновление').click()
+  await page.waitForFunction(() => window.test.statusReads.length === 3)
+  await page.evaluate(() => {
+    window.test.failSave = true
+    window.test.detach()
+  })
+  await page.getByText('Не удалось сохранить изменения профиля').waitFor()
+  await page.waitForTimeout(850)
+  assert.deepEqual(await statusReads(), ['profileReady', 'poll', 'poll'])
+  console.log('PASS cancellation and detached profile stop pending update status retries')
+
   await page.goto(origin + '/?ru-broken')
   await page.getByText('Как сохранить медиатеку').click()
   await button('Открыть папку профиля').click()
@@ -231,13 +320,13 @@ try {
   }
   for (const language of ['ru', 'en']) {
     selectLanguage(language)
-    for (const mode of ['manual', 'fail', 'auto']) {
+    for (const mode of ['manual', 'fail', 'auto', 'autolate', 'autopending']) {
       await page.goto(origin + '/?' + language + '-' + mode)
       await button('Настройки', page.locator('aside .bottom')).click()
       await button('Хранилище', nav).click()
       const auto = body.getByRole('switch', { name: tr('Загружать автоматически и устанавливать при выходе') })
-      assert.equal(await auto.isChecked(), mode === 'auto')
-      if (mode !== 'auto') {
+      assert.equal(await auto.isChecked(), mode.startsWith('auto'))
+      if (!mode.startsWith('auto')) {
         await button('Проверить обновления').click()
         await button('Скачать обновление').click()
         await button('Отменить загрузку').click()
@@ -251,6 +340,17 @@ try {
       const progress = body.getByRole('progressbar', { name: tr('Загрузка MSI') })
       await progress.waitFor()
       assert.equal(await progress.getAttribute('value'), '25')
+      if (mode === 'autolate' || mode === 'autopending') {
+        // Verification can finish in the last half-second between two UI polls.
+        await page.evaluate((ready) => {
+          window.test.status.phase = ready ? 'ready' : 'verifying'
+          window.test.exit()
+        }, mode === 'autolate')
+        await page.waitForFunction(() => window.test.actions.includes('exitAfterSave'))
+        assert.deepEqual(await page.evaluate(() => window.test.actions.filter((x) => x[0] === 'updateInstall')),
+          mode === 'autolate' ? [['updateInstall', '50.0.1', false]] : [])
+        continue
+      }
       await button('Интерфейс', nav).click()
       await page.evaluate(() => { window.test.status.phase = 'ready' })
       await button('Хранилище', nav).click()

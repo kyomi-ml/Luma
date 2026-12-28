@@ -1,5 +1,5 @@
 import { Choice } from './Choice'
-import { tr } from './uiText.mjs'
+import { tr, uiLocale } from './uiText.mjs'
 import { useMemo, useState, useRef, useLayoutEffect } from 'react'
 import {
   ArrowDown,
@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   AudioLines,
+  Compass,
   Eye,
   EyeOff,
   GripVertical,
@@ -19,6 +20,7 @@ import {
   UserRound,
   FolderPlus,
   Radio,
+  X,
 } from 'lucide-react'
 import { Button, IconButton as Icon } from './panels'
 import { Wave } from './graphics'
@@ -29,7 +31,19 @@ import { engine, unique } from './player'
 import { SenseStrip, ReplayStrip } from './HomeListening'
 import { HomeStart, LayoutTransfer } from './HomeStart'
 import { defaultLayout, names, pages } from './homeLayout.mjs'
+import { Discover } from './Discover'
+import { discoverText as text } from './discoveryText.mjs'
 export { defaultLayout, layoutOf } from './homeLayout.mjs'
+
+function releaseDate(album) {
+  if (album.releaseDate) {
+    const date = new Date(album.releaseDate)
+    if (Number.isFinite(date.getTime())) return date.toLocaleDateString(uiLocale(), { timeZone: 'UTC' })
+  }
+  if (album.year) return album.year
+  if (Number.isFinite(album.foundAt)) return text('found') + ' · ' + new Date(album.foundAt).toLocaleDateString(uiLocale())
+  return ''
+}
 
 export function Customize({ value, change, save, cancel }) {
   const move = (id, to) => {
@@ -182,7 +196,19 @@ export function Home({
   Cover,
   TrackRows,
   focus,
+  preview = false,
+  canPreview,
+  liked,
+  like,
+  openArtist,
+  notice,
 }) {
+  const [discovery, setDiscovery] = useState(false)
+  const trigger = useRef()
+  const closeDiscovery = () => {
+    setDiscovery(false)
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }))
+  }
   const recent = useMemo(() => unique(p.history.filter((t) => !t.failed)).slice(0, 24), [p.history])
   const repeat = useMemo(() => {
     const counts = new Map()
@@ -237,17 +263,29 @@ export function Home({
         />
       </div>
     ),
-    wave: (
+    wave: discovery ? (
+      <Discover
+        key={String(account?.uid) + String(settings.privateMode)}
+        {...{ p, account, chart, files, canPreview, liked, like, openArtist, show, change, settings, notice, Cover }}
+        close={closeDiscovery}
+      />
+    ) : (
       <section className="hero nocturne">
         <div className="stardust" />
         <div className="eclipse" />
-        <Wave playing={p.playing} motion={movement} engine={engine} eco={settings.eco === true} />
+        {!preview && <Wave playing={p.playing} motion={movement} engine={engine} eco={settings.eco === true} />}
         <div className="heroText">
           <div className="eyebrow">
             <AudioLines />
             {account ? tr("Для вас · Яндекс Музыка") : tr("По мотивам чарта")}
           </div>
           <h2>{tr("Моя волна")}</h2>
+          {p.wave && p.active && (
+            <div className="waveNow">
+              <Cover item={p.active} />
+              <small>{text(p.loading ? 'searching' : p.playing ? 'playing' : 'paused')} · {p.active.title} · {p.active.artist}</small>
+            </div>
+          )}
           <div className="hrow">
             <Button primary icon={p.wave && p.playing ? Pause : Play} onClick={() => startWave()}>
               {p.wave && p.playing ? tr("Пауза") : p.wave ? tr("Продолжить") : tr("Слушать")}
@@ -264,6 +302,11 @@ export function Home({
             </button>
           </div>
         </div>
+        <button data-glass-host="" ref={trigger} className="timedMix discoverLaunch" title={text('open')}
+          onClick={() => canPreview ? setDiscovery(true) : notice(text('blocked'))}>
+          <GlassLayer material="clear" tint={0.35} blur={3} backdrop=".hero" />
+          <Compass /><span>{text('open')}</span>
+        </button>
         <button data-glass-host="" className="timedMix" title={tr("Микс на время")} onClick={openMix}>
           <GlassLayer material="clear" tint={0.35} blur={3} backdrop=".hero" />
           <Timer />{tr("Микс на время")}</button>
@@ -273,7 +316,7 @@ export function Home({
       <SenseStrip {...{ settings, show, change, p, localIndex, source, Cover }} />
     ),
     replay: p.journal.length > 0 && !settings.privateMode && (
-      <ReplayStrip journal={p.journal} playing={p.playing} show={show} />
+      <ReplayStrip journal={p.journal} playing={p.playing} show={show} settings={settings} change={change} />
     ),
     recent: recent.length > 0 && (
       <Shelf
@@ -307,9 +350,15 @@ export function Home({
           <button onClick={() => experience.checkArtists()}>{tr("Проверить")}</button>
         </div>
         {experience.alerts.map((a) => (
-          <button key={a.id} onClick={() => go(a)}>
-            {a.artist} · {a.title}
-          </button>
+          <div className="releaseEntry" key={a.id}>
+            <button onClick={() => go(a)} className="hrow grow">
+              <Cover item={a} />
+              <div className="names grow"><strong>{a.title}</strong><small>{a.artist}</small></div>
+              <small>{releaseDate(a)}</small>
+            </button>
+            <Icon icon={X} title={text('hide') + ' · ' + a.title}
+              onClick={() => experience.setAlerts(rows => rows.filter(row => row.id !== a.id))} />
+          </div>
         ))}
         {!!experience.alerts.length && <button onClick={() => experience.setAlerts([])}>{tr("Прочитано")}</button>}
       </section>
@@ -338,7 +387,8 @@ export function Home({
       </section>
     ),
   }
-  const active = layout.order.filter((k) => !layout.hidden.includes(k) && blocks[k])
+  const active = layout.order.filter((k) => !layout.hidden.includes(k) && blocks[k] &&
+    (!preview || !['replay', 'sense', 'releases'].includes(k)))
   return (
     <div className="homeView">
       {heading}
@@ -351,8 +401,8 @@ export function Home({
           }}
         />
       )}
-      {!!widgets.length && <HomeWidgets rows={widgets} go={go} />}
-      {active.map((k) => (
+      {!preview && !!widgets.length && <HomeWidgets rows={widgets} go={go} />}
+      {(preview ? active.slice(0, 3) : active).map((k) => (
         <div key={k} className={'block block-' + k}>
           {blocks[k]}
         </div>

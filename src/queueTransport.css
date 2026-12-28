@@ -1,0 +1,54 @@
+.transportStatus {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 11px;
+  color: var(--muted);
+}
+.transportStatus > span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.transportStatus > button {
+  color: var(--text, inherit);
+  font: inherit;
+  font-weight: 600;
+  flex: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.queueActions {
+  margin-block: 6px 12px;
+  font-size: 12px;
+}
+.queueActions summary {
+  padding: 6px 2px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.queueActions .link {
+  display: block;
+  min-height: 28px;
+  text-align: left;
+  font-size: inherit;
+}
+.queueActions .field {
+  margin-top: 6px;
+}
+.qRow .queueMark {
+  color: var(--muted);
+  margin-inline-start: 4px;
+  vertical-align: middle;
+}
+.qRow[data-insert='above'] {
+  box-shadow: inset 0 2px var(--muted);
+}
+.qRow[data-insert='below'] {
+  box-shadow: inset 0 -2px var(--muted);
+}
+.qRow button[draggable='true'] .cover {
+  pointer-events: none;
+}

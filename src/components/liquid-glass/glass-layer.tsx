@@ -44,7 +44,7 @@
 
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 
-import { drawAround, drawDom } from './dom-snapshot'
+import { drawAround, drawDom, proceduralCanvases } from './dom-snapshot'
 import {
   BUD,
   DESIGN_HEIGHT,
@@ -54,6 +54,7 @@ import {
   clamp,
   cohesionSoftness,
   getGlassEngine,
+  onGlassEngine,
   lerp,
   mixRgb,
   rgbCss,
@@ -464,6 +465,32 @@ export function GlassReveal({ word, shown, keep = false, children }: { word: Rea
   )
 }
 
+function subscribe(notify: () => void) {
+  const background = document.querySelector<HTMLCanvasElement>('.fabric canvas')
+  // Creating another context while the background worker compiles can make
+  // getContext wait for the worker. Keep the CSS controls usable in that gap.
+  if (!background || background.hidden || proceduralCanvases.has(background) || getGlassEngine()) return onGlassEngine(notify)
+  let release: (() => void) | undefined
+  const start = () => {
+    clearTimeout(deadline)
+    document.removeEventListener('fabric-ready', start)
+    release = onGlassEngine(notify)
+    notify()
+  }
+  const deadline = window.setTimeout(start, 1500)
+  document.addEventListener('fabric-ready', start)
+  return () => {
+    clearTimeout(deadline)
+    document.removeEventListener('fabric-ready', start)
+    release?.()
+  }
+}
+const skip = () => () => {}
+export function useGlassEngine(disabled: boolean) {
+  const engine = useSyncExternalStore(disabled ? skip : subscribe, getGlassEngine, getGlassEngine)
+  return disabled ? null : engine
+}
+
 /** The roots whose glass is being followed. */
 const followed = new WeakSet<Element>()
 /**
@@ -556,11 +583,11 @@ export function GlassLayer({
     pulseRef.current?.()
   }, [pulse])
 
+  const engine = useGlassEngine(!!disabled)
   useEffect(() => {
     const canvas = canvasRef.current
     const host = canvas?.parentElement
     const ctx = canvas?.getContext('2d')
-    const engine = disabled ? null : getGlassEngine()
     if (!canvas || !host || !ctx || !engine) return
 
     const clear = material === 'clear'
@@ -753,6 +780,9 @@ export function GlassLayer({
         return a || b || c || d || e || greeting || nodding || nodDue || bend > 0 || fading || (clear && live && view.visible)
       },
       lens: (refresh) => {
+        // A fixed hover lens may keep its old bounding box while hidden.
+        // IntersectionObserver still reports it on screen in that state.
+        if (host.style.visibility === 'hidden') return null
         if (refresh) {
           w = host.offsetWidth
           h = host.offsetHeight
@@ -1321,7 +1351,7 @@ export function GlassLayer({
       nodRef.current = null
       unlit()
     }
-  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, disabled, swell, pull])
+  }, [material, backdrop, live, roomX, roomY, fixedWidth, except, trigger, engine, swell, pull])
 
   return (
     <>

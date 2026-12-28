@@ -1,0 +1,287 @@
+/* Keep the line area stable when the countdown or return control appears. */
+.lyricView {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lyricView > .lyrics {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.lyricView .lyricToolbar,
+.lyricMarkers,
+.lyricWorkspace .ltRow,
+.lyricWorkspace .ltGroup,
+.lyricWorkspace .ltTransport {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 10px;
+}
+.lyricMarkers {
+  flex-wrap: wrap;
+  margin-block: 10px;
+}
+.lyricMarkers select.noctChoice {
+  max-width: 100%;
+}
+.lyricView .lyricToolbar > select.noctChoice {
+  max-width: 48%;
+  min-height: 30px;
+  padding: 5px 10px;
+}
+.lyricView .lyricToolbar .link,
+.lyricMarkers .link {
+  font-size: 13px;
+  gap: 7px;
+  min-height: 30px;
+  color: var(--muted);
+}
+.lyricView .lyricToolbar .link:hover,
+.lyricMarkers .link:hover {
+  color: var(--ink);
+}
+.lyricView .lyricToolbar svg,
+.lyricMarkers .link svg {
+  width: 16px;
+}
+.lyricView .lyricCountdown {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lyricView .lyrics .lyricSection {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  margin: 20px 0 7px;
+}
+.lyrics .current:has(.lyricWord) {
+  color: #b6b6b6;
+}
+.lyrics button > span {
+  transition: color 100ms linear;
+}
+.lyrics .lyricWord {
+  color: white;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.17em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyrics button > span {
+    transition: none;
+  }
+}
+dialog.wide:has(.lyricWorkspace) {
+  width: min(720px, 100vw - 42px);
+  max-height: calc(100dvh - 34px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  text-align: left;
+}
+dialog.wide:has(.lyricWorkspace) .dialogBody {
+  padding: 17px 22px 18px;
+}
+dialog.wide:has(.lyricWorkspace) .dialogBody > .section {
+  margin-bottom: 12px;
+}
+.lyricWorkspace {
+  display: flex;
+  flex-direction: column;
+  height: min(520px, 100dvh - 132px);
+  min-height: 300px;
+  gap: 12px;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+.lyricWorkspace :is(input:not([type='range'], [type='file'], [type='checkbox']), textarea) {
+  user-select: text;
+  min-width: 0;
+  background: #10101096;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+  border-radius: var(--control);
+  font: inherit;
+}
+.lyricWorkspace :is(input, textarea):focus-visible {
+  outline: 1px solid #ffffffbe;
+  outline-offset: 1px;
+}
+.lyricWorkspace :is(.ltRow, .ltGroup) > button:not(.link, .ltJump),
+.lyricWorkspace .ltTop > [role='radiogroup'] {
+  flex-shrink: 0;
+}
+.lyricWorkspace button[data-glass-host] {
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+.lyricWorkspace output {
+  min-width: 64px;
+  text-align: center;
+}
+.lyricWorkspace .ltRow .link {
+  font-size: 13px;
+  white-space: normal;
+  text-align: left;
+}
+.lyricWorkspace .ltPage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-height: 0;
+  margin-inline: -5px;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.lyricWorkspace .ltPage .lyricView {
+  flex: 1 1 auto;
+  min-height: 130px;
+  padding-bottom: 28px;
+}
+.lyricWorkspace .ltPage .lyricView > .lyrics {
+  height: auto;
+  font-size: 18px;
+}
+.lyricWorkspace .ltGroup {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.lyricWorkspace .ltTop > strong {
+  min-width: 0;
+  text-align: right;
+}
+.lyricWorkspace .ltRow > label:not(.field) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lyricWorkspace .ltGroup .icon {
+  width: 32px;
+  height: 32px;
+}
+.lyricWorkspace .ltTransport {
+  padding-top: 10px;
+  border-top: 1px solid var(--hair);
+}
+.lyricWorkspace .ltTransport input[type='range'],
+.lyricWorkspace .ltRow input[type='text'] {
+  flex: 1 1 auto;
+}
+.lyricWorkspace .ltTransport .icon {
+  background: #ffffff0f;
+}
+.lyricWorkspace .ltTransport [aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px #ffffff93;
+}
+.lyricWorkspace textarea {
+  flex: 1 1 auto;
+  min-height: 105px;
+  resize: none;
+  line-height: 1.55;
+  overscroll-behavior: contain;
+}
+.lyricWorkspace .ltSample,
+.lyricWorkspace .ltPreview {
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 12px;
+  font: inherit;
+  border-radius: 14px;
+  border: 1px solid var(--hair);
+  background: #17171787;
+  max-height: 140px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.lyricWorkspace .ltPreview {
+  display: block;
+  min-height: 48px;
+  max-height: 72px;
+  font-weight: 570;
+  font-size: 16px;
+  user-select: text;
+}
+.lyricWorkspace .ltMarkers {
+  display: flex;
+  flex-direction: column;
+  min-height: 100px;
+  flex: 1 1 auto;
+  overflow: auto;
+  border: 1px solid var(--hair);
+  border-radius: 14px;
+  padding: 6px;
+  background: #10101060;
+  overscroll-behavior: contain;
+}
+.lyricWorkspace .ltMarkers > :is(strong, small) {
+  margin: 8px;
+}
+.lyricWorkspace .ltJump {
+  display: flex;
+  align-items: center;
+  flex: 1 0 auto;
+  gap: 14px;
+  text-align: left;
+  border-radius: var(--control);
+  padding: 8px 10px;
+  min-height: 35px;
+  max-width: 100%;
+  flex-grow: 0;
+  overflow-wrap: anywhere;
+}
+.lyricWorkspace .ltRow > .ltJump {
+  flex: 1 1 auto;
+}
+.lyricWorkspace .ltJump:hover {
+  background: #ffffff11;
+}
+.lyricWorkspace .ltJump:focus-visible {
+  outline-offset: -2px;
+}
+.lyricWorkspace .ltJump small {
+  flex-shrink: 0;
+}
+.lyricWorkspace [role='alert'] {
+  color: white;
+}
+@media (max-height: 665px) {
+  .lyricWorkspace {
+    gap: 8px;
+  }
+  .lyricWorkspace .ltPage {
+    gap: 7px;
+  }
+  .lyricWorkspace .ltTransport {
+    padding-top: 7px;
+  }
+  .lyricWorkspace .ltPage .field {
+    min-height: 36px;
+  }
+}
+@media (max-width: 670px) {
+  .lyricWorkspace :is(.ltRow, .ltGroup, .ltTransport, .ltRow > label) {
+    flex-wrap: wrap;
+  }
+  .lyricWorkspace .ltTop > strong {
+    display: none;
+  }
+  .lyricWorkspace .ltPage .ltRow {
+    flex-shrink: 0;
+  }
+}

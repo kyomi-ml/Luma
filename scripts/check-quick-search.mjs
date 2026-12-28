@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict'
+import { playlistFileSource } from '../src/playlistSources.mjs'
+import {
+  collectTop,
+  findTop,
+  makeEntry,
+  oneTypo,
+  parseMusicLink,
+  sensitiveText,
+  searchTerms,
+  updateHistory,
+  recentQueries,
+} from '../src/quickSearch.mjs'
+
+const songs = [
+  ['Кинотеатр', 'Артист'],
+  ['Фонари', 'Кино'],
+  ['Кино', 'Тест'],
+  ['Kino', 'No. 4'],
+  ['Граница', 'Группа'],
+  ['Other', 'Test', 'Street Lights'],
+]
+const ids = (q) => findTop(songs, q).map((hit) => hit.i)
+assert.deepEqual(ids('кино').slice(0, 4), [2, 1, 0, 3])
+assert.deepEqual(ids('kino').slice(0, 4), [3, 2, 1, 0])
+assert.ok(ids('rbyj').includes(2))
+assert.deepEqual(ids('грнаица'), [4])
+assert.ok(ids('lights street').includes(5))
+assert.equal(oneTypo('ааа', 'ааб'), false)
+for (const [a, b] of [
+  ['abcdef', 'abcdf'],
+  ['abcd', 'acbd'],
+  ['abcd', 'abxcd'],
+  ['kiro', 'kino'],
+])
+  assert.equal(oneTypo(a, b), true)
+assert.equal(oneTypo('abcde', 'abxdey'), false)
+assert.equal(ids('фы').length, 0)
+assert.deepEqual(ids('!'), [])
+assert.deepEqual(parseMusicLink('https://music.yandex.ru/album/42/track/77?source=copy'), {
+  kind: 'track',
+  id: '77',
+})
+assert.deepEqual(parseMusicLink('https://music.yandex.com/artist/1'), { kind: 'artist', id: '1' })
+for (const bad of [
+  'https://music.yandex.ru.evil/track/1',
+  'https://music.yandex.ru@localhost/track/1',
+  'https://music.yandex.ru/track/1/secret',
+  'file:///c:/user/a',
+  'https://music.yandex.ru/track/0',
+  'access_token=secret',
+  'example.org/p?secret=a',
+  'D:\\music',
+  'ftp://site',
+  'www.example.org',
+]) {
+  assert.equal(parseMusicLink(bad), undefined)
+  assert.ok(sensitiveText(bad), bad)
+  assert.deepEqual(updateHistory([], 'Все', bad), [])
+}
+let list = []
+for (let i = 0; i < 34; i++) list = updateHistory(list, 'На устройстве', String(i))
+assert.equal(list.length, 30)
+list = updateHistory(list, 'Яндекс', 'Other')
+list = updateHistory(list, 'Все', 'Other')
+assert.deepEqual(recentQueries(list, 'Яндекс'), [{ text: 'Other', source: 'Яндекс' }])
+assert.equal(updateHistory(list, 'Яндекс', 'other', true).length, 29)
+assert.equal(updateHistory(list, 'Яндекс', '> Music'), list)
+assert.equal(updateHistory(list, 'SoundCloud', 'Private'), list)
+if (process.argv.includes('--large')) {
+  const started = performance.now()
+  const rows = Array.from({ length: 100000 }, (_, i) =>
+    makeEntry('Track ' + i, 'User ' + (i % 1350), 'Album ' + (i % 2000)),
+  )
+  rows.push(makeEntry('Кино', 'Тест', 'Лето'))
+  const queried = performance.now()
+  for (const q of ['кино', 'rbyj', 'kino', 'киоп', 'Track 99563', 'User 735']) {
+    const start = performance.now()
+    const hits = collectTop(rows, searchTerms(q))
+    if (q === 'Track 99563') assert.equal(hits[0].i, 99563)
+    if (['кино', 'rbyj', 'kino'].includes(q)) assert.equal(hits[0].i, 100000)
+    assert.ok(hits.length <= 8)
+    console.log(q, 'query ms', Math.round(performance.now() - start))
+  }
+  console.log(
+    '100001 rows, build ms',
+    Math.round(queried - started),
+    'heap MiB',
+    Math.round(process.memoryUsage().heapUsed / 2 ** 20),
+  )
+}
+console.log('PASS command search, language, rank, one edit, private links and history scope')
+for (const value of [
+  'Cookie: key=placeholder',
+  'Bearer placeholder',
+  'sessionid=placeholder',
+  'api_key=placeholder',
+  'Authorization: Basic placeholder',
+  'signature=test',
+  'ПАРОЛЬ=test',
+  'x — apiKey: value',
+  'Set-Cookie: x=1',
+  'ａｐｉ＿ｋｅｙ＝sample',
+  'sessi\u200bonId=123',
+]) {
+  assert.equal(sensitiveText(value), true)
+  assert.deepEqual(updateHistory([], 'Все', value), [])
+  assert.deepEqual(recentQueries([{ source: 'Все', text: value }], 'Все'), [])
+}
+for (const value of ['AC/DC', 'Rock & Roll', 'Cookie', 'Key to the City', 'Basic Instinct', 'Password']) {
+  assert.equal(sensitiveText(value), false)
+}
+
+for (const [source, url] of [
+  ['spotify', 'https://open.spotify.com/intl-ru/playlist/ABcd?si=discard'],
+  ['apple', 'https://music.apple.com/us/playlist/name/pl.u-123'],
+  ['youtube', 'https://www.youtube.com/watch?v=abc&list=PL_sample'],
+  ['vk', 'https://vk.ru/audio_playlist-12_21'],
+  ['yandex', 'https://music.yandex.ru/users/sample/playlists/999'],
+  ['soundcloud', 'https://soundcloud.com/example/sets/example'],
+]) {
+  assert.equal(playlistFileSource(url), source)
+  assert.ok(sensitiveText(url))
+}
+for (const url of [
+  'https://music.youtube.com/playlist?list=',
+  'https://vk.ru.evil.invalid/audio_playlist-12_21',
+  'https://open.spotify.com@external.invalid/playlist/x',
+  'https://sample@open.spotify.com/playlist/y',
+  'https://music.apple.com/us/album/123',
+  'file:///playlist',
+  'https://open.spotify.com/playlist/a\nhttps://open.spotify.com/playlist/b',
+  'unknown',
+  123,
+]) assert.equal(playlistFileSource(url), undefined)

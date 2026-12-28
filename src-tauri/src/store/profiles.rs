@@ -6,6 +6,8 @@ use super::*;
 mod backups;
 #[path = "library.rs"]
 mod library;
+#[path = "replay_stats.rs"]
+mod replay_stats;
 #[path = "search.rs"]
 mod search;
 
@@ -439,6 +441,46 @@ impl Hub {
         let tx = c.transaction()?;
         let result = match cmd {
             "storageRead" => state(&tx)?,
+            "ownedRecording" => {
+                if request["epoch"].as_u64() != Some(self.epoch) {
+                    return Err("obsolete recording request".into());
+                }
+                let key = request["value"]["file"].as_str().ok_or("missing file")?;
+                let (path, entry): (String, String) = tx.query_row(
+                    "SELECT location.path, entry.value
+                    FROM json_each((SELECT data FROM device.device_values WHERE key='files')) AS entry
+                    JOIN device.locations AS location ON location.key=json_extract(entry.value,'$.file')
+                    WHERE entry.type='object' AND location.owner=? AND location.key=?
+                    AND json_type(entry.value,'$.digest')='text' LIMIT 1",
+                    params![owner,key],
+                    |row| Ok((row.get(0)?,row.get(1)?)),
+                )?;
+                let track: Value = serde_json::from_str(&entry)?;
+                let edit: Option<String> = tx.query_row(
+                    "SELECT e.value FROM json_each((SELECT value FROM profile_values WHERE key='fileTags')) AS e
+                    WHERE e.key=? AND json_extract(e.value,'$.digest')=?",
+                    params![key,track["digest"].as_str().ok_or("missing digest")?],
+                    |row| row.get(0)
+                ).optional()?;
+                let tags: Value = match edit {
+                    Some(raw) => serde_json::from_str(&raw)?,
+                    None => Value::Null,
+                };
+                let art = if let Some(key) = track["cover"]
+                    .as_str()
+                    .and_then(|u| u.strip_prefix("nm://app/files/art-"))
+                {
+                    tx.query_row(
+                        "SELECT path FROM device.locations WHERE key=?",
+                        [format!("art-{key}")],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()?
+                } else {
+                    None
+                };
+                json!({"path":path, "track":track, "tags":tags["patch"], "art":art})
+            }
             "searchLocal" => {
                 if request["epoch"].as_u64() != Some(self.epoch) {
                     return Err("obsolete reader".into());
@@ -492,15 +534,20 @@ impl Hub {
                         .iter()
                         .any(|t| t["file"].as_str().is_some_and(|f| !f.starts_with("cloud-")))
                 });
+                if needs_owners
+                    || matches!(
+                        request["op"].as_str(),
+                        Some("syncPlaylists" | "owned" | "upload")
+                    )
+                {
+                    search::index_files(&tx)?;
+                }
                 if request["op"] == "syncPlaylists" || needs_owners {
                     // Use one verified SQLite snapshot. No renderer-provided list,
                     // digest or file path is authoritative for automatic exchange.
                     let mut q = tx.prepare(
-                        "SELECT location.key, json_extract(entry.value,'$.digest')
-                         FROM json_each((SELECT data FROM device.device_values WHERE key='files')) AS entry
-                         JOIN device.locations AS location ON location.key=json_extract(entry.value,'$.file')
-                         WHERE entry.type='object' AND location.owner=?
-                         AND json_type(entry.value,'$.digest')='text'",
+                        "SELECT key,digest FROM device.locations JOIN temp.library_files USING(key)
+                         WHERE owner=? AND digest IS NOT NULL",
                     )?;
                     let owned = q
                         .query_map([owner], |r| {
@@ -513,7 +560,10 @@ impl Hub {
                     }
                 }
                 if request["op"] == "owned" {
-                    let mut q = tx.prepare("SELECT key FROM device.locations WHERE owner=?")?;
+                    let mut q = tx.prepare(
+                        "SELECT key FROM device.locations JOIN temp.library_files USING(key)
+                         WHERE owner=?",
+                    )?;
                     let keys = q
                         .query_map([owner], |r| r.get::<_, String>(0))?
                         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -521,12 +571,13 @@ impl Hub {
                 }
                 if request["op"] == "upload" {
                     let key = request["key"].as_str().ok_or("missing key")?;
-                    let path: String = tx.query_row(
-                        "SELECT path FROM device.locations WHERE owner=? AND key=?",
+                    let (path, digest): (String, Option<String>) = tx.query_row(
+                        "SELECT path,digest FROM device.locations JOIN temp.library_files USING(key)
+                         WHERE owner=? AND key=?",
                         params![owner, key],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get(1)?)),
                     )?;
-                    context["source"] = json!({"key":key,"path":path});
+                    context["source"] = json!({"key":key,"path":path,"digest":digest});
                 }
                 context
             }
@@ -551,18 +602,7 @@ impl Hub {
                 }
                 paths
             }
-            "listenSummary" => {
-                let from = request["from"].as_i64().ok_or("period start")?;
-                let to = request["to"].as_i64().ok_or("period end")?;
-                if from >= to {
-                    return Err("invalid period".into());
-                }
-                let (played,first):(i64,Option<i64>)=tx.query_row(
-                    "SELECT COALESCE(SUM(MIN(started_ms+played_ms,?2)-MAX(started_ms,?1)),0), MIN(started_ms)
-                    FROM listen_intervals WHERE started_ms<?2 AND started_ms+played_ms>?1 AND played_ms>0",
-                    params![from,to],|r|Ok((r.get(0)?,r.get(1)?)))?;
-                json!({"ms":played,"since":first})
-            }
+            "listenSummary" => replay_stats::summary(&tx, &request, self.epoch)?,
             _ => {
                 if request["epoch"].as_u64() != Some(self.epoch) {
                     return Err("obsolete writer".into());

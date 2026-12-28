@@ -72,7 +72,7 @@ fn local() -> Result<PathBuf> {
         .filter(|p| p.is_absolute() && ordinary(p, true))
         .ok_or("unsupported")
 }
-fn launcher(version: &str) -> Result<PathBuf> {
+pub(super) fn launcher(version: &str) -> Result<PathBuf> {
     let programs = local()?.join("Programs");
     let folder = programs.join("noctlume MSI");
     let file = folder.join("noctlume.exe");
@@ -304,9 +304,7 @@ fn small(url: &str, limit: u64, job: u64) -> Result<Vec<u8>> {
     })?;
     Ok(bytes)
 }
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
+use crate::hex;
 fn digest(asset: &Value) -> Result<String> {
     asset["digest"]
         .as_str()
@@ -405,6 +403,23 @@ fn previous_result(v: &str, result: &str) -> Value {
         _ => status(true, "error", v, "installer"),
     }
 }
+fn pending_result(v: &str, result: &str) -> Value {
+    let mut pending = previous_result(v, result);
+    if pending["phase"] == "updated" {
+        pending["phase"] = json!("confirming");
+    }
+    pending
+}
+
+fn confirm_profile(value: &mut Value) -> bool {
+    if value["phase"] == "confirming" && value["version"] == VERSION {
+        value["phase"] = json!("updated");
+        value["profileVerified"] = json!(true);
+        return true;
+    }
+    false
+}
+
 fn state() -> &'static Mutex<State> {
     STATE.get_or_init(|| {
         let supported = launcher(VERSION).is_ok();
@@ -420,9 +435,14 @@ fn state() -> &'static Mutex<State> {
                 && let Some((v, result)) = s.split_once(' ')
                 && valid_version(v).is_some()
             {
-                initial = previous_result(v, result);
+                initial = pending_result(v, result);
             }
-            let _ = fs::remove_file(path);
+            // A successful MSI exit alone does not confirm the user's library.
+            // Keep the marker available across failed starts until the renderer
+            // has mounted after the database and bindings have both loaded.
+            if initial["phase"] != "confirming" {
+                let _ = fs::remove_file(path);
+            }
         }
         Mutex::new(State {
             status: initial,
@@ -532,13 +552,16 @@ fn download(job: u64, v: &str) -> Result<()> {
 fn command(name: &str, v: &str, restart: bool) -> Result<Value> {
     let mut state = state().lock().map_err(|_| "busy")?;
     if name == "updateStatus" {
+        if v == "profileReady" && confirm_profile(&mut state.status) {
+            clear_result();
+        }
         return Ok(state.status.clone());
     }
     if state.status["supported"] != true {
         return Ok(status(false, "error", v, "unsupported"));
     }
     let phase = state.status["phase"].as_str().unwrap_or("");
-    if phase == "installing" {
+    if matches!(phase, "installing" | "confirming") {
         return Ok(state.status.clone());
     }
     if name == "updateCancel" {
@@ -690,7 +713,7 @@ fn parent() -> Result<OwnedHandle> {
         }
         let process = OwnedHandle::from_raw_handle(raw);
         if QueryFullProcessImageNameW(raw, 0, buf.as_mut_ptr(), &mut n) == 0
-            || PathBuf::from(OsString::from_wide(&buf[..n as usize]))
+            || Path::new(&OsString::from_wide(&buf[..n as usize]))
                 != env::current_exe().map_err(|_| "installer")?
         {
             return Err("installer");
@@ -771,16 +794,17 @@ fn run_helper() -> Result<()> {
     drop(lock);
     let _ = fs::remove_file(&path);
     let _ = save_result(&dir, v, result.err().unwrap_or("ok"));
-    if data["restart"] == true && result != Err("restart") && ordinary(&old, false) {
-        if Command::new(old)
+    if data["restart"] == true
+        && result != Err("restart")
+        && ordinary(&old, false)
+        && Command::new(old)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()
             .is_err()
-        {
-            let _ = save_result(&dir, v, "restart");
-            return Err("restart");
-        }
+    {
+        let _ = save_result(&dir, v, "restart");
+        return Err("restart");
     }
     result
 }
@@ -809,6 +833,21 @@ pub fn helper() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_shell_profile_confirmation_requires_matching_installed_version() {
+        let mut pending = pending_result(VERSION, "ok");
+        assert_eq!(pending["phase"], "confirming");
+        assert!(confirm_profile(&mut pending));
+        assert_eq!(pending["profileVerified"], true);
+        assert!(!confirm_profile(&mut pending));
+        for mut failed in [
+            pending_result("3.1.0", "ok"),
+            pending_result(VERSION, "installer"),
+        ] {
+            assert!(!confirm_profile(&mut failed));
+            assert_eq!(failed["phase"], "error");
+        }
+    }
     #[test]
     fn stable_newer_only() {
         for old in [

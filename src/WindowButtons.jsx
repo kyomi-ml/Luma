@@ -12,7 +12,11 @@ export function WindowButtons() {
     const buttons = [...group.children]
     const reduced = matchMedia('(prefers-reduced-motion: reduce)')
     const radius = 52
-    let bounds, frame, x, y, near = false
+    let bounds,
+      frame,
+      x,
+      y,
+      near = false
     function clear() {
       if (!near) return
       cancelAnimationFrame(frame)
@@ -26,6 +30,7 @@ export function WindowButtons() {
     }
     function paint() {
       frame = null
+      if (!bounds) return
       // The hit targets stay fixed, so the enlarged discs never feed back into the distance.
       const { left, top, width, height } = bounds
       for (const [i, button] of buttons.entries()) {
@@ -33,19 +38,30 @@ export function WindowButtons() {
         const dy = y - top - height / 2
         const t = Math.max(0, 1 - Math.hypot(dx, dy) / radius)
         const scale = 1 + 0.4 * t * t * (3 - 2 * t)
-        button.style.setProperty('--dot-scale', scale.toFixed(3))
+        const value = scale.toFixed(3)
+        if (button.style.getPropertyValue('--dot-scale') !== value)
+          button.style.setProperty('--dot-scale', value)
       }
     }
     function move(event) {
-      if (event.pointerType === 'touch' || reduced.matches || !document.hasFocus()) return
+      if (
+        event.pointerType === 'touch' ||
+        reduced.matches ||
+        !document.hasFocus() ||
+        document.documentElement.hasAttribute('data-window-zoom')
+      )
+        return
       x = event.clientX
       y = event.clientY
       // Measure just once per layout. Distant movements schedule no work.
       bounds ??= group.getBoundingClientRect()
       if (
-        x > bounds.right + radius || y > bounds.bottom + radius ||
-        x < bounds.left - radius || y < bounds.top - radius
-      ) return clear()
+        x > bounds.right + radius ||
+        y > bounds.bottom + radius ||
+        x < bounds.left - radius ||
+        y < bounds.top - radius
+      )
+        return clear()
       near = true
       frame ??= requestAnimationFrame(paint)
     }
@@ -54,6 +70,7 @@ export function WindowButtons() {
     reduced.addEventListener('change', reset)
     window.addEventListener('pointermove', move, { passive: true })
     window.addEventListener('resize', reset)
+    window.addEventListener('window-zoom-start', reset)
     window.addEventListener('blur', reset)
     window.addEventListener('pointercancel', reset)
     document.documentElement.addEventListener('pointerleave', reset)
@@ -63,6 +80,7 @@ export function WindowButtons() {
       reduced.removeEventListener('change', reset)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('resize', reset)
+      window.removeEventListener('window-zoom-start', reset)
       window.removeEventListener('blur', reset)
       window.removeEventListener('pointercancel', reset)
       document.documentElement.removeEventListener('pointerleave', reset)
@@ -106,18 +124,40 @@ export function WindowButtons() {
     await call('window', e.altKey && !full ? 'max' : 'toggleFullscreen')
   }
   return (
-    <div className="windowBtns" ref={controls} role="group" aria-label={tr("Управление окном")} data-active={active}>
-      <button className="stop" aria-label={tr("Закрыть")} title={tr("Закрыть")} onClick={() => call('window', 'close')}>
+    <div
+      className="windowBtns"
+      ref={controls}
+      role="group"
+      aria-label={tr('Управление окном')}
+      data-active={active}
+    >
+      <button
+        className="stop"
+        aria-label={tr('Закрыть')}
+        title={tr('Закрыть')}
+        onClick={() => call('window', 'close')}
+      >
         <svg viewBox="0 0 12 12" aria-hidden="true">
           <path d="m3.45 3.45 5.1 5.1m0-5.1-5.1 5.1" />
         </svg>
       </button>
-      <button className="hide" aria-label={tr("Свернуть")} title={tr("Свернуть")} onClick={() => call('window', 'min')}>
+      <button
+        className="hide"
+        aria-label={tr('Свернуть')}
+        title={tr('Свернуть')}
+        onClick={() => call('window', 'min')}
+      >
         <svg viewBox="0 0 12 12" aria-hidden="true">
           <path d="M2.8 6h6.4" />
         </svg>
       </button>
-      <button className="expand" title={tr(title)} aria-label={tr(title)} aria-pressed={full} onClick={expand}>
+      <button
+        className="expand"
+        title={tr(title)}
+        aria-label={tr(title)}
+        aria-pressed={full}
+        onClick={expand}
+      >
         <svg viewBox="0 0 12 12" aria-hidden="true">
           {zoom && !full ? (
             <path d="M2.8 6h6.4M6 2.8v6.4" />

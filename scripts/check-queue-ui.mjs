@@ -114,7 +114,7 @@ function installBridge(language) {
   }
 }
 
-async function check(browser, language) {
+async function check(browser, language, seekTrial = false) {
   const en = language === 'en'
   const context = await browser.newContext({
     viewport: { width: en ? 980 : 1330, height: 820 },
@@ -191,8 +191,39 @@ async function check(browser, language) {
     assert(writes[0].time >= 8 && writes[0].time < 33, 'The track must resume at the saved seek point')
     const success = cloud.getByText(en ? /Playback position saved to the cloud/ : /Позиция сохранена в облаке/)
     await success.waitFor()
-    await page.evaluate(() => { window.fixture.failSync = true })
+    if (seekTrial) {
+      const progress = page.locator('.centerPlayer .waveSeek input')
+      for (const second of [4, 17, 7]) {
+        await progress.evaluate((slider, value) => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(value))
+          slider.dispatchEvent(new Event('input', { bubbles: true }))
+        }, second)
+        assert.equal(await success.isVisible(), false, 'A playing seek must invalidate the previous acknowledgement')
+      }
+      assert.equal(await page.evaluate(() => window.fixture.writes.length), 1)
+      await success.waitFor()
+      const sent = await page.evaluate(() => window.fixture.writes)
+      assert.equal(sent.length, 2, 'One write for a burst of seeks')
+      assert.equal(sent[1].position, 1)
+      assert(sent[1].time >= 7 && sent[1].time < 17, 'Publish from the last seek, including ordinary playback progress')
+      assert.deepEqual(errors, [])
+      console.log('PASS playing seeks invalidate immediately and debounce into one fresh cloud checkpoint')
+      return
+    }
+    await page.evaluate(() => {
+      window.fixture.failSync = true
+      // Capture the first DOM commit. Checking only after the click can miss
+      // an outdated acknowledgement cleared by a later passive effect.
+      const control = document.querySelector('.centerPlayer .mainPlay')
+      const cloud = document.querySelector('.personalCloud')
+      const observer = new MutationObserver(() => {
+        window.fixture.stalePause = /Позиция сохранена в облаке|Playback position saved to the cloud/.test(cloud.textContent)
+        observer.disconnect()
+      })
+      observer.observe(control, { attributes: true, attributeFilter: ['aria-label'] })
+    })
     await button(page.locator('.centerPlayer'), en ? 'Pause' : 'Пауза').click()
+    assert.equal(await page.evaluate(() => window.fixture.stalePause), false, 'First pause commit must clear the old acknowledgement')
     assert.equal(await success.isVisible(), false, 'An earlier success must not confirm a pending pause')
     await cloud.getByText('Synthetic send failed').waitFor()
     assert.equal(await success.isVisible(), false)
@@ -243,6 +274,7 @@ const browser = await chromium.launch({
 })
 try {
   for (const language of ['ru', 'en']) await check(browser, language)
+  await check(browser, 'ru', true)
 } finally {
   await browser.close()
 }

@@ -1,5 +1,9 @@
 import { tr, trStatus } from './uiText.mjs'
 import { SignalPath } from './SignalPath'
+import { MotionControls, PerformanceControls } from './PerformanceControls'
+import { LoudnessSettings, LevelReadout, PlaybackOptions, PreserveAlbum, ClipExport } from './SoundSettings'
+import { EffectDepth, Headroom } from './SoundControls'
+import { soundText as soundLabel } from './soundProfiles.mjs'
 import manifest from '../package.json' with { type: 'json' }
 import { useEffect, useState, useRef } from 'react'
 import {
@@ -29,6 +33,7 @@ import { localContinuation } from './queuePlan.mjs'
 import { WidgetManager } from './Widgets'
 import { sound } from './events'
 import { ReleaseUpdates } from './Updates'
+import { StartupSettings } from './WindowsIntegration'
 import { note } from './analysis.mjs'
 import profiles from './profiles.json'
 const sections = [
@@ -49,14 +54,15 @@ const topic = {
   fx: '8d тональность усиление баса нормализация эхо',
   play: 'очередь позиция переход тишина ритм пауза автосведение автопродолжение свои файлы коллекция каталог',
   look: 'прозрачность анимация фон обложки трей звуки виджеты расширения главная json язык русский английский',
-  eco: 'экономичный режим память',
-  connect: 'горячие клавиши управление телефон discord',
+  eco: 'экономичный режим память батарея диагностика кадры ввод запуск отчёт power saving memory battery diagnostics startup input frames report',
+  connect: 'горячие клавиши управление телефон discord obs last.fm lastfm listenbrainz скробблинг история keyboard shortcuts phone remote history scrobbling',
   data: 'кэш обновления автообновление скачать установить версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub',
 }
 export function SettingsRail({ tab, select, back }) {
   const [query, filter] = useState('')
   const visible = sections.filter(([key, title]) =>
-    (title + ' ' + topic[key] + ' ' + tr(title) + ' ' + tr(topic[key])).toLowerCase().includes(query.trim().toLowerCase()),
+    [title,topic[key],tr(title),tr(topic[key]),key==='look'?'автозапуск запуск windows автозагрузка startup tray sign-in':'']
+      .join(' ').toLowerCase().includes(query.trim().toLowerCase()),
   )
   return (
     <aside className="panel prefsNav">
@@ -162,7 +168,7 @@ function Calibration({ p, notice }) {
     set(list)
     source.current?.stop()
     if (idx === 3) {
-      p.setEq({ ...p.eq, bands: 12, gains: list.flatMap((n) => [n, n, n]) })
+      p.setEq({ ...p.eq, bands: 12, activeGrid: undefined, gains: list.flatMap((n) => [n, n, n]) })
       step(-1)
       notice(tr("Персональная коррекция применена"))
     } else step(idx + 1)
@@ -265,26 +271,20 @@ function Remote({ notice }) {
 }
 function Keys({ settings, change, notice }) {
   const [keys, set] = useState(settings.keys || defaultKeys)
-  return (
-    <>
-      <h3>{tr("Глобальные клавиши")}</h3>
-      <Switch
-        label={tr("Управлять из других приложений")}
-        value={settings.keysOn}
-        onChange={(keysOn) => change({ keysOn })}
-      />
-      {Object.entries(bindNames).map(([k, label]) => (
+  function keyField([k, label]) {
+    return (
         <label key={k} className="field">
-          {label}
+          {tr(label)}
           <input
-            aria-label={label}
+            aria-label={tr(label)}
             className="filter"
+            placeholder={tr('Не назначено')}
             value={keys[k] || ''}
             readOnly
             onKeyDown={(e) => {
               if (e.code === 'Tab') return
               e.preventDefault()
-              if (e.key === 'Backspace') set({ ...keys, [k]: '' })
+              if (e.key === 'Backspace' || e.key === 'Delete') set({ ...keys, [k]: '' })
               else if (
                 (e.altKey || e.ctrlKey || e.metaKey) &&
                 !['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)
@@ -304,10 +304,30 @@ function Keys({ settings, change, notice }) {
             }}
           />
         </label>
-      ))}
+    )
+  }
+  const entries = Object.entries(bindNames)
+  return (
+    <>
+      <h3>{tr("Глобальные клавиши")}</h3>
+      <Switch
+        label={tr("Управлять из других приложений")}
+        value={settings.keysOn}
+        onChange={(keysOn) => change({ keysOn })}
+      />
+      {entries.slice(0, 4).map(keyField)}
+      <details>
+        <summary>{tr('Дополнительные сочетания')}</summary>
+        <p>{tr('Нажмите сочетание с Ctrl, Alt или Win. Backspace убирает назначение.')}</p>
+        {entries.slice(4).map(keyField)}
+        <Button type="button" onClick={() => set(defaultKeys)}>{tr('Вернуть стандартные сочетания')}</Button>
+      </details>
       <Button
         onClick={async () => {
           try {
+            const assigned = Object.values(keys).filter(Boolean)
+            if (new Set(assigned).size !== assigned.length) throw Error(tr('Сочетания должны различаться'))
+            if (assigned.includes('Ctrl+K')) throw Error(tr('Ctrl+K используется для поиска'))
             await call('hotkeys', keys)
             change({ keys, keysOn: true })
             notice(tr("Сочетания настроены"))
@@ -327,7 +347,7 @@ export function Tools({ p, analysis }) {
       <div className="field">
         <span>{info ? (info.bpm || '—') + ' BPM · ' + note(info.key) : tr("Темп и тональность")}</span>
         <Button
-          disabled={!p.duration}
+          disabled={!p.duration || p.loading || !!p.direct}
           onClick={() => {
             if (status) cancel()
             else void analyse()
@@ -337,6 +357,7 @@ export function Tools({ p, analysis }) {
         </Button>
       </div>
       {status && <p role="status">{trStatus(status)}</p>}
+      <LevelReadout info={info} />
       <div className="field">
         <span>{tr("Повтор A–B")}</span>
         <div className="actions hrow">
@@ -352,8 +373,9 @@ export function Tools({ p, analysis }) {
           <button disabled={p.loop.a == null} onClick={() => p.setLoop({})}>{tr("Сброс")}</button>
         </div>
       </div>
+      <ClipExport key={JSON.stringify([p.playId, p.loop.a, p.loop.b])} p={p} />
       <div className="field">{tr("До 24 треков от текущего")}<Button
-          disabled={!p.duration || p.queue.length - p.index < 2 || !!status}
+          disabled={!p.duration || p.loading || !!p.direct || p.queue.length - p.index < 2 || !!status}
           onClick={() => analyse(true)}
         >{tr("Свести очередь")}</Button>
       </div>
@@ -460,16 +482,19 @@ export function Preferences(props) {
             )}
             <Switch label={tr("Объёмный звук 8D")} value={p.eq.orbit} onChange={(x) => patch('orbit', x)} />
             {toggle('Slowed + Reverb', 'slowed')}
+            {s.slowed && <EffectDepth eq={{ ...p.eq, effect: 'Реверберация' }} change={(v) => p.setEq({ ...p.eq, ...v })} />}
             {toggle(tr("Нормализация громкости"), 'normalize')}
             {s.normalize && (
               <label className="field">{tr("Режим нормализации")}<Choice value={s.replayGain || 'adaptive'} onChange={(e) => change({ replayGain: e.target.value })}>
                   <option value="adaptive">{tr("По уровню записи")}</option>
                   <option value="track">{tr("ReplayGain · трек")}</option>
                   <option value="album">{tr("ReplayGain · альбом")}</option>
+                  <option value="lufs">LUFS · {soundLabel('По измерению', 'Measured')}</option>
                 </Choice>
               </label>
             )}
-            <p>{tr("ReplayGain использует теги локальных файлов. Если нет тега альбома, берётся тег трека. Без подходящего тега плеер подстраивается по уровню записи. Усиление ограничено 6 дБ.")}</p>
+            {s.normalize && (s.replayGain === 'lufs' ? <LoudnessSettings settings={s} analysis={analysis} change={change} /> :
+              <p>{tr("ReplayGain использует теги локальных файлов. Если нет тега альбома, берётся тег трека. Без подходящего тега плеер подстраивается по уровню записи. Усиление ограничено 6 дБ.")}</p>)}
             <Switch label={tr("Компрессор динамики")} value={p.eq.level} onChange={(x) => patch('level', x)} />
             <Level
               title={tr("Усиление баса")}
@@ -480,6 +505,7 @@ export function Preferences(props) {
               update={(n) => patch('bass', n)}
               unit=" дБ"
             />
+            <Headroom eq={s.slowed ? { ...p.eq, effect: 'Реверберация' } : p.eq} change={(v) => p.setEq({ ...p.eq, ...v })} />
             <Level
               title={tr("Тональность")}
               min={-12}
@@ -528,9 +554,11 @@ export function Preferences(props) {
               update={(fade) => change({ fade })}
               unit=" с"
             />
+            <PlaybackOptions settings={s} change={change} />
             {toggle(tr("Пропускать тишину по краям"), 'skipSilence')}
             {toggle(tr("Сокращать тихие вступления и концовки"), 'trimLong')}
-            <p>{tr("Для пропуска тишины плеер анализирует всю запись. Это требует дополнительной памяти и трафика.")}</p>
+            <PreserveAlbum p={p} settings={s} change={change} />
+            {(s.trimLong || s.skipSilence) && <p>{tr("Для пропуска тишины плеер анализирует всю запись. Это требует дополнительной памяти и трафика.")}</p>}
             <Tools {...{ p, analysis }} />
           </>
         )}
@@ -545,11 +573,12 @@ export function Preferences(props) {
               </Choice>
             </label>
             {toggle(tr("Снизить прозрачность"), 'solid', false)}
-            {toggle(tr("Анимация серебристого фона"), 'motion')}
+            <MotionControls settings={s} reduced={props.reduced} toggle={toggle} />
             {lookView}
             {toggle(tr("Яркость фона по обложке"), 'tint', true)}
             {toggle(tr("Живые обложки"), 'artMotion', true)}
             {toggle(tr("Сворачивать в трей при закрытии"), 'tray')}
+            <StartupSettings />
             <WidgetManager records={s.homeWidgets} change={change} />
             <h3>{tr("Звуки noctlume")}</h3>
             {toggle(tr("Звуки интерфейса"), 'sounds', false)}
@@ -567,10 +596,7 @@ export function Preferences(props) {
           </>
         )}
         {tab === 'eco' && (
-          <>
-            {toggle(tr("Экономичный режим"), 'eco', false)}
-            <p>{tr("В экономичном режиме фон и волна на главной замирают через четыре секунды без действий. В свёрнутом окне анимации приостанавливаются.")}</p>
-          </>
+          <PerformanceControls settings={s} change={change} resources={props.resources} toggle={toggle} />
         )}
         {tab === 'connect' && (
           <>
@@ -584,6 +610,7 @@ export function Preferences(props) {
             <h3>{tr("Приложение · ")}{manifest.version}</h3>
             {cacheView}
             <ReleaseUpdates updates={props.updates} change={change} />
+            {props.releaseView}
             <h3>{tr("Перенос настроек")}</h3>
             <p>{tr("Эквалайзер, интерфейс и воспроизведение. Данные входа, пути, история и привязки устройств исключены.")}</p>
             <div className="hrow actions">

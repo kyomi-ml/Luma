@@ -3,7 +3,8 @@ import { Plus, Power, Trash2 } from 'lucide-react'
 import { engine } from './player'
 import { Button, IconButton } from './panels'
 import { eqPlan, filters, maxFilters } from './dsp.mjs'
-import { responseAt } from './peq.mjs'
+import { dragPoint, responseAt } from './peq.mjs'
+import { soundText as say } from './soundProfiles.mjs'
 import { tr, uiLocale } from './uiText.mjs'
 import './peq.css'
 
@@ -78,7 +79,9 @@ function Control({ knob, value, index, set }) {
   )
 }
 
-function Response({ plan, rate, focus }) {
+function Response({ plan, rate, rows, selected, select, update, bypass }) {
+  const drag = useRef(null)
+  const [lockedBound, lock] = useState(null)
   const curve = useMemo(() => {
     const limit = Math.min(20000, rate / 2)
     const span = Math.log(limit / 20)
@@ -86,22 +89,64 @@ function Response({ plan, rate, focus }) {
     const points = Array.from({ length: 241 }, (_, i) => 20 * Math.exp((i / 240) * span))
     points.push(...plan.bands.map((band) => band.hz))
     const heights = points.sort((a, b) => a - b).map((hz) => [hz, responseAt(plan.peq, rate, hz)])
-    const bound = Math.max(12, 6 * Math.ceil(Math.max(...heights.map(([, db]) => Math.abs(db))) / 6))
+    const bound = lockedBound ?? Math.max(12, 6 * Math.ceil(Math.max(...heights.map(([, db]) => Math.abs(db))) / 6))
     const y = (db) => 50 - (db * 50) / bound
     const path = heights.map(([hz, db]) => x(hz).toFixed(3) + ',' + y(db).toFixed(3)).join(' ')
     return { x, y, limit, bound, path }
-  }, [plan, rate])
-  const marker = focus.hz < curve.limit
+  }, [plan, rate, lockedBound])
+  function start(e, index) {
+    if (e.button !== 0 || !e.isPrimary || drag.current) return
+    const node = e.currentTarget
+    const rect = node.parentElement.getBoundingClientRect()
+    const point = node.getBoundingClientRect()
+    const others = rows.filter((row, i) => row.enabled !== false && row.hz < rate / 2 && i !== index)
+    drag.current = {
+      id: e.pointerId, index, rect, others, original: rows[index],
+      dx: e.clientX - point.left - point.width / 2,
+      dy: e.clientY - point.top - point.height / 2,
+    }
+    node.setPointerCapture(e.pointerId)
+    select(index)
+    lock(curve.bound)
+  }
+  function move(e) {
+    const d = drag.current
+    if (d?.id !== e.pointerId) return
+    const x = (e.clientX - d.dx - d.rect.left) / d.rect.width
+    const y = (e.clientY - d.dy - d.rect.top) / d.rect.height
+    const next = dragPoint(x, y, curve.bound, rate, d.others)
+    if (next.hz !== rows[d.index].hz || next.db !== rows[d.index].db) update(d.index, next)
+  }
+  function release(e) {
+    if (drag.current?.id !== e.pointerId) return
+    drag.current = null
+    lock(null)
+  }
+  function key(e, i) {
+    const { hz, db } = rows[i]
+    const step = e.shiftKey ? 10 : 1
+    if (e.key === 'Escape' && drag.current) {
+      const { id, original } = drag.current
+      update(i, original)
+      e.currentTarget.releasePointerCapture(id)
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const value = hz + (e.key === 'ArrowRight' ? step : -step)
+      update(i, { hz: Math.max(20, Math.min(20000, Math.ceil(rate / 2) - 1, value)) })
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      const value = Math.round(db * 10) + (e.key === 'ArrowUp' ? step : -step)
+      update(i, { db: Math.min(12, Math.max(-12, value / 10)) })
+    } else if (e.key === 'Home') update(i, { db: 0 })
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const help = say('Тяните точку или нажимайте стрелки. Двойной щелчок сбрасывает усиление.',
+    'Drag or use arrow keys. Double-click to reset gain.')
   return (
-    <div
-      className="peqResponse"
-      role="img"
-      aria-label={
-        tr('Кривая PEQ до предусиления') + ' · ' + plan.peq.length + ' · ' + fmt(rate / 1000) + tr(' кГц')
-      }
-    >
+    <div className="peqResponse">
       <div className="peqPlot">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img"
+          aria-label={tr('Кривая PEQ до предусиления') + ' · ' + plan.peq.length + ' · ' + fmt(rate / 1000) + tr(' кГц')}>
           <path className="peqGrid" d="M0 0 H100 M0 25 H100 M0 50 H100 M0 75 H100 M0 100 H100" />
           {[100, 1000, 10000].map(
             (hz) =>
@@ -114,27 +159,17 @@ function Response({ plan, rate, focus }) {
         </svg>
         <span className="peqTop">+{curve.bound}</span>
         <span className="peqBottom">−{curve.bound}</span>
-        {plan.peq.map(
-          ({ hz }, i) =>
-            hz !== focus.hz && (
-              <i
-                key={i}
-                data-side
-                style={{
-                  left: curve.x(hz) + '%',
-                  top: curve.y(responseAt(plan.peq, rate, hz)) + '%',
-                }}
-              />
-            ),
-        )}
-        {marker && (
-          <i
-            style={{
-              left: curve.x(focus.hz) + '%',
-              top: curve.y(responseAt(plan.peq, rate, focus.hz)) + '%',
-            }}
+        {!bypass && rows.map(({ hz, db, enabled }, i) => enabled !== false && hz < rate / 2 && (
+          <button type="button" className="peqHandle" key={i} title={help} aria-pressed={i === selected}
+            aria-label={tr('Полоса ') + (i + 1) + ' · ' + fmt(hz) + tr(' Гц') + ' · ' + signed(db) + tr(' дБ')}
+            aria-description={help}
+            onFocus={() => select(i)} onClick={() => select(i)} onKeyDown={(e) => key(e, i)}
+            onPointerDown={(e) => start(e, i)} onPointerMove={move}
+            onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
+            onDoubleClick={() => update(i, { db: 0 })}
+            style={{ left: curve.x(hz) + '%', top: curve.y(responseAt(plan.peq, rate, hz)) + '%' }}
           />
-        )}
+        ))}
         {[20, 100, 1000, curve.limit].map((hz) => (
           <span key={hz} className="peqTick" style={{ left: curve.x(hz) + '%' }}>
             {hz < 1000 ? hz : fmt(hz / 1000) + 'k'}
@@ -153,8 +188,9 @@ export function ParametricEQ({ eq, change }) {
   const rows = useMemo(() => filters(eq.peq), [eq.peq])
   const index = Math.min(selected, Math.max(0, rows.length - 1))
   const current = rows[index]
-  const set = (key, value) =>
-    change({ peq: filters(rows.map((row, i) => (i === index ? { ...row, [key]: value } : row))) })
+  const update = (target, patch) =>
+    change({ peq: filters(rows.map((row, i) => (i === target ? { ...row, ...patch } : row))) })
+  const set = (key, value) => update(index, { [key]: value })
   const nextHz = [1000, 120, 4000, 60, 350, 10000].find((hz) => !rows.some((row) => row.hz === hz))
   const rate = engine.diagnostics()?.rate || 48000
   const plan = useMemo(() => eqPlan(eq, rate), [eq, rate])
@@ -194,7 +230,7 @@ export function ParametricEQ({ eq, change }) {
                   {eq.peqBypass ? tr('Вернуть PEQ') : tr('Без PEQ')}
                 </Button>
               </div>
-              <Response plan={plan} rate={rate} focus={current} />
+              <Response {...{ plan, rate, rows, update, select }} selected={index} bypass={eq.peqBypass} />
             </>
           )}
           <div className="peqBands">

@@ -55,9 +55,19 @@ export function sameAlbum(a, b) {
   return !!a.album && a.album === b.album && !!a.artist && a.artist === b.artist
 }
 
+export function albumEdgeKey(track) {
+  if (track?.albumId) return 'id:' + String(track.albumId)
+  return track?.album && track.artist ? JSON.stringify([track.artist, track.album]) : ''
+}
+
+export function keepsAlbumEdges(track, settings) {
+  const key = albumEdgeKey(track)
+  return !!key && Array.isArray(settings.keepAlbumEdges) && settings.keepAlbumEdges.includes(key)
+}
+
 export function mediaWindow(t, s, analyses) {
   const length = Number.isFinite(t?.seconds) && t.seconds > 0 ? t.seconds : 0
-  const data = (s.trimLong || s.skipSilence) && analyses?.[marker(t)]
+  const data = (s.trimLong || s.skipSilence) && !keepsAlbumEdges(t, s) && analyses?.[marker(t)]
   const from = s.trimLong ? data?.intro : data?.first
   const to = s.trimLong ? data?.outro : data?.last
   const start = from > 0.5 && from < length ? from : 0
@@ -68,10 +78,10 @@ export function mediaWindow(t, s, analyses) {
 // Seconds on the wall clock, shared between the queue planner and actual audio transport.
 export function transitionSeconds(s, left, right, analyses, beatFade = 5) {
   if (!left || !right || (left.seconds > 0 && left.seconds <= 8)) return 0
+  if ((s.gapless || s.adaptiveTransition) && sameAlbum(left, right)) return 0
   const fade = Math.max(0, Math.min(8, Number(s.fade) || 0))
   let overlap = s.autoDJ ? beatFade : s.gapless ? Math.max(0.38, fade) : fade
   if (s.adaptiveTransition) {
-    if (sameAlbum(left, right)) return 0
     const a = tempo(left, analyses),
       b = tempo(right, analyses)
     const beats = a && b && Math.abs(a - b) > Math.min(a, b) * 0.15 ? 2 : 8

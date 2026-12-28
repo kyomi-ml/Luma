@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { call, saved } from './player'
+import { artistReleases } from './discoveryPlan.mjs'
+import { useLyricLibrary, useLyricOverlay } from './lyricLibrary'
 import { defaultKeys } from './preferences.mjs'
+import { windowHidden } from './windowMotion'
 export const releaseRepo = 'kyomi-ml/noctlume'
 // A blank repository used to mean local-only checks. Keep that opt-out on upgrade.
 export const automaticUpdates = (settings) =>
@@ -38,12 +41,13 @@ const mapping = {
   Импорт: 'import_file',
   'Выйти из просмотра': 'fullscreen_exit',
 }
-export function useExperience(settings, p, notice) {
+export function useExperience(settings, p, notice, change) {
   soundOptions = settings
   const current = useRef()
   current.current = { settings, p, notice }
-  const [hidden, setHidden] = useState(document.hidden)
+  const [hidden, setHidden] = useState(windowHidden)
   const [overlay, setOverlay] = useState(false)
+  const lyrics = useLyricLibrary(p, settings, notice, change)
   const [follow, setFollow] = saved('following', {})
   const [alerts, setAlerts] = saved('news', [])
   useEffect(() => {
@@ -67,16 +71,18 @@ export function useExperience(settings, p, notice) {
                 : mapping[name] || 'glass_soft'
       if (effect) sound(effect)
     }
-    const show = () => setHidden(document.hidden)
+    const show = () => setHidden(windowHidden())
     const keys = (e) => {
       if (e.key === 'Escape') sound('dialog_close')
     }
     const handle = window.music.events((event, data) => {
+      if (event === 'window-suspended') show()
       if (event === 'overlayClosed') setOverlay(false)
       if (event === 'sound') sound(data)
       if (event === 'remoteExpired') notice('Срок работы пульта истёк')
     })
     document.addEventListener('visibilitychange', show)
+    show()
     document.addEventListener('click', onClick, true)
     document.addEventListener('keydown', keys)
     sound('app_open')
@@ -88,11 +94,7 @@ export function useExperience(settings, p, notice) {
       try {
         const device = await call('device').catch(() => ({ id: '', name: 'Нет устройства' }))
         if (device.id !== prior) {
-          const { settings, p } = current.current
-          if (prior && settings.pauseDisconnect && p.playing) {
-            p.toggle()
-            notice('Смена устройства · пауза')
-          }
+          const { p } = current.current
           prior = device.id
           p.setDevice(device)
         }
@@ -122,60 +124,27 @@ export function useExperience(settings, p, notice) {
       call('hotkeys', {}).catch(() => {})
     }
   }, [settings.keysOn, settings.keys])
-  useEffect(() => {
-    if (!overlay) return
-    const t = p.active
-    let expired = false,
-      rows = [],
-      prev
-    function update() {
-      const { p } = current.current
-      const next = rows.findLast((r) => r.time <= p.elapsed)?.text || p.active?.title || 'noctlume'
-      if (next !== prev) {
-        prev = next
-        call('caption', next).catch(() => {})
-      }
-    }
-    async function load() {
-      const txt = t?.file ? t.lyrics : t ? await call('lyrics', t.id, !!t.audio).catch(() => '') : ''
-      if (expired) return
-      rows = (txt || '')
-        .split(/\r?\n/)
-        .map((x) => x.match(/^\[(\d+):([\d.]+)\](.*)/))
-        .filter(Boolean)
-        .map((m) => ({ time: +m[1] * 60 + Number(m[2]), text: m[3] }))
-      prev = null
-      if (!rows.length && t) notice('Для этой записи нет синхронизированного текста')
-    }
-    load()
-    const start = setTimeout(() => {
-        prev = null
-        update()
-      }, 950),
-      timer = setInterval(update, 300)
-    return () => {
-      expired = true
-      clearTimeout(start)
-      clearInterval(timer)
-    }
-  }, [overlay, p.active?.id, p.active?.file])
+  useLyricOverlay(lyrics, overlay)
   const followRef = useRef(follow)
   followRef.current = follow
   const checking = useRef(false)
+  const alertsRef = useRef(alerts)
+  alertsRef.current = alerts
   async function checkArtists(silent = false) {
     if (checking.current) return
     checking.current = true
+    const seen = new Set(alertsRef.current.map(a => String(a.id)))
     let total = 0,
       failed = 0
     try {
       for (const [id, artist] of Object.entries(followRef.current)) {
         try {
           const info = await call('artist', id, false)
-          if (!info.albums?.length || !followRef.current[id]) continue
-          const next = info.albums.filter((a) => !artist.known.includes(a.id))
-          if (next.length && artist.known.length) {
-            total += next.length
-            setAlerts((old) => [...next.map((a) => ({ ...a, artist: artist.title })), ...old].slice(0, 40))
+          if (!info.albums?.length || followRef.current[id] !== artist) continue
+          const { fresh, known } = artistReleases(artist, info.albums, seen)
+          if (fresh.length) {
+            total += fresh.length
+            setAlerts((old) => [...fresh, ...old].slice(0, 40))
           }
           setFollow((old) =>
             old[id]
@@ -183,7 +152,7 @@ export function useExperience(settings, p, notice) {
                   ...old,
                   [id]: {
                     ...artist,
-                    known: [...new Set([...artist.known, ...info.albums.map((a) => a.id)])].slice(-800),
+                    known,
                   },
                 }
               : old,
@@ -211,6 +180,7 @@ export function useExperience(settings, p, notice) {
   return {
     hidden,
     overlay,
+    lyrics,
     async toggleOverlay() {
       try {
         await call('overlay', !overlay)

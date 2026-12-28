@@ -68,18 +68,37 @@
   stroke-width: 1.7px;
   stroke-linejoin: round;
 }
-.peqPlot > i {
+.peqPlot > button.peqHandle {
   position: absolute;
+  width: 26px;
+  height: 26px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: transparent;
+  touch-action: none;
+  cursor: grab;
+  transition: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.peqPlot > button.peqHandle:active {
+  cursor: grabbing;
+}
+.peqHandle[aria-pressed='true'] {
+  z-index: 1;
+}
+.peqPlot > .peqHandle::before {
+  content: '';
   width: 10px;
   height: 10px;
-  transform: translate(-50%, -50%);
   border-radius: 50%;
   background: #fff;
   box-shadow:
     0 0 0 4px #fff2,
     0 0 14px #fff9;
 }
-.peqPlot > i[data-side] {
+.peqPlot > .peqHandle[aria-pressed='false']::before {
   width: 7px;
   height: 7px;
   background: #333;

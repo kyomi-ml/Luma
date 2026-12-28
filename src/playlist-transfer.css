@@ -1,0 +1,309 @@
+.playlistDocument .field + .field {
+  margin-top: 6px;
+}
+.playlistDocument .field select {
+  max-width: 67%;
+}
+.playlistDocument [role='status'] {
+  padding: 12px;
+  background: #10101060;
+  border: 1px solid var(--hair);
+  border-radius: var(--control);
+  margin-bottom: 12px;
+}
+.playlistDocument [role='status'] ol {
+  padding: 0;
+  margin: 8px 0 0;
+  line-height: 1.6;
+}
+.playlistDocument > .round {
+  display: flex;
+  margin-left: auto;
+}
+dialog.wide:has(.playlistTransfer) {
+  width: min(768px, 100vw - 42px);
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+dialog.wide:has(.playlistTransfer:is([data-step='source'], [data-step='busy'], [data-step='duplicate'])) {
+  width: min(620px, 100vw - 42px);
+}
+dialog.wide:has(.playlistTransfer) .dialogBody > .section {
+  margin-bottom: 14px;
+}
+.playlistTransfer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  font-variant-numeric: tabular-nums;
+}
+.playlistTransfer:not([data-step='source'], [data-step='busy'], [data-step='duplicate']) {
+  height: min(560px, 100dvh - 155px);
+}
+.ptDuplicate {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.ptDuplicate p {
+  margin: 0;
+  line-height: 1.5;
+}
+.ptDuplicate .hrow {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.playlistTransfer p {
+  margin: 0;
+  line-height: 1.5;
+}
+.playlistTransfer small {
+  line-height: 1.42;
+}
+.playlistTransfer > [role='alert'] {
+  color: var(--ink);
+  padding-left: 10px;
+  border-left: 2px solid currentColor;
+}
+.playlistTransfer :is(.ptBar, .ptTools, .ptFind, .ptLabels) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+}
+.playlistTransfer .ptBar {
+  justify-content: space-between;
+}
+.playlistTransfer :is(.ptFind, .ptBar, .ptTools) > button {
+  flex-shrink: 0;
+}
+/* GlassLayer allocates extra transparent canvas space for the button shadow.
+   Keep that overscan out of the dialog's scrollable area. */
+:is(.playlistTransfer, .playlistDocument) button[data-glass-host] {
+  overflow: clip;
+  overflow-clip-margin: 9px;
+}
+.playlistTransfer :is(input, textarea):focus-visible {
+  outline: 1px solid #ffffffbe;
+  outline-offset: 1px;
+}
+.playlistTransfer .ptTools {
+  flex-shrink: 0;
+  gap: 6px;
+  white-space: nowrap;
+}
+.playlistTransfer :is(input:not([type='file']), textarea) {
+  min-width: 0;
+  width: 100%;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  border-radius: var(--control);
+  background: #10101096;
+  border: 1px solid var(--line);
+  padding: 9px 12px;
+  user-select: text;
+}
+.playlistTransfer textarea {
+  min-height: 108px;
+  height: 128px;
+  resize: none;
+  line-height: 1.5;
+  overscroll-behavior: contain;
+}
+.playlistTransfer textarea[readonly] {
+  flex: 1 1 auto;
+}
+.playlistTransfer .ptFile,
+.playlistTransfer .ptProgress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 24px;
+  min-height: 148px;
+}
+.playlistTransfer .ptFile {
+  border-radius: var(--panel);
+  border: 1px solid var(--hair);
+  background: linear-gradient(140deg, #ffffff0f, transparent), #16161673;
+}
+.playlistTransfer .ptProgress progress {
+  width: min(320px, 100%);
+  accent-color: var(--ink);
+  height: 6px;
+  margin-block: 4px;
+}
+.playlistTransfer :is(.ptGuide, .ptFoot) {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--hair);
+  padding-top: 12px;
+}
+.playlistTransfer .ptGuide {
+  margin-top: 4px;
+}
+.playlistTransfer .ptGuide small {
+  min-height: 2.85em;
+}
+.playlistTransfer :is(.ptLabels label, .ptLink) {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.playlistTransfer .ptLabels select {
+  min-height: 40px;
+  font-size: 14px;
+}
+.playlistTransfer .ptRows {
+  margin: 0;
+  flex: 1 1 auto;
+  min-height: 106px;
+  padding: 4px;
+  border: 1px solid var(--hair);
+  border-radius: 15px;
+  background: #0c0c0c54;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding: 6px;
+}
+.playlistTransfer .ptRows > p {
+  color: var(--muted);
+  text-align: center;
+  padding: 25px 12px;
+}
+.playlistTransfer .ptRow {
+  width: 100%;
+  padding: 8px 10px;
+  min-height: 48px;
+  border-radius: var(--control);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+.playlistTransfer .ptRow:enabled:hover {
+  background: #ffffff10;
+}
+.playlistTransfer .ptRow:focus-visible {
+  outline-offset: -2px;
+}
+.playlistTransfer .ptRow:enabled:active {
+  scale: 1;
+  background: #ffffff1b;
+}
+.playlistTransfer .ptRow > small:first-child {
+  min-width: 3em;
+  text-align: right;
+}
+.playlistTransfer .ptRow > svg:last-child {
+  width: 15px;
+  color: var(--muted);
+}
+.playlistTransfer .ptNames {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.playlistTransfer .ptNames > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.playlistTransfer .ptNames strong {
+  font-size: 14px;
+  font-weight: 580;
+}
+.playlistTransfer .ptSelection {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 42%;
+  justify-content: flex-end;
+  font-size: 13px;
+}
+.playlistTransfer .ptSelection svg {
+  width: 16px;
+}
+.playlistTransfer [data-status='skip'] .ptNames {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.playlistTransfer .ptQueries {
+  padding: 8px 14px 8px 40px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.playlistTransfer .ptQueries li {
+  padding: 7px 4px;
+}
+.playlistTransfer .ptQueries li::marker {
+  color: var(--muted);
+}
+.playlistTransfer .ptFoot p {
+  font-size: 13px;
+}
+@media (max-height: 660px) {
+  dialog.wide:has(.playlistTransfer) .dialogBody {
+    padding: 14px 20px 16px;
+  }
+  dialog.wide:has(.playlistTransfer) .dialogBody > .section {
+    margin-bottom: 9px;
+  }
+  .playlistTransfer:not([data-step='source'], [data-step='busy']) {
+    height: calc(100dvh - 130px);
+  }
+  .playlistTransfer {
+    gap: 9px;
+  }
+  .playlistTransfer .ptFoot {
+    padding-top: 8px;
+    gap: 7px;
+  }
+  .playlistTransfer .ptFile {
+    min-height: 116px;
+  }
+}
+@media (max-width: 690px) {
+  dialog.wide:has(.playlistTransfer) .dialogBody {
+    padding: 12px 14px;
+  }
+  .playlistTransfer :is(.ptBar, .ptTools, .ptFind, .ptLabels) {
+    flex-wrap: wrap;
+  }
+  .playlistTransfer .ptLabels label {
+    flex-basis: 200px;
+  }
+  .playlistTransfer .ptRows {
+    min-height: 180px;
+  }
+  .playlistTransfer .ptRow {
+    padding-inline: 5px;
+    gap: 6px;
+  }
+  .playlistTransfer .ptRow > small:first-child {
+    min-width: 2em;
+  }
+  .playlistTransfer .ptTools {
+    flex-shrink: 1;
+  }
+  .playlistTransfer:not([data-step='source'], [data-step='busy']) {
+    height: auto;
+  }
+  .playlistTransfer .ptRows {
+    max-height: 38dvh;
+  }
+}

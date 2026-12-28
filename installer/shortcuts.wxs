@@ -13,7 +13,6 @@
       <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
       <Property Id="ARPNOMODIFY" Value="1" />
       <DialogRef Id="ErrorDlg" />
-      <DialogRef Id="FatalError" />
       <DialogRef Id="FilesInUse" />
       <DialogRef Id="MsiRMFilesInUse" />
       <DialogRef Id="PrepareDlg" />
@@ -26,8 +25,15 @@
                  ShowCondition="NOT WIX_UPGRADE_DETECTED" Text="{\NoctlumeTitle}Добро пожаловать в noctlume" />
         <Control Id="Upgrade" Type="Text" X="18" Y="90" Width="334" Height="20" Hidden="yes"
                  ShowCondition="WIX_UPGRADE_DETECTED" Text="{\NoctlumeTitle}Обновление noctlume" />
-        <Control Id="Scope" Type="Text" X="18" Y="113" Width="334" Height="14"
-                 Text="Плеер установится только для вашей учётной записи Windows." />
+        <Control Id="Scope" Type="Text" X="18" Y="113" Width="334" Height="14" Hidden="yes"
+                 ShowCondition="NOT WIX_UPGRADE_DETECTED"
+                 Text="Только для вашей учётной записи Windows  ·  $(var.PayloadMiB) МиБ" />
+        <Control Id="UpgradeVersion" Type="Text" X="18" Y="113" Width="334" Height="14" Hidden="yes"
+                 ShowCondition="WIX_UPGRADE_DETECTED AND SAVED_VERSION"
+                 Text="С версии [SAVED_VERSION] до [ProductVersion]  ·  $(var.PayloadMiB) МиБ" />
+        <Control Id="UpgradeLegacy" Type="Text" X="18" Y="113" Width="334" Height="14" Hidden="yes"
+                 ShowCondition="WIX_UPGRADE_DETECTED AND NOT SAVED_VERSION"
+                 Text="Обновление до версии [ProductVersion]  ·  $(var.PayloadMiB) МиБ" />
         <Control Id="Destination" Type="Text" X="18" Y="127" Width="334" Height="22" NoPrefix="yes"
                  Text="{\NoctlumeSmall}[NoctlumeDir]" />
         <Control Id="ShortcutTitle" Type="Text" X="18" Y="151" Width="334" Height="14"
@@ -69,6 +75,27 @@
         </Control>
         <Control Id="Cancel" Type="PushButton" X="278" Y="242" Width="74" Height="20" Text="!(loc.WixUICancel)" Cancel="yes">
           <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="NoctlumeFailureDlg" Width="370" Height="270" Title="noctlume [ProductVersion]">
+        <Control Id="Hero" Type="Bitmap" X="0" Y="0" Width="370" Height="80" TabSkip="yes" Text="NoctlumeHero" />
+        <Control Id="Heading" Type="Text" X="18" Y="93" Width="334" Height="21"
+                 Text="{\NoctlumeTitle}Не удалось завершить установку" />
+        <Control Id="Rollback" Type="Text" X="18" Y="122" Width="334" Height="31" Hidden="yes"
+                 ShowCondition="NOT RollbackDisabled AND NOT DISABLEROLLBACK"
+                 Text="При сбое Windows отменяет изменения установки. Если плеер уже был установлен, проверьте, открывается ли он." />
+        <Control Id="RollbackDisabled" Type="Text" X="18" Y="122" Width="334" Height="31" Hidden="yes"
+                 ShowCondition="RollbackDisabled OR DISABLEROLLBACK"
+                 Text="Автоматический откат отключён. Часть файлов могла измениться." />
+        <Control Id="Retry" Type="Text" X="18" Y="158" Width="334" Height="33"
+                 Text="Закройте noctlume, в том числе в области уведомлений. Проверьте место на диске и снова откройте установщик." />
+        <Control Id="Recovery" Type="Text" X="18" Y="195" Width="334" Height="33"
+                 Text="Если плеер не открывается, запустите MSI установленной версии и выберите «Восстановить». Ваша музыка и профили сохранятся." />
+        <Control Id="Footer" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Finish" Type="PushButton" X="266" Y="242" Width="86" Height="20"
+                 Text="&amp;Закрыть" Default="yes" Cancel="yes">
+          <Publish Event="EndDialog" Value="Exit" />
         </Control>
       </Dialog>
 
@@ -126,6 +153,8 @@
         <Control Id="Status" Type="Text" X="18" Y="161" Width="334" Height="36" NoPrefix="yes">
           <Subscribe Event="ActionText" Attribute="Text" />
         </Control>
+        <Control Id="Notice" Type="Text" X="18" Y="204" Width="334" Height="23"
+                 Text="{\NoctlumeSmall}Профили, плейлисты и музыка хранятся отдельно от программы." />
         <Control Id="Footer" Type="Line" X="0" Y="234" Width="370" Height="0" />
         <Control Id="Cancel" Type="PushButton" X="278" Y="242" Width="74" Height="20" Text="!(loc.WixUICancel)" Cancel="yes">
           <Publish Event="SpawnDialog" Value="CancelDlg" />
@@ -138,7 +167,10 @@
                  Text="{\NoctlumeTitle}Плеер готов к работе" ShowCondition="NoctlumeInteractiveInstall" />
         <Control Id="FirstRun" Type="Text" X="18" Y="130" Width="334" Height="35" Hidden="yes"
                  Text="Откройте noctlume, добавьте папку с музыкой или войдите через Яндекс. Настроить главную можно в самом плеере."
-                 ShowCondition="NoctlumeInteractiveInstall" />
+                 ShowCondition="NoctlumeInteractiveInstall AND NOT WIX_UPGRADE_DETECTED" />
+        <Control Id="AfterUpgrade" Type="Text" X="18" Y="130" Width="334" Height="39" Hidden="yes"
+                 Text="Установлена версия [ProductVersion]. Профили, плейлисты, музыка и настройки сохранены. Ярлыки обновлены по вашему выбору."
+                 ShowCondition="NoctlumeInteractiveInstall AND WIX_UPGRADE_DETECTED" />
         <Control Id="Destination" Type="Text" X="18" Y="174" Width="334" Height="35" Hidden="yes" NoPrefix="yes"
                  Text="{\NoctlumeSmall}[NoctlumeDir]noctlume.exe" ShowCondition="NoctlumeInteractiveInstall" />
         <Control Id="Done" Type="Text" X="18" Y="99" Width="334" Height="22" Hidden="yes"
@@ -160,6 +192,18 @@
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Condition="Installed AND PATCH" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="NoctlumeMaintenanceDlg" Condition="Installed AND NOT PATCH" Order="2" />
+      <ProgressText Action="InstallValidate" Message="Проверяем место на диске и доступ к файлам" />
+      <ProgressText Action="InstallInitialize" Message="Готовим установку noctlume" />
+      <ProgressText Action="RemoveExistingProducts" Message="Подготавливаем замену предыдущей версии" />
+      <ProgressText Action="InstallFiles" Message="Копируем файлы noctlume" />
+      <ProgressText Action="RemoveFiles" Message="Удаляем файлы программы" />
+      <ProgressText Action="CreateShortcuts" Message="Создаём выбранные ярлыки" />
+      <ProgressText Action="RemoveShortcuts" Message="Убираем прежние ярлыки" />
+      <ProgressText Action="WriteRegistryValues" Message="Сохраняем параметры установки" />
+      <ProgressText Action="RemoveRegistryValues" Message="Убираем параметры прежней установки" />
+      <ProgressText Action="RegisterProduct" Message="Регистрируем noctlume в Windows" />
+      <ProgressText Action="InstallFinalize" Message="Завершаем изменения" />
+      <ProgressText Action="Rollback" Message="Возвращаем состояние до установки" />
       <InstallUISequence>
         <Show Dialog="override WelcomeDlg" Before="NoctlumeSetupDlg" Condition="Installed AND PATCH" />
         <Show Dialog="NoctlumeSetupDlg" Before="NoctlumeProgressDlg" Condition="NOT Installed" />
@@ -170,6 +214,7 @@
         <Show Dialog="NoctlumeProgressDlg" Before="ProgressDlg" Condition="NOT RESUME AND NOT PATCH" />
         <Show Dialog="override ProgressDlg" Before="ExecuteAction" Condition="RESUME OR PATCH" />
         <Show Dialog="NoctlumeFinishDlg" OnExit="success" />
+        <Show Dialog="NoctlumeFailureDlg" OnExit="error" />
       </InstallUISequence>
     </UI>
     <UIRef Id="WixUI_Common" />

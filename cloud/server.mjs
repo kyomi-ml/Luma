@@ -6,6 +6,8 @@ import { authorization, page } from './auth.mjs'
 import { check, fields, MiB, Problem, CHUNK } from './input.mjs'
 import { Store } from './store.mjs'
 import { transfers } from './uploads.mjs'
+import { widgetDirectory } from './widget-network.mjs'
+import { contacts } from './circle.mjs'
 
 const prefix = '/api/v1'
 const fallbackData = () => join(homedir(), '.noctlume-cloud')
@@ -98,6 +100,8 @@ export function createCloud(options = {}) {
   const auth = authorization({ ...settings, store })
   const files = transfers({ ...settings, store })
   const rate = limiter(store.now)
+  const widgetRoutes = widgetDirectory(settings.widgetLookup, store.now)
+  const circle = contacts(store)
   let writing = false,
     collecting,
     closed = false
@@ -131,6 +135,10 @@ export function createCloud(options = {}) {
       )
     check(path.startsWith(prefix + '/'), 404, 'missing', 'Нет такого раздела.')
     const route = path.slice(prefix.length)
+    if (method === 'GET' && route === '/soundcloud/routes' && !url.search) {
+      rate('widget-routes:' + req.socket.remoteAddress, 180)
+      return json(res, await widgetRoutes())
+    }
     if (route.startsWith('/auth/')) {
       const addr = req.socket.remoteAddress
       rate('oauth:' + addr, 600)
@@ -173,6 +181,13 @@ export function createCloud(options = {}) {
       return data
     }
     rate('session:' + session.device, 3000)
+    if (method === 'POST' && route === '/circle') {
+      rate('circle:' + uid, 180)
+      const request = await input(72 * 1024)
+      check(request && typeof request.action === 'string')
+      if (request.action === 'invite' || request.action === 'join') rate('friends:' + uid, 18)
+      return json(res, circle(session.uid,request))
+    }
     if (method === 'GET' && route === '/me') return json(res, store.me(session))
     const device = /^\/devices\/([a-f0-9]{32})$/.exec(route)
     if (device && method === 'DELETE') return json(res, store.revoke(uid, device[1]))

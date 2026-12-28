@@ -7,7 +7,15 @@ import { origin, serve } from './web-audio-fixture.mjs'
 function installBridge() {
   const mode = location.search.slice(1)
   const local = { id: 'local-wave', file: 'wave', title: 'Direct', artist: 'Fixture', seconds: 10 }
+  if (mode === 'media' || mode === 'private') {
+    local.titleFromFile = false
+    local.cover = 'nm://app/files/art-' + 'a'.repeat(64)
+  }
   const next = { id: '21', title: 'Web', artist: 'Fixture', seconds: 33 }
+  if (mode === 'unknownLength') {
+    local.seconds = 0
+    delete next.seconds
+  }
   const state = {
     volume: 0.7,
     queue: mode === 'last' ? [local] : [local, next],
@@ -36,6 +44,16 @@ function installBridge() {
     device: 'first',
     streams: 0,
     directCommands: [],
+    media: [],
+    images: [],
+    command(sequence, action, position, serial) {
+      const current = this.media.at(-1)
+      emit('media-control', { epoch: current.epoch, serial: serial ?? current.serial, sequence, action, position })
+    },
+    switchProfile() {
+      sessionStorage.setItem('test-switch', 'pending')
+      emit('account', { uid: 'new-test-profile' })
+    },
     finish() {
       emit('directState', { session, reason: 'ended' })
     },
@@ -81,6 +99,14 @@ function installBridge() {
             return { connected: false, local: [], cached: [] }
           case 'device':
             return { id: fixture.device, name: 'Mock PCM' }
+          case 'mediaSync':
+            fixture.media.push(structuredClone(args[0]))
+            if (sessionStorage.getItem('test-switch') === 'pending' && args[0].status === 'stopped')
+              sessionStorage.setItem('test-switch', JSON.stringify(args[0]))
+            return { smtc: mode === 'media' || mode === 'private', active: args[0].status === 'playing' }
+          case 'mediaArt':
+            fixture.images.push(structuredClone(args[0]))
+            return true
           case 'stream':
             fixture.streams++
             return { url: location.origin + '/fixture.wav', tag: 'Wave' }
@@ -144,15 +170,15 @@ async function switchMuted(page, output, paused) {
   assert.equal(await volume.inputValue(), output === 'known' ? '0.82' : '0.25')
 }
 
-async function skip(page, elapsed, expected) {
-  await start(page)
+async function skip(page, elapsed, expected, mode) {
+  await start(page, mode)
   await page.evaluate((seconds) => window.fixture.advance(seconds), elapsed)
   await page.locator('footer').getByRole('button', { name: 'Следующий', exact: true }).click()
   await page.waitForFunction(() => window.fixture.state.counts?.played === 2)
-  const rows = await page.evaluate(() => window.fixture.state.journal.map((t) => [t.title, t.skipped]))
+  const rows = await page.evaluate(() => window.fixture.state.journal.map((t) => [t.title, t.skipped, t.seconds]))
   assert.deepEqual(rows, [
-    ['Web', false],
-    ['Direct', expected],
+    ['Web', false, 33],
+    ['Direct', expected, 10],
   ])
 }
 
@@ -175,6 +201,55 @@ async function privateSkip(page) {
   await page.locator('.mainPlay[aria-label="Играть"]').waitFor()
   const state = await page.evaluate(() => window.fixture.state)
   for (const key of ['journal', 'history', 'listening', 'counts']) assert.equal(state[key], undefined)
+  const hidden = await page.evaluate(() => ({ updates: window.fixture.media, images: window.fixture.images }))
+  assert.ok(hidden.updates.length > 1 && hidden.updates.every(s => s.private && s.title === 'noctlume'))
+  assert.doesNotMatch(JSON.stringify(hidden), /Direct|Web|Fixture|local-wave|nm:\/\/app/)
+  assert.equal(hidden.images.length, 0)
+}
+
+async function mediaSession(page) {
+  await start(page, 'media')
+  await page.waitForFunction(() => window.fixture.images.length === 1)
+  const first = await page.evaluate(() => ({ current: window.fixture.media.at(-1), art: window.fixture.images[0] }))
+  assert.equal(first.current.title, 'Direct')
+  assert.equal(first.current.status, 'playing')
+  assert.equal(first.current.duration, 10)
+  assert.equal(first.current.serial, first.art.serial)
+  assert.doesNotMatch(JSON.stringify(first.current), /local-wave|art-|nm:\/\/app/)
+  const image = Buffer.from(first.art.png, 'base64')
+  assert.equal(image.readUInt32BE(16), 256)
+  assert.equal(image.readUInt32BE(20), 256)
+  await page.evaluate(() => window.fixture.command(1, 'pause'))
+  await page.waitForFunction(() => window.fixture.media.at(-1).status === 'paused')
+  await page.evaluate(() => {
+    window.fixture.command(2, 'seek', 3)
+    window.fixture.command(2, 'seek', 6)
+  })
+  await page.waitForFunction(() => window.fixture.media.at(-1).position === 3)
+  assert.deepEqual(await page.evaluate(() => window.fixture.directCommands.filter(c => c[0] === 'seek')), [['seek', 3]])
+  await page.evaluate(() => window.fixture.command(3, 'play'))
+  await page.waitForFunction(() => window.fixture.media.at(-1).status === 'playing')
+  await page.evaluate(() => window.fixture.command(4, 'next'))
+  await page.waitForFunction(() => {
+    const now = window.fixture.media.at(-1)
+    return now.title === 'Web' && now.status === 'playing' && now.duration === 33
+  })
+  await page.evaluate(serial => {
+    window.fixture.command(5, 'seek', 25, serial)
+    window.fixture.command(6, 'toggle')
+  }, first.current.serial)
+  await page.waitForFunction(() => window.fixture.media.at(-1).status === 'paused')
+  assert.ok(await page.evaluate(() => window.fixture.media.at(-1).position < 5))
+  assert.equal(await page.evaluate(() => window.fixture.images.length), 1)
+  await page.evaluate(() => window.fixture.command(7, 'play'))
+  await page.waitForFunction(() => window.fixture.media.at(-1).status === 'playing')
+  await page.evaluate(() => window.fixture.switchProfile())
+  await page.waitForFunction(() => sessionStorage.getItem('test-switch')?.startsWith('{'))
+  const closed = await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-switch')))
+  assert.equal(closed.private, true)
+  assert.equal(closed.status, 'stopped')
+  assert.doesNotMatch(JSON.stringify(closed), /Direct|Web|Fixture|local-wave|nm:\/\/app/)
+  console.log('PASS mock SMTC and thumbnail IPC, Direct / Web Audio handover, seek, stale controls and profile switch')
 }
 
 async function directBypass(page) {
@@ -227,6 +302,10 @@ try {
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.route('**/*', serve)
+  await page.route(origin + '/files/art-' + 'a'.repeat(64), route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="80"><circle cx="30" cy="40" r="20" fill="silver"/></svg>',
+  }))
   await page.routeWebSocket('**/*', (socket) => socket.close())
   await page.addInitScript(installBridge)
   await switchMuted(page, 'new', false)
@@ -234,9 +313,13 @@ try {
   await skip(page, 6, true)
   await skip(page, 7, false)
   await reconnect(page)
+  await skip(page, 7, false, 'unknownLength')
+  await reconnect(page)
+  console.log('PASS unknown journal durations resolved from Direct frames and Web Audio without duplicate starts')
   await endWithoutSkip(page, 'ended')
   await endWithoutSkip(page, 'last')
   await privateSkip(page)
+  await mediaSession(page)
   await directBypass(page)
   assert.deepEqual(errors, [])
   console.log('PASS Direct mute across device changes during playback and pause, explicit unmute')

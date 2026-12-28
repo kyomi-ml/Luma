@@ -2149,9 +2149,11 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
 name = "noctlume"
-version = "3.1.1"
+version = "3.2.0"
 dependencies = [
  "arboard",
+ "base64 0.23.1",
+ "clipboard-win",
  "open",
  "quick-xml 0.42.0",
  "rfd",
@@ -2166,6 +2168,9 @@ dependencies = [
  "tokio",
  "url",
  "wasapi",
+ "webview2-com",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
  "winreg",
 ]

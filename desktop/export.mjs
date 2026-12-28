@@ -1,22 +1,65 @@
 import { openAsBlob } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { extname } from 'node:path'
+import { lstat } from 'node:fs/promises'
 
-async function uploadAudio(client, kind, item, db, files) {
-  let blob, ext
-  if (item.file) {
-    if (!Object.hasOwn(files, item.file)) throw Error('Файл потерян')
-    ext = extname(files[item.file])
-    if (!/^\.(mp3|wav|flac|ogg|m4a|opus|aac|webm)$/i.test(ext)) throw Error('Формат файла не поддерживается')
-    blob = await openAsBlob(files[item.file])
-  } else {
-    const audio = db.audio[item.id]
-    if (!audio) throw Error('Оригинал недоступен')
-    const response = await fetch(audio.url, { signal: AbortSignal.timeout(90000) })
-    if (!response.ok || Number(response.headers.get('content-length')) > 100000000)
-      throw Error('Не удалось получить оригинал')
-    blob = await response.blob()
-    ext = '.mp3'
+const supported = /^\.(mp3|wav|flac|ogg|m4a|opus|aac|webm)$/i
+const numeric = /^\d{1,18}$/
+const stamp = (path, info) =>
+  createHash('sha256')
+    .update(JSON.stringify([path, info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs]))
+    .digest('hex')
+
+export async function catalogPreview(client, items, files, context) {
+  if (!client?.accountUid || String(client.accountUid) !== context?.uid || !Array.isArray(context.keys))
+    throw Error('Для экспорта войдите в Яндекс и выберите свои записи')
+  if (!Array.isArray(items) || !items.length || items.length > 50_000)
+    throw Error('Выберите плейлист до 50 000 записей')
+  const owned = new Set(context.keys)
+  const ready = [],
+    local = [],
+    excluded = {},
+    stamps = {}
+  let bytes = 0
+  const seen = new Map()
+  async function classify(item, index) {
+    if (!item || item.unavailable) return 'unavailable'
+    if (item.external || item.audio || String(item.file || '').startsWith('cloud-')) return 'external'
+    if (!item.file)
+      return numeric.test(String(item.id)) && numeric.test(String(item.albumId)) ? 'catalog' : 'invalid'
+    if (typeof item.file !== 'string' || !owned.has(item.file)) return 'owner'
+    if (!Object.hasOwn(files, item.file)) return 'missing'
+    const path = files[item.file]
+    if (!supported.test(extname(path))) return 'format'
+    if (!seen.has(path))
+      seen.set(
+        path,
+        lstat(path).catch(() => null),
+      )
+    const entry = await seen.get(path)
+    if (!entry?.isFile()) return 'missing'
+    if (entry.size <= 0 || entry.size > 1024 ** 3) return 'format'
+    stamps[index] = stamp(path, entry)
+    bytes += entry.size
+    return 'local'
   }
+  for (let i = 0; i < items.length; i += 8) {
+    const group = await Promise.all(items.slice(i, i + 8).map((item, offset) => classify(item, i + offset)))
+    group.forEach((value, k) => {
+      if (value === 'catalog') ready.push(i + k)
+      else if (value === 'local') local.push(i + k)
+      else excluded[value] = (excluded[value] || 0) + 1
+    })
+  }
+  return { ready, local, bytes, excluded, stamps }
+}
+
+async function uploadAudio(client, kind, item, files, current) {
+  const path = files[item.file]
+  const ext = extname(path)
+  const info = await lstat(path)
+  if (!supported.test(ext) || !info.isFile() || item.stamp !== stamp(path, info)) throw Error('Файл потерян')
+  const blob = await openAsBlob(path)
   const uid = client.accountUid
   const name =
     [item.artist, item.title]
@@ -25,10 +68,19 @@ async function uploadAudio(client, kind, item, db, files) {
       .replace(/[\\/:*?"<>|]/g, ' ')
       .slice(0, 120) + ext
   const params = new URLSearchParams({ uid, 'playlist-id': uid + ':' + kind, path: name })
+  if (!current()) throw Error('Профиль изменился')
   const target = await client.request.post(client.baseUrl + '/loader/upload-url?' + params)
   if (!target?.['ugc-track-id'] || !target['post-target']) throw Error('Яндекс отклонил загрузку файла')
   const url = new URL(target['post-target'])
-  if (url.protocol !== 'https:' || !/\.(yandex\.(ru|net|com)|yandexcloud\.net)$/.test(url.hostname))
+  if (
+    !current() ||
+    files[item.file] !== path ||
+    url.username ||
+    url.password ||
+    url.port ||
+    url.protocol !== 'https:' ||
+    !/\.(yandex\.(ru|net|com)|yandexcloud\.net)$/.test(url.hostname)
+  )
     throw Error('Неподдерживаемый адрес загрузки')
   const body = new FormData()
   body.append('file', blob, name)
@@ -38,7 +90,7 @@ async function uploadAudio(client, kind, item, db, files) {
     signal: AbortSignal.timeout(120000),
     redirect: 'error',
   })
-  if (!res.ok) throw Error('Яндекс не принял аудиофайл')
+  if (!current() || !res.ok) throw Error('Яндекс не принял аудиофайл')
   const id = String(target['ugc-track-id'])
   await client.request
     .post(
@@ -48,31 +100,40 @@ async function uploadAudio(client, kind, item, db, files) {
     .catch(() => {})
   return { id }
 }
-export async function exportPlaylist(client, title, items, db, files, send) {
-  if (!client.accountUid || !items.length) throw Error('Для экспорта войдите в Яндекс и выберите треки')
+export async function exportPlaylist(client, title, items, files, send, context, current) {
+  const plan = await catalogPreview(client, items, files, context)
+  if (
+    !current() ||
+    plan.ready.length + plan.local.length !== items.length ||
+    plan.local.some((index) => items[index].stamp !== plan.stamps[index])
+  )
+    throw Error('Список записей изменился. Откройте экспорт заново.')
   const p = await client.usersPlaylistsCreate(title.slice(0, 100), 'private')
   if (!p) throw Error('Плейлист не создан')
   const rows = []
   let skipped = 0
   try {
     for (const item of items) {
-      if (item.file || item.audio) {
+      if (!current()) throw Error('Профиль изменился')
+      if (item.file) {
         send('progress', 'Загрузка · ' + (rows.length + skipped + 1) + ' из ' + items.length)
         try {
-          rows.push(await uploadAudio(client, p.kind, item, db, files))
+          rows.push(await uploadAudio(client, p.kind, item, files, current))
         } catch {
           skipped++
         }
       } else if (/^\d+$/.test(item.id) && item.albumId) rows.push({ id: item.id, albumId: item.albumId })
       else skipped++
     }
-    const current = await client.usersPlaylists(p.kind)
-    const previous = current.tracks.map((t) =>
+    if (!current()) throw Error('Профиль изменился')
+    const saved = await client.usersPlaylists(p.kind)
+    const previous = saved.tracks.map((t) =>
       t.albumId ? { id: String(t.id), albumId: t.albumId } : { id: String(t.id) },
     )
     if (previous.map((x) => x.id).join() !== rows.map((x) => x.id).join() && rows.length) {
-      let revision = current.revision
+      let revision = saved.revision
       for (let i = 0; i < rows.length; i += 200) {
+        if (!current()) throw Error('Профиль изменился')
         const diff = []
         if (i === 0 && previous.length)
           diff.push({ op: 'delete', from: 0, to: previous.length, tracks: previous })

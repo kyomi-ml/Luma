@@ -1,200 +1,234 @@
-import { useEffect, useRef } from 'react'
-import { createFabricRenderer } from './fabric-renderer'
-import { createRibbon } from './ribbon'
+import { useEffect, useRef, useState } from 'react'
 import { proceduralCanvases } from './components/liquid-glass/dom-snapshot'
-// Stop requesting frames when a canvas is hidden. Resume from the last phase.
-function animate(canvas, create, step, motion, scale, eco = false) {
-  let activity = performance.now()
-  function wake() {
-    activity = performance.now()
-    if (motion && !frame && !delay) resume()
+import { createFrames } from './graphicsFrames'
+
+// Intersection covers scrolled sections. Visibility covers minimization.
+// During native zoom the compositor stretches the last complete frame.
+function observeVisibility(canvas, change) {
+  let onScreen = false,
+    previous
+  function sync() {
+    const visible = onScreen && !document.hidden && !document.documentElement.hasAttribute('data-window-zoom')
+    if (visible === previous) return
+    previous = visible
+    change(visible)
   }
-  window.addEventListener('pointermove', wake, { passive: true })
-  window.addEventListener('keydown', wake)
-  let renderer,
-    frame,
-    delay,
-    last,
-    visible = false,
+  const view = new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting
+    sync()
+  })
+  view.observe(canvas)
+  document.addEventListener('visibilitychange', sync)
+  window.addEventListener('window-zoom-start', sync)
+  window.addEventListener('window-zoom-end', sync)
+  return () => {
+    view.disconnect()
+    document.removeEventListener('visibilitychange', sync)
+    window.removeEventListener('window-zoom-start', sync)
+    window.removeEventListener('window-zoom-end', sync)
+  }
+}
+
+function createWorker(canvas, kind, notify, fallback) {
+  let worker,
+    initial = {}
+  try {
+    worker = new Worker(new URL('./graphics.worker.js', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data }) => {
+      if (data === 'unavailable') return fallback()
+      if (data === 'ready' && initial) {
+        worker.postMessage(initial)
+        initial = null
+      }
+      notify(data)
+    }
+    worker.onerror = (error) => {
+      error.preventDefault()
+      fallback()
+    }
+    const surface = canvas.transferControlToOffscreen()
+    worker.postMessage({ canvas: surface, kind }, [surface])
+    return {
+      // Do not queue old pointer or resize events during cold GPU startup.
+      update(message) {
+        if (initial) Object.assign(initial, message)
+        else worker.postMessage(message)
+      },
+      dispose() {
+        worker.onmessage = worker.onerror = null
+        worker.terminate()
+      },
+    }
+  } catch {
+    worker?.terminate()
+    fallback()
+    return null
+  }
+}
+
+function mount(canvas, kind, local, fallback) {
+  let scene,
+    visible,
     width = 0,
-    height = 0
-  function draw(now) {
-    if (document.documentElement.hasAttribute('data-window-zoom')) {
-      frame = null
+    height = 0,
+    engine,
+    playing,
+    motion,
+    eco
+  const fabric = kind === 'fabric'
+  const meter = kind === 'spectrum'
+  const bins = new Uint8Array(meter ? 256 : 12)
+  const shell = canvas.closest('.shell')
+  const panel = (selector) => {
+    const box = shell?.querySelector(selector)?.getBoundingClientRect()
+    const rail = selector === 'aside'
+    if (!box?.width || !box.height || (rail && getComputedStyle(shell, '::before').display === 'none'))
+      return [-100, -100, 0, 0]
+    // The pane spans the title bar and the list. Refracting just the list
+    // leaves a second bright rim behind the first navigation item.
+    const top = rail ? shell.querySelector('.bar')?.getBoundingClientRect().top ?? box.top : box.top
+    const half = (box.bottom - top) / 2
+    return [box.left + box.width / 2, height - top - half, box.width / 2, half]
+  }
+  function notify(event) {
+    if (event === 'sample') {
+      if (!playing || !motion || !visible) return scene.update({ bins: null })
+      engine.spectrum.getByteFrequencyData(bins)
+      scene.update({ bins })
       return
     }
-    const dt = last ? Math.min(0.12, (now - last) / 1000) : 0
-    last = now
-    step(renderer, dt)
-    frame = delay = null
-    if (!motion) return
-    const idle = eco && now - activity > 4200
-    if (idle) return
-    delay = setTimeout(
-      () => {
-        delay = null
-        if (visible && !document.hidden) frame = requestAnimationFrame(draw)
-      },
-      scale < 1 ? (eco ? 34 : 24) : eco ? 27 : 13,
-    )
+    if (event === 'painted') {
+      if (!meter) proceduralCanvases.add(canvas)
+      canvas.style.visibility = ''
+    } else {
+      proceduralCanvases.delete(canvas)
+      canvas.hidden = event !== 'ready'
+      // The surface is transparent or black until its first complete frame.
+      canvas.style.visibility = canvas.hidden ? '' : 'hidden'
+    }
+    // Let Liquid Glass wait for the GPU without creating another WebGL context
+    // on the main thread while the browser is still starting its GPU process.
+    if (fabric && (event === 'painted' || event === 'unavailable')) {
+      canvas.dispatchEvent(new Event('fabric-ready', { bubbles: true }))
+    }
   }
-  function resume() {
-    clearTimeout(delay)
-    cancelAnimationFrame(frame)
-    last = 0
-    if (renderer && visible && !document.hidden && width && height) frame = requestAnimationFrame(draw)
+  function sync() {
+    if (!visible || !width || !height || !canvas.isConnected) {
+      scene?.update({ visible: false })
+      return
+    }
+    if (!scene) {
+      canvas.style.visibility = 'hidden'
+      if (!local && typeof Worker !== 'undefined' && canvas.transferControlToOffscreen) {
+        scene = createWorker(canvas, kind, notify, fallback)
+      } else {
+        scene = createFrames(canvas, kind, notify)
+      }
+    }
+    if (meter) motion = !shell?.hasAttribute('data-still')
+    if (!fabric && shell) eco = shell.hasAttribute('data-eco')
+    const layout = { width, height }
+    if (fabric) {
+      layout.rail = panel('aside')
+      layout.dock = panel('footer')
+    }
+    scene?.update({ visible: true, motion, eco, playing, layout })
   }
-  function resize() {
-    if (document.documentElement.hasAttribute('data-window-zoom')) return
-    renderer?.resize(width, height)
-    resume()
+  // Pointer input for controls remains synchronous. Only the decorative
+  // surface needs the latest sample per frame, even on a high-polling mouse.
+  let wakeFrame, pointerX, pointerY
+  function flushWake() {
+    wakeFrame = undefined
+    if (visible && motion && scene) {
+      if (pointerX !== undefined && width && height)
+        scene.update({ x: pointerX / width, y: 1 - pointerY / height })
+      else if (eco) scene.update({ wake: true })
+    }
+    pointerX = undefined
   }
-  const size = new ResizeObserver(([entry]) => {
-    const rect = entry.contentRect
-    const ratio = Math.min(scale, Math.sqrt(680000 / Math.max(1, rect.width * rect.height)))
-    width = Math.round(rect.width * ratio)
-    height = Math.round(rect.height * ratio)
-    resize()
+  function wake(e) {
+    if (!visible || !motion || !scene) return
+    if (fabric && e.type === 'pointermove' && width && height) {
+      pointerX = e.clientX
+      pointerY = e.clientY
+    } else if (!eco) return
+    wakeFrame ??= requestAnimationFrame(flushWake)
+  }
+  const size = new ResizeObserver((entries) => {
+    const entry = entries.find((item) => item.target === canvas)
+    if (entry) {
+      width = entry.contentRect.width
+      height = entry.contentRect.height
+    }
+    sync()
   })
-  const view = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting
-    resume()
-  })
-  function restore() {
-    renderer = create(canvas)
-    if (renderer && (create === createRibbon || create === createFabricRenderer)) proceduralCanvases.add(canvas)
-    canvas.hidden = !renderer
-    if (width && height) renderer?.resize(width, height)
-    resume()
-  }
-  function lost(e) {
-    e.preventDefault()
-    clearTimeout(delay)
-    cancelAnimationFrame(frame)
-    renderer = null
-    canvas.hidden=true
-  }
-  restore()
-  canvas.addEventListener('start', wake)
   size.observe(canvas)
-  view.observe(canvas)
-  document.addEventListener('visibilitychange', resume)
-  window.addEventListener('window-zoom-end', resize)
-  canvas.addEventListener('webglcontextlost', lost)
-  canvas.addEventListener('webglcontextrestored', restore)
-  return () => {
-    window.removeEventListener('pointermove', wake)
-    window.removeEventListener('keydown', wake)
-    size.disconnect()
-    canvas.removeEventListener('start', wake)
-    view.disconnect()
-    clearTimeout(delay)
-    cancelAnimationFrame(frame)
-    document.removeEventListener('visibilitychange', resume)
-    window.removeEventListener('window-zoom-end', resize)
-    canvas.removeEventListener('webglcontextlost', lost)
-    canvas.removeEventListener('webglcontextrestored', restore)
-    proceduralCanvases.delete(canvas)
-    renderer?.dispose()
-    // Dispose detached GPU contexts even when navigation happens faster than GC.
-    queueMicrotask(() => {
-      if (!canvas.isConnected) canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
-    })
+  // The compact rail and Settings replace each other without resizing the
+  // WebView. The title's width follows the rail even when its DOM node changes.
+  if (fabric && shell) {
+    for (const anchor of shell.querySelectorAll('.bar .brand, footer.panel')) size.observe(anchor)
   }
+  const stop = observeVisibility(canvas, (value) => {
+    visible = value
+    sync()
+  })
+  const observer = !fabric && shell ? new MutationObserver(sync) : null
+  if (observer) observer.observe(shell, { attributes: true, attributeFilter: ['data-still', 'data-eco'] })
+  if (!meter) {
+    window.addEventListener('pointermove', wake, { passive: true })
+    window.addEventListener('keydown', wake)
+  }
+  return {
+    configure(opts) {
+      playing = opts.playing
+      motion = opts.motion
+      eco = opts.eco
+      engine = opts.engine
+      sync()
+    },
+    dispose() {
+      stop()
+      cancelAnimationFrame(wakeFrame)
+      size.disconnect()
+      observer?.disconnect()
+      window.removeEventListener('pointermove', wake)
+      window.removeEventListener('keydown', wake)
+      proceduralCanvases.delete(canvas)
+      scene?.dispose()
+    },
+  }
+}
+
+function Scene({ kind, playing, motion, eco, engine }) {
+  const ref = useRef(),
+    controller = useRef()
+  // A transferred canvas cannot be reused when the host blocks the worker.
+  const [local, fallback] = useState(false)
+  useEffect(() => {
+    controller.current = mount(ref.current, kind, local, () => fallback(true))
+    return () => controller.current.dispose()
+  }, [kind, local])
+  useEffect(() => {
+    controller.current.configure({ playing, motion, eco, engine })
+  }, [kind, local, playing, motion, eco, engine])
+  const meter = kind === 'spectrum'
+  return (
+    <canvas
+      key={String(local)}
+      aria-hidden
+      className={kind === 'fabric' ? undefined : kind}
+      ref={ref}
+      width={meter ? 800 : undefined}
+      height={meter ? 106 : undefined}
+    />
+  )
 }
 export function Fabric({ motion, eco }) {
-  const ref = useRef()
-  useEffect(() => {
-    if (!motion) return
-    let x = 0.4,
-      y = 0.6,
-      tx = x,
-      ty = y,
-      time = 0
-    const pointer = (e) => {
-      tx = e.clientX / innerWidth
-      ty = 1 - e.clientY / innerHeight
-    }
-    const stop = animate(
-      ref.current,
-      createFabricRenderer,
-      (renderer, dt) => {
-        const blend = 1 - Math.exp(-dt * 6.8)
-        x += (tx - x) * blend
-        y += (ty - y) * blend
-        time += dt
-        renderer.draw(x, y, time, 0.75)
-      },
-      true,
-      eco ? 0.32 : 0.44,
-      eco,
-    )
-    window.addEventListener('pointermove', pointer)
-    return () => {
-      stop()
-      window.removeEventListener('pointermove', pointer)
-    }
-  }, [motion, eco])
-  return <div className="fabric">{motion && <canvas ref={ref} />}</div>
+  return <div className="fabric">{motion && <Scene kind="fabric" motion eco={eco} />}</div>
 }
-export function Wave({ playing, motion, engine, eco }) {
-  const ref = useRef(),
-    active = useRef(playing)
-  active.current = playing
-  useEffect(() => {
-    if (playing) ref.current?.dispatchEvent(new Event('start'))
-  }, [playing])
-  useEffect(() => {
-    let phase = 0,
-      level = 0,
-      speed = 0.18
-    const bins = new Uint8Array(12)
-    return animate(
-      ref.current,
-      createRibbon,
-      (renderer, dt) => {
-        let low = 0
-        if (active.current) {
-          engine.spectrum.getByteFrequencyData(bins)
-          for (let i = 1; i < bins.length; i++) low += bins[i] / (255 * (bins.length - 1))
-        }
-        level += (low - level) * (1 - Math.exp(-dt * 8))
-        speed += ((active.current ? 0.52 : 0.18) - speed) * (1 - Math.exp(-dt * 4))
-        phase += dt * (speed + 0.19 * level)
-        renderer.draw(phase, level)
-      },
-      motion,
-      1.0,
-      eco,
-    )
-  }, [motion, engine, eco])
-  return <canvas aria-hidden className="wave" ref={ref} />
+export function Wave(props) {
+  return <Scene kind="wave" {...props} />
 }
 export function Spectrum({ engine, playing = true }) {
-  const ref = useRef()
-  useEffect(() => {
-    const canvas = ref.current,
-      ctx = canvas.getContext('2d')
-    const data = new Uint8Array(engine.spectrum.frequencyBinCount)
-    let id
-    let last = 0
-    function draw(t = 0) {
-      if (t && t - last < 33) {
-        id = requestAnimationFrame(draw)
-        return
-      }
-      last = t
-      engine.spectrum.getByteFrequencyData(data)
-      ctx.clearRect(0, 0, 800, 106)
-      ctx.fillStyle = '#eee'
-      for (let i = 0; i < 100; i++) {
-        const height = data[Math.floor(2 ** (i / 13))] * 0.39 + 2
-        ctx.fillRect(i * 8, 106 - height, 5, height)
-      }
-      if (playing) id = requestAnimationFrame(draw)
-    }
-    draw()
-    return () => cancelAnimationFrame(id)
-  }, [engine, playing])
-  return <canvas className="spectrum" width="800" height="106" ref={ref} />
+  return <Scene kind="spectrum" engine={engine} playing={playing} />
 }

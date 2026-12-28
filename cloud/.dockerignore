@@ -1,6 +1,8 @@
 *
 !Dockerfile
 !server.mjs
+!circle.mjs
+!widget-network.mjs
 !store.mjs
 !auth.mjs
 !input.mjs

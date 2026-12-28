@@ -53,16 +53,15 @@ select.noctChoice:focus-visible,
     flex: none;
     width: 7px;
     height: 7px;
-    margin: -3px 3px 0 auto;
+    margin: 0 3px 0 auto;
     border: solid currentColor;
     border-width: 0 1.5px 1.5px 0;
-    rotate: 45deg;
-    transition: rotate 160ms ease;
+    transform: translateY(-1.5px) rotate(45deg);
+    transition: transform 160ms var(--ease);
   }
   select.noctChoice:open::picker-icon,
   .preferences details[open] > summary::after {
-    rotate: 225deg;
-    margin-block: 3px 0;
+    transform: translateY(1.5px) rotate(225deg);
   }
   select.noctChoice::picker(select) {
     min-width: min(anchor-size(width), calc(100vw - 24px));
@@ -117,6 +116,9 @@ select.noctChoice:focus-visible,
 .preferences .prefBody {
   gap: 10px;
   padding: clamp(12px, 2vw, 23px);
+  /* The tinted pane is already over the blurred fabric. Avoid a full extra
+     backdrop pass on every frame of the page and switch animations. */
+  backdrop-filter: none;
 }
 .preferences .prefBody .field {
   min-width: 0;

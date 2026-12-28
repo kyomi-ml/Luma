@@ -303,8 +303,7 @@ function parseImage(text: string, currentColor: string): BackgroundImage | null 
 
 const parsed = new Map<string, (BackgroundImage | null)[]>()
 
-function imagesOf(style: CSSStyleDeclaration) {
-  const value = style.backgroundImage
+function imagesOf(style: CSSStyleDeclaration, value = style.backgroundImage) {
   const key = /currentcolor/i.test(value) ? `${value}|${style.color}` : value
   let images = parsed.get(key)
   if (!images) {
@@ -426,6 +425,31 @@ function fillGradient(ctx: CanvasRenderingContext2D, gradient: Gradient, w: numb
   ctx.restore()
 }
 
+// On a cold WebView2 profile, drawing several gradient types into the GPU
+// snapshot compiles new raster pipelines during the first lens transition.
+// Paint these small reflection textures on a 2D scratch surface once. The
+// actual controls, sharp masks and repeating patterns keep their full resolution.
+const reflections: { gradient: Gradient; w: number; h: number; tile: HTMLCanvasElement }[] = []
+function paintGradient(ctx: CanvasRenderingContext2D, gradient: Gradient, w: number, h: number) {
+  if (gradient.repeating) return fillGradient(ctx, gradient, w, h)
+  // imagesOf caches by the resolved CSS value (including currentColor).
+  let tile = reflections.find(entry => entry.gradient === gradient && entry.w === w && entry.h === h)?.tile
+  if (!tile) {
+    tile = document.createElement('canvas')
+    const scale = Math.min(1, 256 / Math.max(w, h))
+    tile.width = Math.ceil(w * scale)
+    tile.height = Math.ceil(h * scale)
+    const paint = tile.getContext('2d', { willReadFrequently: true })
+    if (!paint) return fillGradient(ctx, gradient, w, h)
+    paint.scale(tile.width / w, tile.height / h)
+    fillGradient(paint, gradient, w, h)
+    // At most 6 MiB of RGBA pixels, even after long resize sessions.
+    if (reflections.length === 24) reflections.shift()
+    reflections.push({ gradient, w, h, tile })
+  }
+  ctx.drawImage(tile, 0, 0, w, h)
+}
+
 /**
  * Paints an element's `background-image` layers. `area` is the box they are sized and
  * positioned in, `bounds` the part of it worth painting. The caller has clipped to the box.
@@ -483,7 +507,7 @@ function paintBackgrounds(ctx: CanvasRenderingContext2D, style: CSSStyleDeclarat
           ctx.save()
           ctx.translate(x0 + i * tw, y0 + j * th)
           if (source) ctx.drawImage(source, 0, 0, tw, th)
-          else fillGradient(ctx, image as Gradient, tw, th)
+          else paintGradient(ctx, image as Gradient, tw, th)
           ctx.restore()
         }
       }
@@ -616,7 +640,7 @@ function maskOf(style: CSSStyleDeclaration, box: Box): Gradient | null {
   const span = sideways ? box.w : box.h
   const text = value.replace(/calc\(\s*(-?[\d.]+)%\s*([+-])\s*([\d.]+)px\s*\)/g, (_, share, sign, px) => `${(span * Number(share)) / 100 + (sign === '-' ? -1 : 1) * Number(px)}px`)
   if (text.includes('calc(')) return null
-  const image = parseImage(text, style.color)
+  const [image] = imagesOf(style, text)
   return image && image.kind !== 'url' ? image : null
 }
 
@@ -666,7 +690,7 @@ function paintMasked(ctx: CanvasRenderingContext2D, box: Box, mask: Gradient, pa
     ] as const) {
       side.globalCompositeOperation = mode
       side.setTransform(matrix.a, 0, 0, matrix.d, matrix.e - left + box.x * matrix.a, matrix.f - top + box.y * matrix.d)
-      fillGradient(side, mask, box.w, box.h)
+      paintGradient(side, mask, box.w, box.h)
       side.setTransform(1, 0, 0, 1, 0, 0)
       side.globalCompositeOperation = 'source-over'
     }
@@ -989,7 +1013,15 @@ export function drawDom(ctx: CanvasRenderingContext2D, root: Element, options: D
         paintFrame(style, part, () => (own ??= radiusOf(style, part.w, part.h)))
         ctx.restore()
       }
-    } else paintFrame(style, box, rounded)
+    } else {
+      // The full-size Fabric context is opaque (alpha: false). Its placeholder
+      // sits entirely behind it. Drawing both would apply the parent's opacity
+      // twice and synchronously decode the hidden full-size image for the GPU.
+      const child = element.firstElementChild
+      if (!(child instanceof HTMLCanvasElement && !child.hidden && proceduralCanvases.has(child) && element.classList.contains('fabric'))) {
+        paintFrame(style, box, rounded)
+      }
+    }
     if (element instanceof SVGSVGElement) {
       drawSvg(ctx, element, style.color, box, onStale, cacheKey)
       return

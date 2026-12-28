@@ -41,16 +41,16 @@ jobs:
             "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
             'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
           }
-      - name: Verify the previous preview MSI on a disposable runner
+      - name: Verify the previous stable MSI on a disposable runner
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v3.1.0 --repo kyomi-ml/noctlume --pattern noctlume-3.1.0-x64.msi --dir release
+          gh release download v3.1.1 --repo kyomi-ml/noctlume --pattern noctlume-3.1.1-x64.msi --dir release
           if ($LASTEXITCODE) { throw 'Baseline download failed' }
-          if ((Get-FileHash release/noctlume-3.1.0-x64.msi).Hash -ne 'f0141e0d5b77a970439d4168a451b137cdd2cf0816ffe254f7f5b43581d786c7') {
+          if ((Get-FileHash release/noctlume-3.1.1-x64.msi).Hash -ne '719a304aaf1735486b74b8cc1da34beff285c64078f7b4aba993b60422a2fe20') {
             throw 'Unexpected baseline MSI'
           }
-      - name: Upgrade through the installed 3.1.0 player and verify uninstall
+      - name: Upgrade through the installed 3.1.1 player and verify uninstall
         env:
           UPDATE_MODE: ${{ matrix.mode }}
           NOCTLUME_MSI_HASH: ${{ inputs.sha256 }}
@@ -62,7 +62,7 @@ jobs:
             if ($digest -notmatch '^[A-Fa-f0-9]{64}$') { throw 'Invalid checksum' }
           }
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $msi = (Resolve-Path release/noctlume-3.1.0-x64.msi).Path
+          $msi = (Resolve-Path release/noctlume-3.1.1-x64.msi).Path
           $app = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI\noctlume.exe'
           $dataRoot = Join-Path $env:LOCALAPPDATA 'nosociety-music'
           $result = Join-Path $dataRoot 'updates/result'
@@ -74,9 +74,9 @@ jobs:
           }
           $options = '/i "{0}" /qn /norestart STARTMENU_SHORTCUT=0 DESKTOP_SHORTCUT=1' -f $msi
           $before = Start-Process msiexec.exe -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
-          if ($before.ExitCode -or (Get-ItemPropertyValue $key Version) -ne '3.1.0' -or
-              (Get-FileHash -LiteralPath $app).Hash -ne '742dc6a99c1a06a9e77411ca903708fcf480b9afd6ba51e4df88e638d017d6d9') {
-            throw 'Invalid installed 3.1.0 player'
+          if ($before.ExitCode -or (Get-ItemPropertyValue $key Version) -ne '3.1.1' -or
+              (Get-FileHash -LiteralPath $app).Hash -ne '804575ef4f6385a0d8be5bb06267b07467f58bcc1e016690737119d054ca4aab') {
+            throw 'Invalid installed 3.1.1 player'
           }
           if (!(Test-Path $desktop) -or (Test-Path $menu)) { throw 'Unexpected baseline shortcuts' }
           pwsh -NoProfile -File scripts/check-live-update.ps1
@@ -96,4 +96,4 @@ jobs:
           foreach ($db in 'device.sqlite3','profile-1.sqlite3') {
             if (!(Test-Path -LiteralPath (Join-Path $dataRoot "profile\v6\$db"))) { throw 'Uninstall removed the profile' }
           }
-          Write-Output "PASS 3.1.0 to $version via $env:UPDATE_MODE UI, checksums, desktop-only shortcut and uninstall"
+          Write-Output "PASS 3.1.1 to $version via $env:UPDATE_MODE UI, checksums, desktop-only shortcut and uninstall"

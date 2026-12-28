@@ -1,5 +1,6 @@
+import { sensitiveText } from '../src/queryPrivacy.mjs'
 import { bestAudio } from './quality.mjs'
-import { exportPlaylist } from './export.mjs'
+import { catalogPreview, exportPlaylist } from './export.mjs'
 import { Client } from '@dvxch/yandex-music'
 import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -28,6 +29,7 @@ export const album = (a) => ({
   artist: artists(a),
   cover: cover(a),
   year: a.year || a.releaseDate?.slice(0, 4),
+  ...(typeof a.releaseDate === 'string' && /^\d{4}-\d{2}-\d{2}/.test(a.releaseDate) && { releaseDate: a.releaseDate.slice(0, 10) }),
   artistId: a.artists?.[0]?.id,
   kind: 'album',
 })
@@ -46,6 +48,7 @@ export function track(t, parent) {
   return {
     id: String(t.id),
     title: t.title || 'Без названия',
+    ...(typeof t.version === 'string' && t.version.trim() && { version: t.version.trim() }),
     ...(a?.genre && { genre: a.genre }),
     ...(t.bpm && { bpm: t.bpm }),
     ...(typeof t.mood === 'string' && { mood: t.mood }),
@@ -281,7 +284,7 @@ export function setupCatalog(folder, safeStorage, send, files) {
         if (controller?.signal === signal) controller = undefined
       })
   }
-  let updating, exporting
+  let updating, exporting, favoriteRequest
   async function refresh() {
     if (updating) return updating
     updating = (async () => {
@@ -301,13 +304,15 @@ export function setupCatalog(folder, safeStorage, send, files) {
     return updating
   }
   const versions = () => ({ tracks: db.tracks, albums: db.albums, count: Object.keys(db.audio).length })
-  const details = async (ids, source) => {
+  const details = async (ids, source, check) => {
     ids = ids.map(String).filter((id) => validTrack.test(id))
     const rows = []
     for (let i = 0; i < ids.length; i += 100) {
+      check?.()
       if (source !== client) throw Error('Аккаунт изменился')
       const batch = ids.slice(i, i + 100)
       const found = await source.tracks(batch)
+      check?.()
       const byId = new Map(found.filter(Boolean).map((t) => [String(t.id), track(t)]))
       rows.push(...batch.map((id) => byId.get(id)).filter(Boolean))
     }
@@ -319,6 +324,16 @@ export function setupCatalog(folder, safeStorage, send, files) {
     account,
     versions,
     refresh,
+    async trackDetails(id) {
+      const [item] = await details([trackId(id)], client)
+      if (!item) throw Error('Нет доступа к записи')
+      return { title: item.title, artist: item.artist, artistId: item.artistId, cover: item.cover, tracks: [item] }
+    },
+    async sharedTracks(ids) {
+      if (!account() || !Array.isArray(ids) || !ids.length || ids.length > 1000)
+        throw Error('Откройте список заново')
+      return details([...new Set(ids.map(idOf))], client)
+    },
     logout() {
       stopLogin()
       rmSync(credentials, { force: true })
@@ -331,6 +346,7 @@ export function setupCatalog(folder, safeStorage, send, files) {
       return result.chart.tracks.filter((x) => x.track).map((x) => track(x.track))
     },
     async search(query, page = 0) {
+      if (sensitiveText(query)) throw Error('Введите название или исполнителя')
       const res = await request(
         '/search?type=all&page=' + idOf(page) + '&text=' + encodeURIComponent(query.slice(0, 250)),
       )
@@ -400,15 +416,27 @@ export function setupCatalog(folder, safeStorage, send, files) {
         ? 'https://avatars.yandex.net/get-yapic/' + id + '/islands-200'
         : ''
     },
-    async favorites() {
+    cancelFavorites(ticket) {
+      if (ticket && ticket === favoriteRequest) favoriteRequest = null
+    },
+    async favorites(ticket) {
       const source = client
       if (!account()) throw Error('Сначала войдите в Яндекс')
-      const likes = await source.usersLikesTracks()
-      if (!likes?.tracks) throw Error('Не удалось получить список любимых треков')
-      return details(
-        likes.tracks.map((t) => t?.id),
-        source,
-      )
+      if (ticket) favoriteRequest = ticket
+      const check = () => {
+        if (ticket && ticket !== favoriteRequest) throw Error('Обновление отменено')
+        if (source !== client) throw Error('Аккаунт изменился')
+      }
+      try {
+        const likes = await source.usersLikesTracks()
+        check()
+        if (!Array.isArray(likes?.tracks)) throw Error('Не удалось получить список любимых треков')
+        const times = new Map(likes.tracks.map(t => [String(t?.id), Date.parse(t?.timestamp)]))
+        const result = await details(likes.tracks.map(t => t?.id), source, check)
+        return result.map(t => Number.isSafeInteger(times.get(t.id)) ? { ...t, likedAt: times.get(t.id) } : t)
+      } finally {
+        if (favoriteRequest === ticket) favoriteRequest = null
+      }
     },
     async playlists() {
       if (!account()) throw Error('Сначала войдите в Яндекс')
@@ -439,11 +467,16 @@ export function setupCatalog(folder, safeStorage, send, files) {
         : client.usersLikesTracksRemove(trackId(id)))
       if (!ok) throw Error('Не удалось изменить лайк')
     },
-    async upload(title, items) {
+    async catalogPreview(title, items, context) {
+      return catalogPreview(client,items,files,context)
+    },
+    async upload(title, items, context) {
       if (exporting) throw Error('Уже идёт экспорт плейлиста')
       exporting = true
       try {
-        return await exportPlaylist(client, title, items, db, files, send)
+        const source = client
+        return await exportPlaylist(source, title, items, files, send, context,
+          () => source === client && String(client?.accountUid)===context?.uid)
       } finally {
         exporting = false
         send('progress', '')

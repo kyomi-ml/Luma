@@ -1,5 +1,5 @@
 import { tr, trStatus } from './uiText.mjs'
-import { changeWindow } from './windowMotion.js'
+import { changeWindow, windowSuspended } from './windowMotion.js'
 
 const host = window.__TAURI__
 const subscribers = new Set()
@@ -22,19 +22,36 @@ if (host) {
     if (!base) throw Error(tr('Фоновая служба недоступна. Повторите действие после восстановления.'))
     return base
   }
-  host.event.listen('music', ({ payload }) => {
+  let visibilityKnown = false
+  const listening = host.event.listen('music', ({ payload }) => {
+    if (payload.event === 'window-suspended') {
+      visibilityKnown = true
+      windowSuspended(payload.data)
+    }
     if (payload.event === 'service-ready') {
       window.musicBase = payload.data.base
       ready = Promise.resolve(payload.data.base)
     }
     for (const cb of subscribers) cb(payload.event, payload.data)
   })
+  // Reloading a profile preserves the native window. A hidden WebView can
+  // report document.visibilityState === 'visible' until it is shown again.
+  Promise.resolve(listening).then(async () => {
+    if (visibilityKnown) return
+    const current = host.window?.getCurrentWindow()
+    if (!current?.isVisible || !current?.isMinimized) return
+    const [visible, minimized] = await Promise.all([current.isVisible(), current.isMinimized()])
+    if (visibilityKnown || (visible && !minimized)) return
+    windowSuspended(true)
+    for (const cb of subscribers) cb('window-suspended', true)
+  }).catch(() => {})
   let epoch
   window.music = {
     async call(name, ...args) {
-      if (name === 'window' && ['max', 'toggleFullscreen', 'fullscreen', 'exitFullscreen'].includes(args[0]))
+      if (name === 'window' && ['min', 'max', 'toggleFullscreen', 'fullscreen', 'exitFullscreen'].includes(args[0]))
         return changeWindow(invoke, args[0])
       if (name === 'exportReplay') return host.core.invoke('export_replay', args[0])
+      if (name === 'copyReplay') return host.core.invoke('copy_replay', args[0])
       if (name === 'pcm') {
         if (!/^[0-9a-f-]{36}$/.test(args[0])) throw Error(tr('Вывод отключён'))
         const response = await fetch((await endpoint()) + 'pcm/' + args[0], {
@@ -45,10 +62,12 @@ if (host) {
         return response.ok
       }
       if (name === 'cloud') return invoke(name, { epoch, request: args[0] })
+      if (name === 'catalogPreview' || name === 'upload') return invoke(name, args[0], args[1], epoch)
       if (name.startsWith('backup')) return invoke(name, { epoch, id: args[0] })
-      if (name === 'searchLocal' || name.startsWith('library')) return invoke(name, { ...args[0], epoch })
+      if (name === 'searchLocal' || name === 'listenSummary' || name.startsWith('library')) return invoke(name, { ...args[0], epoch })
       if (name === 'pick') return invoke(name, args[0], epoch)
-      if (name === 'playlistImport' || name === 'playlistExport') return invoke(name, { epoch, value: args[0] })
+      if (['playlistImport', 'playlistExport', 'exportClip', 'exportTagged'].includes(name))
+        return invoke(name, { epoch, value: args[0] })
       if (name === 'fileUrl') return (await endpoint()) + 'files/' + args[0]
       if (['storageWrite', 'chooseLocal', 'deferImport', 'importSelected'].includes(name))
         return invoke(name, { epoch, value: args[0] })

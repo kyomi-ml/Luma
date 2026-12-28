@@ -1,8 +1,10 @@
 import profiles from './profiles.json' with { type: 'json' }
 import { filters } from './dsp.mjs'
+import { extendedSizes, hasGrid } from './equalizerGrid.mjs'
+import { soundOptions } from './soundStage.mjs'
 import { finishes } from './turntable.mjs'
 const flags =
-  'autoplay motion solid tray slowed normalize adaptiveTransition autoDJ gapless skipSilence trimLong resume privateMode artMotion tint eco sounds pauseDisconnect'.split(
+  'autoplay motion backgroundMotion solid tray slowed normalize adaptiveTransition autoDJ gapless skipSilence trimLong resume privateMode artMotion tint eco fullscreenSaver batterySaver sounds pauseDisconnect skipUnavailable'.split(
     ' ',
   )
 const range = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
@@ -17,13 +19,16 @@ export function preferences(settings, eq) {
   if (['Обложка', 'Винил', 'Текст'].includes(settings.stage)) out.stage = settings.stage
   for (const k of flags) if (typeof settings[k] === 'boolean') out[k] = settings[k]
   if (['best', 128, 192, 320].includes(settings.quality)) out.quality = settings.quality
-  if (['adaptive', 'track', 'album'].includes(settings.replayGain)) out.replayGain = settings.replayGain
+  if (['adaptive', 'track', 'album', 'lufs'].includes(settings.replayGain)) out.replayGain = settings.replayGain
+  if (['linear', 'equalPower'].includes(settings.fadeCurve)) out.fadeCurve = settings.fadeCurve
   if (['stop', 'library', 'catalog'].includes(settings.localContinuation))
     out.localContinuation = settings.localContinuation
   if (['Все', 'На устройстве', 'Яндекс'].includes(settings.searchSource))
     out.searchSource = settings.searchSource
   for (const [k, min, max] of [
     ['fade', 0, 8],
+    ['sleepFade', 0, 12],
+    ['lufsTarget', -23, -10],
     ['rate', 0.5, 2],
     ['soundVolume', 0, 1],
     ['noRepeat', 0, 365],
@@ -36,13 +41,19 @@ export function preferences(settings, eq) {
     ![6, 12].includes(eq.bands)
   )
     throw Error('Проверьте файл настроек')
-  const sound = { gains: eq.gains, bands: eq.bands }
+  const sound = { gains: eq.gains, bands: eq.bands, ...soundOptions(eq, false) }
+  for (const size of extendedSizes) {
+    if (!hasGrid(eq, size)) continue
+    sound.grids ??= {}
+    sound.grids[size] = [...eq.grids[size]]
+    if (eq.activeGrid === size) sound.activeGrid = size
+  }
   if (Array.isArray(eq.peq)) sound.peq = filters(eq.peq)
   if (eq.peqBypass === true) sound.peqBypass = true
   for (const k of ['auto', 'level', 'orbit', 'limiter']) sound[k] = !!eq[k]
   if (Object.hasOwn(profiles, eq.profile)) sound.profile = eq.profile
   if (
-    ['Без эффекта', 'Под водой', 'Волны', 'Lo-Fi', 'Телефон', 'Эхо', 'Хорус', 'Реверберация'].includes(
+    ['Без эффекта', 'Под водой', 'Волны', 'Lo-Fi', 'Телефон', 'Эхо', 'Хорус', 'Реверберация', 'Высокие частоты'].includes(
       eq.effect,
     )
   )
@@ -55,10 +66,20 @@ export const bindNames = {
   toggle: 'Играть / пауза',
   next: 'Следующий',
   mute: 'Выключить звук',
+  like: 'Поставить или убрать лайк',
+  sound: 'Следующий профиль звука',
+  loop: 'Отметить A, B или сбросить',
+  back10: 'На 10 секунд назад',
+  forward10: 'На 10 секунд вперёд',
 }
 export const defaultKeys = {
   prev: 'Ctrl+Alt+Left',
   toggle: 'Ctrl+Alt+Space',
   next: 'Ctrl+Alt+Right',
   mute: 'Ctrl+Alt+M',
+  like: '',
+  sound: '',
+  loop: '',
+  back10: '',
+  forward10: '',
 }

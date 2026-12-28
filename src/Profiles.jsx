@@ -33,7 +33,12 @@ export function transition(method, value) {
   return moving
 }
 function detachProfile() {
+  // Stop pending publication timers before revoking both external views.
+  // Page teardown alone cannot guarantee delivery of a final IPC request.
+  window.dispatchEvent(new Event('media-detach'))
   return Promise.allSettled([
+    call('obsStop'),
+    call('presence', null),
     call('overlay', false),
     call('remote', null),
     call('hotkeys', {}),

@@ -17,6 +17,19 @@
     }
     div {
       padding: 10px 40px;
+      overflow-wrap: anywhere;
+      max-height: 100dvh;
+      box-sizing: border-box;
+      overflow: hidden;
+    }
+    div:has(mark) {
+      color: #bcbcbc;
+    }
+    mark {
+      color: #fff;
+      background: transparent;
+      text-decoration: underline;
+      text-underline-offset: 0.17em;
     }
     button {
       position: absolute;

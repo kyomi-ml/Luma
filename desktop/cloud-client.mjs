@@ -10,7 +10,8 @@ import {
   mkdirSync,
   readdirSync,
 } from 'node:fs'
-import { open, stat, rm, rename } from 'node:fs/promises'
+import { open, stat, lstat, rm, rename } from 'node:fs/promises'
+import { cloudUsage, inspectBatch } from './cacheCare.mjs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { planPlaylists } from './playlist-sync.mjs'
@@ -51,8 +52,10 @@ export function createPersonalCloud({
 }) {
   let pending = null,
     transfer = null,
+    uploadKey = null,
     exchanging = null,
     queueSelection = null,
+    budget = null,
     session = new AbortController()
   const current = () => String(account()?.uid ?? '')
   const root = (uid) => join(data, 'cloud-v1', uid)
@@ -92,6 +95,7 @@ export function createPersonalCloud({
   function disconnect(forget = true) {
     const uid = current()
     pending = null
+    budget = null
     queueSelection = null
     session.abort()
     session = new AbortController()
@@ -102,9 +106,9 @@ export function createPersonalCloud({
   function offline(uid) {
     if (!existsSync(root(uid))) return new Map()
     return new Map(
-      readdirSync(root(uid))
-        .filter((x) => localName.test(x))
-        .map((x) => [x.slice(0, 64), join(root(uid), x)]),
+      readdirSync(root(uid), { withFileTypes: true })
+        .filter((x) => x.isFile() && localName.test(x.name))
+        .map(({name}) => [name.slice(0, 64), join(root(uid), name)]),
     )
   }
   async function send(uid, route, method = 'GET', body, headers = {}, extraSignal) {
@@ -215,16 +219,50 @@ export function createPersonalCloud({
       return { snapshot, ...result }
     }
   }
+  async function ownedSizes(uid, context, q, signal) {
+    const allowed = new Set(context.keys)
+    requireValue(Array.isArray(q.keys) && q.keys.length <= 100000)
+    const keys = [...new Set(q.keys.filter((k) => typeof k === 'string' && allowed.has(k)))]
+    const sizes = await inspectBatch(
+      keys,
+      async (key) => {
+        const path = files[key]
+        if (!path) return { key, issue: 'missing' }
+        if (!sourceAllowed.test(extname(path))) return { key, issue: 'format' }
+        try {
+          const info = await lstat(path)
+          if (!info.isFile() || !info.size || info.size > 1024 * MiB) return { key, issue: 'format' }
+          return { key, size: info.size, modified: info.mtimeMs }
+        } catch {
+          return { key, issue: 'missing' }
+        }
+      },
+      signal,
+    )
+    requireValue(current() === uid)
+    return sizes
+  }
   async function upload(uid, context, q, signal) {
     const path = context.source?.path
     requireValue(
       path && path === files[q.key] && q.key === context.source.key && sourceAllowed.test(extname(path)),
       'Файл не принадлежит этому профилю.',
     )
-    const size = (await stat(path)).size
-    requireValue(size > 0 && size <= 1024 * MiB, 'Размер файла должен быть не больше 1 ГиБ.')
+    const info = await lstat(path)
+    const { size } = info
+    const expected = context.source.digest
+    requireValue(info.isFile() && size > 0 && size <= 1024 * MiB, 'Размер файла должен быть не больше 1 ГиБ.')
+    requireValue(
+      (!expected || !q.digest || expected === q.digest) &&
+        (q.expectedSize === undefined || q.expectedSize === size) &&
+        (q.modified === undefined || q.modified === info.mtimeMs),
+      'Запись изменилась. Пересканируйте папку.',
+    )
     const id = await sha(path, signal)
-    requireValue(!q.digest || q.digest === id, 'Запись изменилась. Пересканируйте папку.')
+    requireValue(
+      (!expected || expected === id) && (!q.digest || q.digest === id),
+      'Запись изменилась. Пересканируйте папку.',
+    )
     const init = await send(
       uid,
       '/uploads',
@@ -259,8 +297,42 @@ export function createPersonalCloud({
     requireValue(validId.test(id) && Number.isSafeInteger(size) && size > 0 && size <= 1024 * MiB)
     const target = join(root(uid), nameFor(id, type))
     const part = join(root(uid), id + '.part')
-    if (existsSync(target) && (await sha(target, signal)) === id) return { id }
-    let offset = existsSync(part) ? (await stat(part)).size : 0
+    const existing = existsSync(target) && (await lstat(target))
+    const partial = existsSync(part) && (await lstat(part))
+    requireValue((!existing || existing.isFile()) && (!partial || (partial.isFile() && partial.nlink === 1)))
+    if (existing && (await sha(target, signal)) === id) return { id }
+    let offset = partial?.size || 0
+    // One disk inventory per contiguous batch. Any failed write invalidates
+    // the balance, so a resumed partial holds its actual number of bytes.
+    const previous = budget
+    budget = null
+    let next = null
+    const limit = q.quotaMiB ?? 0
+    requireValue(Number.isSafeInteger(limit) && limit >= 0 && limit <= 102400)
+    if (limit) {
+      const sameBatch =
+        typeof q.batch === 'string' &&
+        q.batch &&
+        previous?.uid === uid &&
+        previous.batch === q.batch &&
+        previous.expires > Date.now()
+      let used = previous?.used
+      if (!sameBatch) {
+        const usage = await cloudUsage(data, uid, signal)
+        used = usage.copies + usage.partials
+      }
+      if (used - offset + size > limit * MiB) {
+        // A smaller following track can still fit.
+        budget = previous && sameBatch ? previous : { uid, batch: q.batch, used, expires: Date.now() + 60000 }
+        return { quota: true }
+      }
+      next = {
+        uid,
+        batch: q.batch,
+        used: used - offset + size - (existing?.size || 0),
+        expires: sameBatch ? previous.expires : Date.now() + 60000,
+      }
+    }
     if (offset > size) {
       await rm(part)
       offset = 0
@@ -300,6 +372,7 @@ export function createPersonalCloud({
     }
     signal.throwIfAborted()
     await rename(part, target)
+    budget = next
     return { id }
   }
   async function request(context, q) {
@@ -308,6 +381,8 @@ export function createPersonalCloud({
     const api = (...args) => send(uid, ...args)
     const id = q.id
     switch (q.op) {
+      case 'circle':
+        return api('/circle','POST',q.entry)
       case 'status': {
         let cached = []
         try {
@@ -360,8 +435,16 @@ export function createPersonalCloud({
           if (exchanging === active) exchanging = null
         }
       }
-      case 'owned':
-        return context.keys
+      case 'owned': {
+        if(q.sizes!==true) return context.keys
+        requireValue(!transfer)
+        const active = (transfer=new AbortController())
+        try {
+          return await ownedSizes(uid,context,q,active.signal)
+        } finally {
+          if(transfer===active) transfer=null
+        }
+      }
       case 'start': {
         const { ticket, userCode, url } = await api('/auth/start', 'POST', { name: q.name || 'Мой ПК' })
         requireValue(url.startsWith('https://oauth.yandex.ru/authorize?') && /^\d{6}$/.test(userCode))
@@ -393,6 +476,12 @@ export function createPersonalCloud({
         return { state: 'ready' }
       }
       case 'cancel':
+        // A live library edit may reach us after this row already finished.
+        // Do not abort the next file or a separate playlist/queue exchange.
+        if (typeof q.uploadKey === 'string') {
+          if (q.uploadKey === uploadKey) transfer?.abort()
+          return
+        }
         transfer?.abort()
         exchanging?.abort()
         return
@@ -400,16 +489,21 @@ export function createPersonalCloud({
       case 'download': {
         requireValue(saved(uid) && !transfer, 'Дождитесь окончания передачи или остановите её.')
         const active = (transfer = new AbortController())
+        uploadKey = q.op === 'upload' ? q.key : null
         try {
           return q.op === 'upload'
             ? await upload(uid, context, q, active.signal)
             : await download(uid, q, active.signal)
         } finally {
-          if (transfer === active) transfer = null
+          if (transfer === active) {
+            transfer = null
+            uploadKey = null
+          }
         }
       }
       case 'remove': {
         requireValue(validId.test(id) && !transfer)
+        budget = null
         const path = offline(uid).get(id)
         if (path) await rm(path)
         await rm(join(root(uid), id + '.part'), { force: true })

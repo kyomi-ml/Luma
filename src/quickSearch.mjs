@@ -1,0 +1,231 @@
+import { otherLayout } from './librarySearch.mjs'
+
+import { sensitiveText } from './queryPrivacy.mjs'
+export { sensitiveText }
+
+export function recentQueries(list, source) {
+  if (!Array.isArray(list)) return []
+  return list
+    .filter(
+      (entry) =>
+        entry?.source === source &&
+        typeof entry.text === 'string' &&
+        entry.text.length <= 160 &&
+        entry.text.trim() &&
+        !sensitiveText(entry.text) &&
+        !entry.text.startsWith('>'),
+    )
+    .slice(0, 20)
+}
+
+export function updateHistory(list, source, value, remove = false) {
+  const text = value.trim()
+  if (
+    !['На устройстве', 'Яндекс', 'Все'].includes(source) ||
+    sensitiveText(text) ||
+    !text ||
+    text.length > 160 ||
+    text.startsWith('>')
+  )
+    return list
+  const keep = Array.isArray(list)
+    ? list.filter(
+        (e) =>
+          e?.text &&
+          !sensitiveText(e.text) &&
+          (e.source !== source || e.text.toLowerCase() !== text.toLowerCase()),
+      )
+    : []
+  if (!remove) keep.unshift({ source, text })
+  return keep.slice(0, 30)
+}
+
+export function parseMusicLink(input) {
+  if (typeof input !== 'string' || input.length > 2048) return
+  const found =
+    /^https:\/\/music\.yandex\.(?:ru|com|by|kz)\/(?:(?:album\/[1-9]\d{0,17}\/)?(track)|(artist|album))\/([1-9]\d{0,17})\/?(?:[?#][^\s\\]*)?$/i.exec(
+      input.trim(),
+    )
+  if (found) return { kind: (found[1] || found[2]).toLowerCase(), id: found[3] }
+}
+
+const letter = Object.fromEntries(
+  [...'абвгдежзийклмнопрстуфхцчшщъыьэюя'].map((c, i) => [
+    c,
+    [
+      'a',
+      'b',
+      'v',
+      'g',
+      'd',
+      'e',
+      'zh',
+      'z',
+      'i',
+      'y',
+      'k',
+      'l',
+      'm',
+      'n',
+      'o',
+      'p',
+      'r',
+      's',
+      't',
+      'u',
+      'f',
+      'kh',
+      'ts',
+      'ch',
+      'sh',
+      'shch',
+      '',
+      'y',
+      '',
+      'e',
+      'yu',
+      'ya',
+    ][i],
+  ]),
+)
+const normalize = (s) =>
+  String(s ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replaceAll('ё', 'е')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+export const romanize = (s) => normalize(s).replace(/[а-я]/g, (c) => letter[c] ?? c)
+function fold(s) {
+  const clean = normalize(s)
+  return [clean, /[а-я]/.test(clean) ? romanize(clean) : clean]
+}
+export function searchTerms(input) {
+  const [clean, latin] = fold(input.trim().slice(0, 160))
+  const layout = normalize(otherLayout(input.trim()))
+  const variants = [clean, latin, layout].map((s, i) => ({
+    field: i === 1 ? 1 : 0,
+    cost: i * 120,
+    s,
+    parts: s ? s.split(' ').slice(0, 16) : [],
+  }))
+  return variants.filter((x) => x.s && (x.field === 1 || (x.s === clean && x.cost === 0) || x.s !== clean))
+}
+
+export function oneTypo(a, b) {
+  if (a.length < 4 || a.length > 48 || b.length < 3 || Math.abs(a.length - b.length) > 1 || a === b)
+    return false
+  let i = 0
+  while (a[i] === b[i] && i < a.length) i++
+  if (a.length !== b.length)
+    return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1)
+  return (
+    a.slice(i + 1) === b.slice(i + 1) ||
+    (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2))
+  )
+}
+
+export function makeEntry(title, artist, album) {
+  const t = fold(title),
+    a = fold(artist),
+    r = fold(album)
+  return [0, 1].map((i) => [t[i], a[i], r[i], (t[i] + ' ' + a[i] + ' ' + r[i]).trim()])
+}
+
+// First try exact phrases. Fuzzy work is limited to one missing long term in
+// a shortlisted row. Equal scores keep their original playlist/library order.
+function score([title, artist, album, all], { s, parts }, fuzzy) {
+  if (title === s) return 0
+  if (artist === s) return 4
+  if (album === s) return 7
+  if (title.startsWith(s)) return 10
+  if (artist.startsWith(s)) return 12
+  const pos = all.indexOf(s)
+  if (pos >= 0) return 14 + Math.min(pos, 24)
+  let a = Infinity,
+    b = 0,
+    missing = ''
+  for (const word of parts) {
+    const at = all.indexOf(word)
+    if (at === -1) {
+      if (missing || !fuzzy || word.length < 4 || word.length > 48 || /^[0-9]+$/.test(word)) return Infinity
+      missing = word
+    } else {
+      a = Math.min(a, at)
+      b = Math.max(b, at)
+    }
+  }
+  if (!missing) return 42 + Math.min(42, b - a)
+  if (!all.includes(missing.slice(0, 2)) && !all.includes(missing.slice(-2))) return Infinity
+  return all.split(' ').some((w) => oneTypo(missing, w)) ? 400 : Infinity
+}
+export function rankEntry(row, terms, ceiling = Infinity) {
+  let best = Infinity
+  for (const term of terms) {
+    if (term.cost >= Math.min(ceiling, best)) continue
+    const fields = row[term.field]
+    if (term.field && fields[3] === row[0][3] && term.s === terms[0]?.s) continue
+    const value = score(fields, term, Math.min(ceiling, best) > term.cost + 400 && term.cost < 240)
+    best = Math.min(best, term.cost + value)
+  }
+  return best
+}
+
+export function collectTop(rows, terms, count = 8, start = 0, end = rows.length, hits = []) {
+  if (!terms.length) return hits
+  for (let i = start; i < end; i++) {
+    const cutoff = hits.length === count ? hits[hits.length - 1].score : Infinity
+    if (!cutoff) break
+    const score = rankEntry(rows[i], terms, cutoff)
+    if (score >= cutoff) continue
+    let at = hits.length
+    while (at && hits[at - 1].score > score) at--
+    hits.splice(at, 0, { i, score })
+    if (hits.length > count) hits.pop()
+  }
+  return hits
+}
+export function findTop(rows, text, count) {
+  return collectTop(
+    rows.map((fields) => makeEntry(...fields)),
+    searchTerms(text),
+    count,
+  )
+}
+
+// A single pending suggestion per active profile. Enter can consume its
+// result once, so finishing a query does not immediately repeat the request.
+export function createSearchPreview(read, now = Date.now) {
+  let pending = null
+  async function suggest(text, signal) {
+    signal.throwIfAborted()
+    if (pending && !pending.complete && pending.text !== text) {
+      try {
+        await pending.promise
+      } catch {}
+      signal.throwIfAborted()
+    }
+    if (pending?.text === text && now() < pending.expires) return pending.promise
+    const entry = { text, complete: false, expires: Infinity }
+    entry.promise = read(text, 0).then(
+      (result) => {
+        entry.complete = true
+        entry.expires = now() + 3000
+        return result
+      },
+      (error) => {
+        if (pending === entry) pending = null
+        throw error
+      },
+    )
+    pending = entry
+    return entry.promise
+  }
+  function submit(text, page = 0) {
+    const current = pending
+    pending = null
+    if (!page && current?.text === text && now() < current.expires) return current.promise
+    return read(text, page)
+  }
+  return { suggest, submit }
+}

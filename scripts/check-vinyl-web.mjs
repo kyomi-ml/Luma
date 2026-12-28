@@ -35,6 +35,7 @@ function bridge() {
   window.windowCalls = []
   let fullscreen = false
   let emit
+  window.setMinimized = (data) => emit({ payload: { event: 'window-suspended', data } })
   window.__TAURI__ = {
     window: { getCurrentWindow: () => ({ isFullscreen: async () => fullscreen, startDragging() {} }) },
     event: {
@@ -70,6 +71,8 @@ function bridge() {
             return
           case 'stream':
             return { url: location.origin + '/fixture.wav', tag: 'Wave' }
+          case 'lyrics':
+            return Array.from({ length: 33 }, (_, i) => '[00:' + i + '.00]Sample ' + i).join('\n')
           default:
             return null
         }
@@ -148,7 +151,15 @@ try {
   await assertFits()
   await page.waitForTimeout(800)
   await snapshot('black')
-  const finish = () => platter.evaluate((el) => getComputedStyle(el).backgroundImage)
+  const finish = () => platter.evaluate(async (el) => {
+    const url = getComputedStyle(el).backgroundImage.match(/^url\("(.+)"\)$/)?.[1]
+    if (!url) throw new Error('Missing vinyl texture')
+    const disc = new Image()
+    disc.src = url
+    await disc.decode()
+    if (disc.width < 512 || disc.width !== disc.height) throw new Error('Invalid vinyl texture')
+    return url
+  })
   const initial = await finish()
   await radio(options, 'Графит').click()
   const graphite = await finish()
@@ -178,8 +189,53 @@ try {
   await deck.press('Enter')
   await room.locator('.turntable[data-spin=on]').waitFor()
   const moving = await rotation()
-  await page.waitForTimeout(145)
+  await page.waitForFunction(
+    (before) => getComputedStyle(document.querySelector('.discLabel')).transform !== before,
+    moving,
+  )
   assert.notEqual(await rotation(), moving)
+  // The travelling waveform is independent of the playback head. Its bright
+  // boundary and the stylus should both progress between two media ticks.
+  const movement = await page.evaluate(async () => {
+    const seek = document.querySelector('.waveSeek')
+    const input = seek.querySelector('input')
+    const mask = seek.querySelector('.waveMask')
+    const arm = document.querySelector('.deckArm')
+    const start = performance.now()
+    let last, frames = 0, interpolated = 0
+    do {
+      await new Promise(requestAnimationFrame)
+      const progress = mask ? getComputedStyle(mask).transform : getComputedStyle(seek).maskImage
+      const angle = getComputedStyle(arm).transform
+      if (last && last.time === input.value) {
+        frames++
+        if (last.progress !== progress && last.angle !== angle) interpolated++
+      }
+      last = { time: input.value, progress, angle }
+    } while (performance.now() - start < 600 || (frames < 3 && performance.now() - start < 2400))
+    return { frames, interpolated }
+  })
+  assert(movement.interpolated > 0, JSON.stringify(movement))
+  const waitForPlaybackMotion = (enabled) => page.waitForFunction(
+    (playing) => ['.waveMask', '.waveSeek svg', '.deckArm'].every((selector) => {
+      const el = document.querySelector(selector)
+      return el && el.getAnimations().filter((anim) => anim.playState === 'running').length === Number(playing)
+    }),
+    enabled,
+  )
+  await page.evaluate(() => {
+    window.waveBeforeMinimize = document.querySelector('.waveSeek svg').getAnimations()[0]
+    window.setMinimized(true)
+  })
+  await room.locator('.turntable[data-spin=off]').waitFor()
+  await waitForPlaybackMotion(false)
+  await page.evaluate(() => window.setMinimized(false))
+  await room.locator('.turntable[data-spin=on]').waitFor()
+  await waitForPlaybackMotion(true)
+  assert(await page.evaluate(() =>
+    document.querySelector('.waveSeek svg').getAnimations()[0] === window.waveBeforeMinimize,
+  ))
+  console.log('PASS continuous playhead and stylus movement, suspended and restored with the window')
   await deck.click()
   await room.locator('.turntable[data-spin=off]').waitFor()
   await page.waitForTimeout(100)
@@ -191,11 +247,36 @@ try {
   await page.waitForFunction(() => document.querySelector('.waveSeek input').valueAsNumber === 22)
   const angle = await deck.locator('.deckArm').evaluate((el) => parseFloat(el.style.transform.slice(7)))
   assert.ok(Math.abs(angle - armDegrees(22, 33)) < 0.01)
+  await radio(room, 'Текст').click()
+  const sheet = room.locator('.lyrics')
+  const active = sheet.locator('button.current')
+  await active.waitFor()
+  assert.equal(await active.innerText(), 'Sample 22')
+  const centered = () => page.waitForFunction(() => {
+    const container = document.querySelector('.lyrics').getBoundingClientRect()
+    const line = document.querySelector('.lyrics .current').getBoundingClientRect()
+    return Math.abs(line.y + line.height / 2 - container.y - container.height / 2) <= 1
+  })
+  await centered()
+  const beforeScroll = await sheet.boundingBox()
+  await sheet.dispatchEvent('wheel', { deltaY: 3 })
+  const follow = button(room, 'К текущей строке')
+  await follow.waitFor()
+  assert.deepEqual(await sheet.boundingBox(), beforeScroll, 'The return action shifted the lyrics')
+  await seek.fill('9')
+  await page.waitForFunction(() => document.querySelector('.lyrics button.current')?.textContent === 'Sample 9')
+  await follow.click()
+  await centered()
+  assert.equal(await active.getAttribute('aria-current'), 'true')
+  assert(await active.evaluate((el) => el === document.activeElement))
+  console.log('PASS lyric alignment, manual browsing and keyboard focus on return')
+  await radio(room, 'Винил').click()
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await deck.press('Enter')
   await page.locator('footer .mainPlay[aria-label="Пауза"]').waitFor()
   assert.equal(await rotation(), 'none')
   assert.equal(await deck.getAttribute('data-spin'), 'off')
+  await waitForPlaybackMotion(false)
   for (const n of [2, 3, 4]) {
     await button(page.locator('footer'), 'Следующий').click()
     await room.getByRole('heading', { name: 'After dark ' + n }).waitFor()

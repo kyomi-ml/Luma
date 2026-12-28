@@ -213,6 +213,84 @@ fn separate_starts_and_intervals() -> Result<()> {
 }
 
 #[test]
+fn recording_exports_require_active_owner_mounted_recording_and_epoch() -> Result<()> {
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let mut hub = profiles::Hub::default();
+    let first = hub.run(
+        &root,
+        "profileOpen",
+        json!({"account":{"uid":301},"snapshot":{}}),
+    )?;
+    let epoch = &first["epoch"];
+    hub.run(
+        &root,
+        "bind",
+        json!({"epoch":epoch,"value":{"K":"fake.wav","unused":"old.wav"}}),
+    )?;
+    hub.run(
+        &root,
+        "storageWrite",
+        json!({"epoch":epoch,"value":{
+            "files":[{"file":"K","id":"local-K","artist":"old","digest":"sample"}],
+            "fileTags":{"K":{"patch":{"artist":"new"},"digest":"sample"}},
+        }}),
+    )?;
+    let request = json!({"epoch":epoch,"value":{"file":"K","path":"invalid.wav"}});
+    let owned = hub.run(&root, "ownedRecording", request.clone())?;
+    assert_eq!(owned["path"], "fake.wav");
+    assert_eq!(owned["tags"]["artist"], "new");
+    assert!(
+        hub.run(
+            &root,
+            "ownedRecording",
+            json!({"epoch":epoch,"value":{"file":"unused"}})
+        )
+        .is_err()
+    );
+    let second = hub.run(&root, "profileOpen", json!({"account":{"uid":302}}))?;
+    assert!(hub.run(&root, "ownedRecording", request).is_err());
+    assert!(
+        hub.run(
+            &root,
+            "ownedRecording",
+            json!({"epoch":second["epoch"],"value":{"file":"K"}})
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn imported_list_persists_versions_and_repeated_slots() -> Result<()> {
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let profile = json!({"account":{"uid":303},"snapshot":{}});
+    let mut hub = profiles::Hub::default();
+    let first = hub.run(&root, "profileOpen", profile.clone())?;
+    let rows: Vec<_>=(0..50_000).map(|i|json!({"id":format!("{}",i%5),"version":if i%2==0 {"Live"} else {"Mix"},"artist":"Sample","seconds":180})).collect();
+    let lists = json!([{"id":"demo","title":"Sample","shared":false,"tracks":rows}]);
+    hub.run(
+        &root,
+        "storageWrite",
+        json!({"epoch":first["epoch"],"value":{"lists":lists}}),
+    )?;
+    drop(hub);
+    let mut hub = profiles::Hub::default();
+    hub.run(&root, "profileOpen", profile)?;
+    let result = hub.run(&root, "storageRead", Value::Null)?;
+    assert_eq!(
+        result["lists"][0]["tracks"].as_array().map(Vec::len),
+        Some(50_000)
+    );
+    assert!(
+        result["lists"] == lists,
+        "row order, identity or track versions changed"
+    );
+    Ok(())
+}
+
+#[test]
 fn file_tags_stay_with_the_current_profile() -> Result<()> {
     let v5 = fixture().join("v5");
     fs::create_dir(&v5)?;
@@ -394,10 +472,31 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
         json!({"epoch":a["epoch"],"value":{"x":"track.wav"}}),
     )?;
     let request = |profile: &Value| json!({"epoch":profile["epoch"],"op":"upload","key":"x"});
+    let owned = |profile: &Value| json!({"epoch":profile["epoch"],"op":"owned"});
+    // A binding may outlive removal from the device library. Mounting it for
+    // playback alone must not make it an approved upload source.
+    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
+    assert_eq!(hub.run(&v5, "cloudContext", owned(&a))?["keys"], json!([]));
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":a["epoch"],"value":{"files":[{"file":"x"}]}}),
+    )?;
+    let legacy = hub.run(&v5, "cloudContext", request(&a))?;
+    assert_eq!(legacy["source"]["path"], "track.wav");
+    assert!(legacy["source"]["digest"].is_null());
     assert_eq!(
-        hub.run(&v5, "cloudContext", request(&a))?["source"]["path"],
-        "track.wav"
+        hub.run(&v5, "cloudContext", owned(&a))?["keys"],
+        json!(["x"])
     );
+    hub.run(
+        &v5,
+        "storageWrite",
+        json!({"epoch":a["epoch"],"value":{"files":[]}}),
+    )?;
+    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
+    assert_eq!(hub.run(&v5, "cloudContext", owned(&a))?["keys"], json!([]));
+    assert_eq!(hub.run(&v5, "mount", Value::Null)?["x"], "track.wav");
     let sync = |profile: &Value| json!({"epoch":profile["epoch"],"op":"syncPlaylists"});
     let lists = json!([{"id":"private","title":"Synthetic","tracks":[{"id":"1"}]}]);
     hub.run(
@@ -409,6 +508,10 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
     )?;
     let context = hub.run(&v5, "cloudContext", sync(&a))?;
     assert_eq!(context["owned"], json!([["x", "mine"]]));
+    assert_eq!(
+        hub.run(&v5, "cloudContext", request(&a))?["source"]["digest"],
+        "mine"
+    );
     assert_eq!(context["playlists"], lists);
     assert!(!context.to_string().contains("track.wav"));
     let sync_queue = |profile: &Value| json!({"epoch":profile["epoch"],"op":"syncQueue","queue":[{"id":"forged"}],"position":0});
@@ -437,6 +540,7 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
         assert!(private.get(key).is_none());
     }
     let b = hub.run(&v5, "profileOpen", open(78))?;
+    assert_eq!(hub.run(&v5, "cloudContext", owned(&b))?["keys"], json!([]));
     assert!(hub.run(&v5, "cloudContext", sync_queue(&a)).is_err());
     assert_eq!(
         hub.run(&v5, "cloudContext", sync_queue(&b))?["queue"],

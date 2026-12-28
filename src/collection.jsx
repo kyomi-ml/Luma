@@ -12,17 +12,19 @@ import {
   Music2,
   Check,
 } from 'lucide-react'
-import { Button, IconButton, Switch, Tabs } from './panels'
+import { Button, IconButton, Tabs } from './panels'
 import { engine, call, clock } from './player'
 import { duplicates, smart, summary, normalize } from './library.mjs'
 import { coverUrl } from './host'
 import { dayBounds, monthAt, skipsInPeriod, startsInMonth } from './insights.mjs'
 import { periodBounds, periods } from './replay.mjs'
+import { useMediaLinks } from './mediaLinks'
+export { PresenceSettings } from './PresenceSettings'
 
 export function useIntegrations(p, settings, notice) {
   const [exclusive, setExclusive] = useState(false),
-    [busy, setBusy] = useState(false),
-    [status, setStatus] = useState('')
+    [busy, setBusy] = useState(false)
+  const links = useMediaLinks(p, settings, notice)
   const pending = useRef(false)
   async function toggle(value) {
     if (pending.current) return
@@ -34,7 +36,7 @@ export function useIntegrations(p, settings, notice) {
         notice(restored
           ? tr('WASAPI отключён. Восстановлен обычный звук.')
           : tr('Не удалось вернуть обычный вывод. Проверьте устройство Windows и перезапустите плеер.'))
-      })
+      }, p.device?.name)
       setExclusive(value)
     } catch (e) {
       setExclusive(false)
@@ -44,66 +46,7 @@ export function useIntegrations(p, settings, notice) {
       setBusy(false)
     }
   }
-  useEffect(() => {
-    let live = true
-    const id = settings.discord && !settings.privateMode ? settings.clientId : null
-    async function sync() {
-      if (settings.discord && !settings.privateMode && !/^\d{17,20}$/.test(id)) {
-        setStatus('Проверьте Application ID')
-        await call('presence', null)
-        return
-      }
-      try {
-        const active = id && p.playing && p.active
-        await call(
-          'presence',
-          id || null,
-          active
-            ? {
-                artist: p.active.artist,
-                title: p.active.title,
-                end: Math.round((Date.now() + ((p.duration - p.elapsed) * 1000) / p.rate) / 1000),
-              }
-            : null,
-        )
-        if (live) setStatus(id ? (active ? 'Статус передан' : 'Ожидание музыки') : '')
-      } catch {
-        if (live) setStatus('Проверьте Discord и Application ID')
-      }
-    }
-    sync()
-    return () => {
-      live = false
-    }
-  }, [settings.privateMode, settings.discord, settings.clientId, p.active?.id, p.playing, p.duration, p.rate])
-  return { exclusive, busy, toggle, status }
-}
-
-export function PresenceSettings({ settings, change, integration }) {
-  return (
-    <>
-      <h3>Discord Rich Presence</h3>
-      <label className="field">
-        Application ID
-        <input
-          className="filter"
-          inputMode="numeric"
-          placeholder={tr("ID приложения Discord")}
-          value={settings.clientId || ''}
-          maxLength={20}
-          onChange={(e) => change({ clientId: e.target.value.replace(/\D/g, '') })}
-        />
-      </label>
-      <Switch
-        label={tr("Показывать трек и исполнителя в Discord")}
-        value={settings.discord}
-        onChange={(discord) => change({ discord })}
-      />
-      <small className="muted">
-        {tr(integration.status) || tr("Для подключения нужен запущенный Discord и ID вашего приложения Discord.")}
-      </small>
-    </>
-  )
+  return { exclusive, busy, toggle, ...links }
 }
 export function Versions({ track, entry, patch, selected, choose }) {
   return (

@@ -80,7 +80,35 @@ export const note = (k) =>
   k == null
     ? '—'
     : ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'][k % 12] + (k >= 12 ? 'm' : '')
-export const marker = (t) => [t.id, t.file, t.audio, t.seconds].join('/')
+export const localRecording = (t) =>
+  typeof t?.file === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(t.file) &&
+  t.id === 'local-' + t.file && !t.audio && !t.changed && !t.file.startsWith('cloud-')
+
+// Persist only the content fingerprint of a local file, never a path,
+// request URL, cloud token or catalogue identifier. Bump on meter changes.
+export const marker = (t) => localRecording(t) && typeof t.digest === 'string' && /^[a-f0-9]{64}$/i.test(t.digest)
+  ? 'pcm1:' + t.digest.toLowerCase()
+  : [t.id, t.file, t.audio, t.seconds, t.digest].join('/')
+
+export function validatedMeasurements(data) {
+  const clean = {}
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return clean
+  for (const [id, row] of Object.entries(data).slice(-128)) {
+    if (!/^pcm1:[a-f0-9]{64}$/.test(id) || !row) continue
+    const { duration, first, last, intro, outro, bpm, key, lufs, samplePeak, interPeak, rate } = row
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 86400 ||
+        ![first, last, intro, outro].every((v) => Number.isFinite(v) && v >= 0 && v <= duration) ||
+        first > intro || intro > outro || outro > last ||
+        !Number.isInteger(bpm) || bpm < 0 || bpm > 300 ||
+        !(key === null || (Number.isInteger(key) && key >= 0 && key < 24)) ||
+        !(lufs === null || (Number.isFinite(lufs) && lufs >= -70 && lufs <= 30)) ||
+        !Number.isFinite(samplePeak) || samplePeak < 0 || samplePeak > 16 ||
+        !Number.isFinite(interPeak) || interPeak < samplePeak || interPeak > 20 ||
+        !Number.isInteger(rate) || rate < 8000 || rate > 192000) continue
+    clean[id] = { duration, first, last, intro, outro, bpm, key, lufs, samplePeak, interPeak, rate }
+  }
+  return clean
+}
 export function sequence(list, map) {
   const pool = [...list],
     out = []

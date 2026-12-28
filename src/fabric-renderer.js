@@ -12,11 +12,11 @@ uniform vec2 viewport;
 uniform vec4 rail, dock;
 
 // Distance to a rounded rectangle in CSS pixels. Bend the underlying fabric only inside the rim.
-vec3 lens(vec2 pixel, vec4 box) {
+vec3 lens(vec2 pixel, vec4 box, float radius) {
   vec2 p = pixel - box.xy;
-  vec2 q = abs(p) - box.zw + 19.;
+  vec2 q = abs(p) - box.zw + radius;
   vec2 corner = max(q,0.);
-  float d = length(corner) + min(max(q.x,q.y),0.) - 19.;
+  float d = length(corner) + min(max(q.x,q.y),0.) - radius;
   if (d>=0. || d< -24.) return vec3(0.);
   vec2 normal = sign(p) * (length(corner) > .001 ? normalize(corner) :
     (q.x>q.y ? vec2(1.,0.) : vec2(0.,1.)));
@@ -33,7 +33,7 @@ out vec4 color;
 void main() {
   vec2 uv = gl_FragCoord.xy / resolution;
   vec2 pixel = uv*viewport;
-  vec3 bend = lens(pixel,rail)+lens(pixel,dock);
+  vec3 bend = lens(pixel,rail,22.)+lens(pixel,dock,20.);
   uv -= bend.xy/viewport;
   vec2 aspect = vec2(resolution.x / resolution.y, 1.0);
   vec2 p = (uv - .5) * aspect;
@@ -72,7 +72,8 @@ void main() {
 export function createFabricRenderer(canvas) {
   const gl = canvas.getContext("webgl2", {
     alpha: false, antialias: false, depth: false, stencil: false,
-    powerPreference: "low-power", failIfMajorPerformanceCaveat: true, preserveDrawingBuffer: true,
+    powerPreference: "low-power", failIfMajorPerformanceCaveat: true,
+    preserveDrawingBuffer: typeof document !== "undefined",
   });
   if (!gl) return null;
   const program = gl.createProgram();
@@ -100,23 +101,17 @@ export function createFabricRenderer(canvas) {
   const viewport = gl.getUniformLocation(program, "viewport");
   const rail = gl.getUniformLocation(program, "rail");
   const dock = gl.getUniformLocation(program, "dock");
-  const panel=(location,selector)=>{
-    const rect=canvas.closest('.shell')?.querySelector(selector)?.getBoundingClientRect()
-    if(rect)gl.uniform4f(location,rect.left+rect.width/2,innerHeight-rect.top-rect.height/2,rect.width/2,rect.height/2)
-  }
   const hover = gl.getUniformLocation(program, "presence");
   return {
     dispose() { gl.deleteProgram(program); },
-    resize(width, height) {
-      if (canvas.width !== width || canvas.height !== height) {
-        canvas.width = width;
-        canvas.height = height;
-      }
+    resize(width, height, layout) {
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
       gl.viewport(0, 0, width, height);
       gl.uniform2f(size, width, height);
-      gl.uniform2f(viewport,innerWidth,innerHeight)
-      panel(rail,'aside')
-      panel(dock,'footer')
+      gl.uniform2f(viewport, layout.width, layout.height);
+      gl.uniform4fv(rail, layout.rail);
+      gl.uniform4fv(dock, layout.dock);
     },
     draw(x, y, elapsed, presence) {
       gl.uniform2f(point, x, y);

@@ -1,12 +1,15 @@
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
-import { createReadStream, statSync, existsSync, unlinkSync } from 'node:fs'
-import { join, extname } from 'node:path'
+import { createReadStream, statSync } from 'node:fs'
+import { extname } from 'node:path'
+import { cacheActions } from './cacheCare.mjs'
 import { Readable } from 'node:stream'
 import { createPersonalCloud } from './cloud-client.mjs'
 import { setupCatalog } from './catalog.mjs'
+import { widgetService } from './soundcloud.mjs'
 import { helpers } from './bridge.mjs'
+import { obsSource } from './obs.mjs'
 import { inspectAudio, folderTask, cancelFolder, pathKey, readCatalogTags } from './folders.mjs'
 import { inspectFlac } from './quality.mjs'
 import { phone, checkVersion } from './phone.mjs'
@@ -33,6 +36,7 @@ function mediaKey(path, bindings) {
   return id
 }
 const { methods, restore } = setupCatalog(data, safeStorage, send, files)
+const widget = widgetService(Number(process.env.NOCTLUME_WIDGET_PORT))
 const personal = createPersonalCloud({data,safeStorage,account:methods.account,files})
 const audioTools = helpers({
   root: __dirname,
@@ -40,6 +44,7 @@ const audioTools = helpers({
   send,
 })
 const remote = phone(send)
+const obs = obsSource()
 const sources = new Map()
 const prefix = '/' + randomUUID() + '/'
 let base
@@ -145,23 +150,17 @@ const ready = new Promise((resolve) =>
 )
 const actions = {
   ...methods,
+  ...widget.actions,
   ...audioTools.actions,
   ...remote.actions,
+  obsStart: obs.start,
+  obsUpdate: obs.update,
+  obsStop: obs.stop,
   checkVersion,
   async init() {
     return ready
   },
-  cacheSize() {
-    try {
-      return statSync(join(data, 'versions.json')).size
-    } catch {
-      return 0
-    }
-  },
-  clearCache() {
-    const path = join(data, 'versions.json')
-    if (existsSync(path)) unlinkSync(path)
-  },
+  ...cacheActions(data, files, methods.account),
   copyCode(value) {
     if (code?.value !== value || code.expires < Date.now()) throw Error('Код устарел')
     return code.value
@@ -230,6 +229,9 @@ lines.on('line', async (line) => {
     if (!Object.hasOwn(actions, msg.name) || !Array.isArray(msg.args)) throw Error('Нет команды')
     if (['login', 'stopLogin', 'logout'].includes(msg.name)) code = null
     if (msg.name === 'logout') {
+      obs.stop()
+      audioTools.actions.presence(null)
+      widget.end()
       audioTools.stopDirect()
       personal.disconnect()
       sources.clear()
@@ -247,6 +249,8 @@ lines.on('line', async (line) => {
   }
 })
 lines.on('close', () => {
+  obs.stop()
+  widget.close()
   remote.close()
   personal.disconnect(false)
   audioTools.cleanup()

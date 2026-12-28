@@ -5,6 +5,7 @@ import { Button, IconButton } from './panels'
 import { call, clock } from './player'
 import { restoreSense, sensePresets } from './sense.mjs'
 import { replayTime, replayWeek } from './replay.mjs'
+import { monthKey, monthLabel, recentMonth, replayText as t } from './replayStats.mjs'
 import './homeListening.css'
 
 export function SenseStrip({ settings, show, change, p, localIndex, source, Cover }) {
@@ -139,7 +140,51 @@ function useWeek(journal, playing) {
   return { week, refresh, time: sameWindow ? time : null, pending: time?.week !== week }
 }
 
-export function ReplayStrip({ journal, playing, show }) {
+function MonthLink({ journal, now, show, settings, change }) {
+  const element = useRef(null)
+  const [presented, setPresented] = useState('')
+  const { replayMonthSeen, replayMonthShown, privateMode } = settings
+  const month = useMemo(() => recentMonth(journal, now, {
+    privateMode, replayMonthSeen,
+    replayMonthShown: replayMonthShown === presented ? null : replayMonthShown,
+  }), [journal, now, privateMode, replayMonthSeen, replayMonthShown, presented])
+  const key = month == null ? '' : monthKey(month)
+  // A widget below the fold or in a hidden window has not been shown yet.
+  useEffect(() => {
+    if (!element.current || !key || presented === key) return
+    let visible = false
+    let saved = false
+    function mark() {
+      if (saved || document.hidden || !visible) return
+      saved = true
+      setPresented(key)
+      change({ replayMonthShown: key })
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.5
+      mark()
+    }, { threshold: 0.5 })
+    observer.observe(element.current)
+    document.addEventListener('visibilitychange', mark)
+    return () => {
+      saved = true
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', mark)
+    }
+  }, [key, presented, change])
+  if (!key) return null
+  return (
+    <div className="replayMonthLink" ref={element}>
+      <button type="button" className="link" onClick={() => show({ kind: 'replay', period: 'Месяц', month })}>
+        {t('Итоги месяца', 'Monthly recap')} · {monthLabel(month)}
+      </button>
+      <IconButton title={t('Скрыть итоги месяца', 'Dismiss monthly recap')} icon={X}
+        onClick={() => change({ replayMonthSeen: key })} />
+    </div>
+  )
+}
+
+export function ReplayStrip({ journal, playing, show, settings, change }) {
   const { week, time, refresh, pending } = useWeek(journal, playing)
   const locale = uiLocale()
   const labels = useMemo(() => {
@@ -161,6 +206,8 @@ export function ReplayStrip({ journal, playing, show }) {
       </div>
       <IconButton title={tr('Обновить Replay')} icon={RefreshCw} disabled={pending} onClick={refresh} />
       <Button onClick={() => show({ kind: 'replay' })}>{tr('Открыть Replay')}</Button>
+      {settings && change && !settings.privateMode &&
+        <MonthLink {...{ journal, show, settings, change }} now={week.bounds.to - 1} />}
       <div className="weekReport">
         <div className="weekNumbers" aria-busy={pending}>
           <button

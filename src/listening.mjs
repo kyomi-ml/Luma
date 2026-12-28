@@ -28,5 +28,5 @@ export function createListening(write, clock = () => performance.now()) {
     event = interval = undefined
     write({ clearListening: true })
   }
-  return { begin, save, pause, resume, end, clear }
+  return { begin, save, pause, resume, end, clear, currentId: () => event?.id }
 }

@@ -23,7 +23,7 @@ fn read(path: &Path, bindings: &Value) -> Reply {
     Ok(codec::decode(path, &bytes, bindings)?)
 }
 
-fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => return Err(io::ErrorKind::InvalidInput.into()),
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),

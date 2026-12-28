@@ -73,10 +73,17 @@ export function personalLibrary(base, tags) {
   const source = (track) => original.get(track) || track
 
   // The native index covers shared tags. Re-evaluate only overrides and preserve the original order.
-  function reconcile(indices, query) {
+  function reconcile(indices, query, ranked = false) {
     if (!edits.size) return indices.map((i) => base[i])
     const matches = new Set(createLocalCatalog([...edits.values()]).search('tracks', query))
     const slots = indices.filter((i) => !edits.has(i))
+    if (ranked) {
+      const personal = [...edits].filter(([, row]) => matches.has(row))
+      const key = query.trim().toLowerCase().replaceAll('ё', 'е')
+      const exact = (row) => row.title?.toLowerCase().replaceAll('ё', 'е') === key
+      return [...personal.filter(([, row]) => exact(row)).map(([i]) => base[i]),
+        ...slots.map((i) => base[i]), ...personal.filter(([, row]) => !exact(row)).map(([i]) => base[i])]
+    }
     for (const [i, row] of edits) if (matches.has(row)) slots.push(i)
     return slots.sort((a, b) => a - b).map((i) => base[i])
   }

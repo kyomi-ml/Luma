@@ -36,6 +36,14 @@ const VALUES: &[&str] = &[
     "center",
     "repeat",
     "shuffle",
+    "queueOrder",
+    "searchHistory",
+    "lyricEdits",
+    "trackNotes",
+    "discovery",
+    "soundProfiles",
+    "soundAnalysis",
+    "soundCloudLinks",
 ];
 
 #[cfg(test)]

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { call } from './player'
 import { automaticUpdates, releaseRepo, sound } from './events'
 import { Button, Switch } from './panels'
-import { tr, trStatus } from './uiText.mjs'
+import { tr, trStatus, uiLocale } from './uiText.mjs'
+import { bounded, retryWait } from './transportPlan.mjs'
 
 const errors = {
   unsupported: 'Обновление в плеере доступно после установки через MSI.',
@@ -17,24 +18,47 @@ const errors = {
 }
 const busy = (phase) => ['checking', 'downloading', 'verifying'].includes(phase)
 
+// Only status reads are idempotent. Never replay a download, cancellation or
+// installation when the IPC acknowledgement is lost. A new action or a
+// detached profile cancels both the timeout and the next retry.
+async function readStatus(signal, args) {
+  for (const delay of [500, 1400, null]) {
+    try {
+      return await bounded(signal, () => call('updateStatus', ...args), 5000)
+    } catch (error) {
+      if (signal.aborted || delay == null) throw error
+      await retryWait(signal, delay)
+    }
+  }
+}
+
 // The player owns the download across page changes. The host owns the verified MSI.
 export function useUpdates(settings, notice, closePlayer) {
   const [status, set] = useState(null)
   const [release, show] = useState(null)
   const [checking, pending] = useState(false)
   const [error, fail] = useState('')
+  const [unread, setUnread] = useState(null)
   const generation = useRef(0)
+  const profile = useRef(null)
+  const reading = useRef(null)
   const locked = useRef(false)
+  const installing = useRef(false)
   const current = useRef()
   const enabled = automaticUpdates(settings)
   const auto = enabled && settings.autoInstall === true && status?.supported
-  current.current = { enabled, auto, status, notice }
+  current.current = { enabled, auto, status, notice, unread }
 
   async function run(name, ...args) {
+    if (!profile.current) return
     const id = ++generation.current
+    reading.current?.abort()
+    const request = name === 'updateStatus' ? new AbortController() : null
+    reading.current = request
+    setUnread(null)
     fail('')
     try {
-      const result = await call(name, ...args)
+      const result = request ? await readStatus(request.signal, args) : await call(name, ...args)
       if (id !== generation.current) return
       set(result || { supported: false, phase: 'idle' })
       if (result?.phase === 'ready') current.current.notice(tr('Обновление готово') + ' · ' + result.version)
@@ -42,19 +66,34 @@ export function useUpdates(settings, notice, closePlayer) {
       if (result?.error) current.current.notice(tr(errors[result.error] || errors.busy))
       return result
     } catch {
-      if (id === generation.current) fail(errors.busy)
+      if (id !== generation.current) return
+      fail(errors.busy)
+      if (request || busy(current.current.status?.phase)) setUnread(request ? args : [])
+    } finally {
+      if (reading.current === request) reading.current = null
     }
   }
   useEffect(() => {
-    run('updateStatus')
-    return () => { generation.current++ }
+    // This hook mounts only after the profile and library have opened and
+    // React has committed the player. The native host checks the same gate.
+    profile.current = {}
+    run('updateStatus', 'profileReady')
+    return () => {
+      profile.current = null
+      generation.current++
+      reading.current?.abort()
+    }
   }, [])
   useEffect(() => {
     if (!busy(status?.phase)) return
-    const timer = setTimeout(() => run('updateStatus'), 500)
+    const timer = setTimeout(() => {
+      if (!installing.current) run('updateStatus')
+    }, 500)
     return () => clearTimeout(timer)
   }, [status])
   async function check(background = false) {
+    const owner = profile.current
+    if (!owner || !current.current.status || current.current.unread) return
     const phase = current.current.status?.phase
     if (locked.current || busy(phase) || phase === 'ready' || phase === 'installing') return
     locked.current = true
@@ -63,7 +102,7 @@ export function useUpdates(settings, notice, closePlayer) {
     show(null)
     try {
       const result = await call('checkVersion')
-      if (background && !current.current.enabled) return
+      if (profile.current !== owner || (background && !current.current.enabled)) return
       show(result)
       if (!result?.update) return
       if (background) {
@@ -72,14 +111,15 @@ export function useUpdates(settings, notice, closePlayer) {
       }
       if (current.current.auto && result.sha256) await run('updateDownload', result.latest)
     } catch (e) {
-      fail(e.message)
+      if (profile.current === owner) fail(e.message)
     } finally {
       locked.current = false
-      pending(false)
+      if (profile.current === owner) pending(false)
     }
   }
+  const automatic = enabled && !!status
   useEffect(() => {
-    if (!enabled) return
+    if (!automatic) return
     const timer = setInterval(() => check(true), 86400000)
     const start = setTimeout(() => {
       // Keep the failure visible after a failed installation instead of creating a retry loop.
@@ -89,11 +129,24 @@ export function useUpdates(settings, notice, closePlayer) {
       clearInterval(timer)
       clearTimeout(start)
     }
-  }, [enabled, settings.autoInstall])
+  }, [automatic, settings.autoInstall])
 
-  async function install(restart) {
-    const result = await run('updateInstall', status.version, restart)
-    return result?.phase === 'installing'
+  async function install(restart, version) {
+    if (installing.current || !profile.current) return false
+    installing.current = true
+    try {
+      const result = await run('updateInstall', version, restart)
+      return result?.phase === 'installing'
+    } finally {
+      installing.current = false
+    }
+  }
+  async function installOnExit() {
+    // The host can finish verification while the player is saving its queue,
+    // before the next status poll. Never wait for an unfinished download.
+    const latest = await call('updateStatus').catch(() => null)
+    if (!current.current.auto || latest?.phase !== 'ready') return true
+    return install(false, latest.version)
   }
   async function open(kind) {
     fail('')
@@ -106,15 +159,40 @@ export function useUpdates(settings, notice, closePlayer) {
   }
   return {
     status, release, checking, error, enabled, auto, open, check,
-    onExit: auto && status?.phase === 'ready' ? () => install(false) : null,
-    install: () => closePlayer(() => install(true)),
+    retryStatus: unread ? () => run('updateStatus', ...unread) : null,
+    onExit: auto ? installOnExit : null,
+    install: () => closePlayer(() => install(true, status.version)),
     download: () => run('updateDownload', release.latest),
     cancel: () => run('updateCancel'),
   }
 }
 
+export function RecoveryAfterUpdate() {
+  const [version,set]=useState('')
+  const [failed,warn]=useState(false)
+  const english=uiLocale()==='en-US'
+  useEffect(()=>{
+    const request = new AbortController()
+    readStatus(request.signal, ['recovery']).then(result=>{
+      if(!request.signal.aborted && result?.phase==='confirming') set(result.version)
+    }).catch(()=>{})
+    return () => request.abort()
+  },[])
+  if(!version) return null
+  return <section>
+    <p>{english
+      ? 'Installed '+version+'. The profile has not opened yet. Back up your profile before trying a repair. Open the same MSI and select Repair to replace program files only.'
+      : 'Установлена версия '+version+'. Профиль пока не открылся. Сначала сохраните копию профиля. Чтобы восстановить файлы программы, откройте MSI этой же версии и выберите «Восстановить».'}</p>
+    <Button onClick={async ()=>{
+      warn(false)
+      try { await call('open','releases',version) } catch { warn(true) }
+    }}>{english?'Open release on GitHub':'Открыть выпуск на GitHub'}</Button>
+    {failed && <p role="status">{tr('Не удалось открыть браузер')}</p>}
+  </section>
+}
+
 export function ReleaseUpdates({ updates, change }) {
-  const { status, release, checking, error, enabled, auto, open, check, download, cancel, install } = updates
+  const { status, release, checking, error, enabled, auto, open, check, download, cancel, install, retryStatus } = updates
   const phase = status?.phase
   const working = busy(phase)
   const ready = phase === 'ready'
@@ -136,26 +214,30 @@ export function ReleaseUpdates({ updates, change }) {
           onChange={(autoInstall) => change({ autoInstall, updates: true, repo: releaseRepo })}
         />
       )}
-      <p>{tr(native ? 'Новые версии скачиваются с GitHub. Перед установкой плеер сверит SHA-256 и сохранит вашу очередь.' : errors.unsupported)}</p>
+      {status && <p>{tr(native ? 'Новые версии скачиваются с GitHub. Перед установкой плеер сверит SHA-256 и сохранит вашу очередь.' : errors.unsupported)}</p>}
       <div className="hrow actions">
-        <Button onClick={() => check()} disabled={checking || working || ready || phase === 'installing'}>{tr('Проверить обновления')}</Button>
+        {retryStatus
+          ? <Button onClick={retryStatus}>{tr('Повторить')}</Button>
+          : <Button onClick={() => check()} disabled={!status || checking || working || ready || phase === 'installing'}>{tr('Проверить обновления')}</Button>}
         <Button onClick={() => open('releases')}>{tr('Релиз на GitHub')}</Button>
       </div>
       {(error || status?.error) && <p role="alert">{trStatus(error || errors[status.error] || errors.busy)}</p>}
       <div role="status" aria-live="polite">
         {checking && <p>{tr('Проверяю обновления…')}</p>}
         {phase === 'updated' && !release && <p>{tr('Установлена версия ')}{status.version}</p>}
+        {phase === 'updated' && status.profileVerified &&
+          <p>{uiLocale()==='en-US'?'Your profile and library opened successfully.':'Профиль и медиатека открылись успешно.'}</p>}
         {phase === 'cancelled' && !checking && <p>{tr('Загрузка отменена')}</p>}
         {release && !working && !ready && !checking && phase !== 'installing' && (
           <p>{release.update ? tr('Доступна версия ') + release.latest : tr('Новых версий не найдено')}</p>
         )}
-        {working && (
+        {working && !retryStatus && (
           <p>{phase === 'checking' ? tr('Проверяю установщик…') : phase === 'verifying' ? tr('Проверяю SHA-256…') : tr('Загрузка MSI · ') + progress + ' %'}</p>
         )}
         {ready && <p>{tr('Обновление готово')} · {status.version} · {tr('SHA-256 совпадает')}</p>}
         {phase === 'installing' && <p>{tr('Устанавливаю обновление…')}</p>}
       </div>
-      {phase === 'downloading' && <progress aria-label={tr('Загрузка MSI')} value={progress} max="100" />}
+      {phase === 'downloading' && !retryStatus && <progress aria-label={tr('Загрузка MSI')} value={progress} max="100" />}
       <div className="hrow actions">
         {ready && <Button primary onClick={install}>{tr('Установить и перезапустить')}</Button>}
         {(working || ready) && <Button onClick={cancel}>{tr(ready ? 'Удалить загрузку' : 'Отменить загрузку')}</Button>}

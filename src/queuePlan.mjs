@@ -65,6 +65,27 @@ export function addManual(queue, index, item, next) {
   return [...queue.slice(0, at), copy, ...queue.slice(at)]
 }
 
+export function insertBatch(queue, index, rows, { radio = false, append = false } = {}) {
+  const block = rows
+    .filter((t) => t?.id && !t.unavailable)
+    .map((t) => {
+      if (radio) return { ...t, suggestion: 'wave', queuedByHand: false }
+      const copy = { ...t, queuedByHand: true }
+      delete copy.suggestion
+      return copy
+    })
+  if (!block.length) return null
+  let start = append || !queue.length ? queue.length : index + 1
+  if (radio) while (queue[start]?.queuedByHand) start++
+  const end = start + block.length
+  return {
+    queue: [...queue.slice(0, start), ...block, ...queue.slice(start)],
+    start,
+    end,
+    source: (i) => (i < start ? i : i < end ? -1 : i - block.length),
+  }
+}
+
 // The user may move, remove or repeat tracks while recommendations are on the way.
 export function continueQueue(queue, index, rows, reason, edited = true) {
   if (!queue[index]) return null
@@ -73,21 +94,38 @@ export function continueQueue(queue, index, rows, reason, edited = true) {
   if (!offered.length) return null
   const added = offered.map((t) => ({ ...t, suggestion: reason, queuedByHand: false }))
   // Keep the entire manual list. Only old auto-generated entries have a retention limit.
-  const history =
-    queue.length > 200
-      ? queue.filter((t, i) => i >= queue.length - 160 || !t.suggestion || t.queuedByHand)
-      : queue
-  return { queue: [...history, ...added], index: history.length }
+  const kept = []
+  for (let i = 0; i < queue.length; i++) {
+    const t = queue[i]
+    if (queue.length <= 200 || i === index || i >= queue.length - 160 || !t.suggestion || t.queuedByHand)
+      kept.push(i)
+  }
+  return {
+    queue: [...kept.map((i) => queue[i]), ...added],
+    index: kept.length,
+    previousSlot: kept.indexOf(index),
+    source: (i) => kept[i] ?? -1,
+  }
 }
 
 export function moveQueue(queue, index, from, to) {
-  if (!queue[from] || (from === index && to === null)) return null
-  const entries = queue.map((track, key) => ({ track, key }))
+  if (!queue[from] || (from === index && to === null) || (to !== null && !queue[to]) || from === to)
+    return null
+  const entries = queue.slice()
   const [item] = entries.splice(from, 1)
   if (to !== null) {
-    item.track = { ...item.track, queuedByHand: true }
-    delete item.track.suggestion
-    entries.splice(to, 0, item)
+    const moved = { ...item, queuedByHand: true }
+    delete moved.suggestion
+    entries.splice(to, 0, moved)
   }
-  return { index: entries.findIndex((x) => x.key === index), queue: entries.map((x) => x.track) }
+  const afterRemoval = index - Number(from < index)
+  return {
+    index: from === index ? to : afterRemoval + Number(to !== null && to <= afterRemoval),
+    queue: entries,
+    source(i) {
+      if (i === to) return from
+      const old = i - Number(to !== null && i > to)
+      return old + Number(old >= from)
+    },
+  }
 }

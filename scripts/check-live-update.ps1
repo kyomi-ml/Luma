@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 using namespace System.Windows.Automation
 
-# Run in test-updater.yml after the pinned 3.1.0 MSI has installed on a fresh runner.
+# Run in test-updater.yml after the pinned 3.1.1 MSI has installed on a fresh runner.
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:RUNNER_ARCH -ne 'X64' -or $env:UPDATE_MODE -notin 'manual','auto') { throw 'Disposable Windows runner required.' }
@@ -11,14 +11,14 @@ foreach ($digest in @($env:NOCTLUME_MSI_HASH, $env:PAYLOAD_SHA256)) {
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $version = (Get-Content -Raw (Join-Path $PSScriptRoot '../package.json') | ConvertFrom-Json).version
-if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'3.1.0') { throw 'Expected a newer release.' }
+if ($version -notmatch '^\d+\.\d+\.\d+$' -or [version]$version -le [version]'3.1.1') { throw 'Expected a newer release.' }
 $auto = $env:UPDATE_MODE -eq 'auto'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI\noctlume.exe'
 $data = Join-Path $env:LOCALAPPDATA 'nosociety-music'
 $receipt = Join-Path $data 'updates/result'
 $msi = Join-Path $data "updates/noctlume-$version-x64.msi"
 if ((Test-Path -LiteralPath $data) -or (Get-Process noctlume -ErrorAction Ignore)) { throw 'Expected a fresh runner.' }
-if ((Get-FileHash -LiteralPath $app).Hash -ne '742dc6a99c1a06a9e77411ca903708fcf480b9afd6ba51e4df88e638d017d6d9') {
+if ((Get-FileHash -LiteralPath $app).Hash -ne '804575ef4f6385a0d8be5bb06267b07467f58bcc1e016690737119d054ca4aab') {
     throw 'Unexpected baseline player.'
 }
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio --force-renderer-accessibility'
@@ -104,7 +104,7 @@ function Test-UpdateReceipt {
 
 try {
     Start-Process -FilePath $app -WindowStyle Hidden
-    $player = Wait-PlayerWindow '3.1.0'
+    $player = Wait-PlayerWindow '3.1.1'
     Open-UpdateSettings $false $true
     $preference = if ($auto) { $installOnExit } else { $checks }
     (Find-PlayerPattern $preference ([TogglePattern]::Pattern)).Toggle()
@@ -143,7 +143,7 @@ try {
     Open-UpdateSettings $auto $auto
     if (Test-Path -LiteralPath $receipt) { throw 'The updated player did not consume the receipt.' }
     Close-TestPlayer
-    Write-Output "PASS UI Automation 3.1.0 to $version via $env:UPDATE_MODE, MSI, payload and saved preferences"
+    Write-Output "PASS UI Automation 3.1.1 to $version via $env:UPDATE_MODE, MSI, payload and saved preferences"
 } finally {
     if ($player -and !$player.HasExited) { Close-TestPlayer }
 }

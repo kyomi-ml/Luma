@@ -47,6 +47,7 @@
 .scanLine strong {
   font-weight: 600;
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 .backupRow small,
 .scanCard small {

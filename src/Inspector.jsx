@@ -7,61 +7,57 @@ import {
   Undo2,
   ListMusic,
   ListStart,
+  Hand,
+  Copy,
   AudioLines,
   SlidersHorizontal,
   Maximize2,
 } from 'lucide-react'
 import { IconButton as Icon, Button, Lyrics, Switch } from './panels'
 import { clock } from './player'
+import { TimelineButton } from './LyricView'
 import { continuationSource, reasons } from './queuePlan.mjs'
+import { queueText as say } from './queueText.mjs'
+import { TransportStatus } from './TransportStatus'
 import { MixProgress } from './mix.jsx'
 
 function Queue({ p, resolve, Cover, settings, change, configure }) {
-  const [undo, setUndo] = useState(null)
-  const source = continuationSource(resolve(p.queue.at(-1)), settings, p.wave)
-  const canUndo = useMemo(
-    () =>
-      undo &&
-      undo.shortened.length === p.queue.length &&
-      undo.original[undo.index] === p.activeRaw &&
-      undo.shortened.every((v, i) => v === p.queue[i]),
-    [undo, p.queue, p.activeRaw],
-  )
+  const drag = useRef(null)
+  const source = continuationSource(p.shuffle ? p.active : resolve(p.queue.at(-1)), settings, p.wave)
+  const hasAuto = useMemo(() => p.queue.some((t) => t.suggestion && !t.queuedByHand), [p.queue])
   const first = Math.max(0, p.index - 1)
   const [limit, setLimit] = useState(60)
   const playing = useRef()
   useEffect(() => {
     playing.current?.scrollIntoView({ block: 'nearest' })
   }, [p.index])
-  const remove = (i) => {
-    const shortened = p.queue.filter((_, idx) => idx !== i)
-    setUndo({ original: p.queue, index: p.index, shortened })
-    p.editQueue(i, null)
+  function dragEnd() {
+    drag.current?.target?.removeAttribute('data-insert')
+    drag.current = null
   }
   return (
     <>
       <div className="section queueTools">
         <small>{p.queue.length ? p.index + 1 + tr(" из ") + p.queue.length : tr("Пока пусто")}</small>
-        {canUndo && (
-          <button
-            className="link"
-            onClick={() => {
-              p.restoreQueue(undo.original, undo.index)
-              setUndo(null)
-            }}
-          >
-            <Undo2 />{tr("Вернуть")}</button>
-        )}
-        {p.queue.length > 1 && (
-          <button
-            className="link"
-            onClick={() => {
-              p.keepCurrent()
-              setUndo(null)
-            }}
-          >{tr("Оставить текущий")}</button>
+        {p.canUndoQueue && (
+          <button className="link" onClick={p.undoQueue}><Undo2 />{tr("Вернуть")}</button>
         )}
       </div>
+      {p.hasRadioBatch && <button className="link" onClick={p.returnFromRadio}>{say('return')}</button>}
+      {p.transportStatus && <TransportStatus p={p} />}
+      {p.lastFailure && p.lastFailure.occurrence !== p.queueEntries[p.index] && (
+        <button className="link" onClick={p.retryTrack}>{say('retryLast')}</button>
+      )}
+      <details className="queueActions">
+        <summary>{say('options')}</summary>
+        {p.queue.length > 1 && <>
+          <button className="link" onClick={p.clearUpcoming}>{say('clear')}</button>
+          {hasAuto && <button className="link" onClick={p.clearSuggestions}>{say('clearAuto')}</button>}
+          <button className="link" onClick={p.keepCurrent}>{tr('Оставить текущий')}</button>
+        </>}
+        <Switch label={say('skip')} value={!!settings.skipUnavailable}
+          onChange={(skipUnavailable) => change({ skipUnavailable })} />
+      </details>
       {p.goal && <MixProgress p={p} settings={settings} />}
       {p.queue.length === 0 && (
         <div className="quietState">
@@ -76,11 +72,33 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
           current = i === p.index,
           reason = Object.hasOwn(reasons, raw.suggestion) ? reasons[raw.suggestion] : null
         return (
-          <div key={i + '-' + raw.id}>
+          <div key={p.queueEntries[i]}>
             {current && <h3>{tr("Сейчас играет")}</h3>}
             {i === p.index + 1 && <h3>{tr("Далее")}</h3>}
-            <div className={'qRow ' + (current ? 'selected' : '')} ref={current ? playing : null}>
+            <div className={'qRow ' + (current ? 'selected' : '')} ref={current ? playing : null}
+              onDragOver={(e) => {
+                if (drag.current?.queue !== p.queue) return
+                e.preventDefault()
+                const item = drag.current
+                if (item.target !== e.currentTarget) item.target?.removeAttribute('data-insert')
+                item.target = e.currentTarget
+                if (i !== item.index) item.target.dataset.insert = i > item.index ? 'below' : 'above'
+              }}
+              onDrop={(e) => {
+                if (drag.current?.queue !== p.queue) return
+                e.preventDefault()
+                p.editQueue(drag.current.index, i)
+                dragEnd()
+              }}
+            >
               <button
+                draggable
+                onDragStart={(e) => {
+                  drag.current = { queue: p.queue, index: i }
+                  e.dataTransfer.effectAllowed = 'move'
+                  e.dataTransfer.setData('text/plain', 'noctlume')
+                }}
+                onDragEnd={dragEnd}
                 onClick={() => (current ? p.toggle() : p.play(p.queue, i, p.wave))}
                 className="hrow grow"
                 title={t.title}
@@ -88,7 +106,11 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
                 <Cover item={t} />
                 <div className="names grow">
                   <strong>{t.title}</strong>
-                  <small>{t.artist}</small>
+                  <small>
+                    {t.artist}
+                    {raw.queuedByHand && <Hand className="queueMark" size={12} role="img" aria-label={say('manual')} />}
+                    {p.shuffle && i === p.nextSlot && !current && <ListStart className="queueMark" size={12} role="img" aria-label={say('next')} />}
+                  </small>
                 </div>
               </button>
               {i > p.index + 1 && (
@@ -105,7 +127,7 @@ function Queue({ p, resolve, Cover, settings, change, configure }) {
                 title={reason ? tr("Убрать предложение") : tr("Убрать из очереди")}
                 icon={X}
                 disabled={current}
-                onClick={() => remove(i)}
+                onClick={() => p.editQueue(i, null)}
               />
             </div>
             {reason && i >= p.index && <small className="queueReason">{reason}</small>}
@@ -209,7 +231,9 @@ export function Inspector({
             </label>
             <label>{tr("Выход ")}<strong>{p.device?.name || tr("Системный")}</strong>
             </label>
+            <TimelineButton key={now.id} />
             <Button icon={AudioLines} onClick={() => show({ kind: 'listen' })}>{tr("Инструменты трека")}</Button>
+            {p.active && <Button icon={Copy} onClick={p.copyMoment}>{say('copy')}</Button>}
             <Button icon={SlidersHorizontal} onClick={() => configure('audio')}>{tr("Качество звука")}</Button>
             <Button icon={Maximize2} onClick={focus}>{tr("Открыть трек")}</Button>
           </div>

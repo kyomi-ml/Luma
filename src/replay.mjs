@@ -1,12 +1,13 @@
-import { dayBounds } from './insights.mjs'
+import { dayBounds, monthAt } from './insights.mjs'
 import { fingerprint } from './library.mjs'
 import { tr, uiLocale } from './uiText.mjs'
 
 export const periods = ['Сегодня', 'Неделя', 'Месяц', 'Год', 'Всё']
 
 // Keep the calendar and Replay on the same local, half-open date ranges.
-export function periodBounds({ selected = null, period, year, today }) {
+export function periodBounds({ selected = null, period, year, month, today }) {
   if (selected !== null) return dayBounds(selected)
+  if (period === 'Месяц' && Number.isSafeInteger(month)) return { from: monthAt(month), to: monthAt(month, 1) }
   const start = new Date(today)
   if (period === 'Неделя') start.setDate(start.getDate() - 6)
   if (period === 'Месяц') start.setDate(1)
@@ -18,7 +19,7 @@ export function periodBounds({ selected = null, period, year, today }) {
 }
 
 const shortDate = (at) => new Date(at).toLocaleDateString(uiLocale())
-const valid = (t, now) => Number.isSafeInteger(t?.at) && t.at >= 0 && t.at <= now && !t.failed
+export const validStart = (t, now) => Number.isSafeInteger(t?.at) && t.at >= 0 && t.at <= now && !t.failed
 
 // Keep artist names on the local home screen. They never enter replayCard or its PNG.
 export function replayWeek(journal, now) {
@@ -33,7 +34,7 @@ export function replayWeek(journal, now) {
   const artists = new Map()
   let starts = 0, artist = '', best = 0
   for (const row of journal) {
-    if (!valid(row, now) || row.at < bounds.from) continue
+    if (!validStart(row, now) || row.at < bounds.from) continue
     const day = days.find((d) => row.at < d.to)
     if (!day) continue
     day.starts++
@@ -52,7 +53,7 @@ export function replayWeek(journal, now) {
 
 export function replayYears(journal, now) {
   const years = new Set([new Date(now).getFullYear()])
-  for (const t of journal) if (valid(t, now)) years.add(new Date(t.at).getFullYear())
+  for (const t of journal) if (validStart(t, now)) years.add(new Date(t.at).getFullYear())
   return [...years].sort((a, b) => b - a)
 }
 
@@ -61,7 +62,7 @@ function periodLabel({ selected = null, period, year, today }, bounds) {
   if (period === 'Всё') return tr('Всё время')
   if (period === 'Год') return String(year)
   if (period === 'Неделя') return shortDate(bounds.from) + ' — ' + shortDate(today)
-  return new Date(today).toLocaleDateString(uiLocale(), { month: 'long', year: 'numeric' })
+  return new Date(bounds.from).toLocaleDateString(uiLocale(), { month: 'long', year: 'numeric' })
 }
 
 // Deliberately return only numbers and a calendar label. Never hand track or profile data to the painter.
@@ -73,7 +74,7 @@ export function replaySummary(journal, selection, now) {
     hours = Array(24).fill(0)
   let starts = 0
   for (const t of journal) {
-    if (!valid(t, now) || t.at < bounds.from || t.at >= bounds.to) continue
+    if (!validStart(t, now) || t.at < bounds.from || t.at >= bounds.to) continue
     starts++
     unique.add(fingerprint(t))
     days.add(dayBounds(t.at).from)

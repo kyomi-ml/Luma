@@ -1,0 +1,259 @@
+.historyFinds {
+  margin-block: 12px;
+}
+.historyFinds summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.historyFinds > .hrow {
+  flex-wrap: wrap;
+  margin-top: 8px;
+  max-width: 100%;
+}
+.historyFinds .field {
+  padding-block: 5px;
+}
+.historyFinds > button.hrow {
+  width: 100%;
+  text-align: left;
+  flex-wrap: nowrap;
+}
+.historyFinds .cover {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+.hero.nocturne .timedMix.discoverLaunch {
+  top: 16px;
+  bottom: auto;
+}
+.hero.nocturne .heroText:has(.waveNow) {
+  gap: 7px;
+  max-width: min(74%, calc(100% - 65px));
+  grid-template-columns: minmax(0, 1fr);
+}
+.hero.nocturne .heroText:has(.waveNow) h2 {
+  font-size: clamp(29px, 4.5cqw, 49px);
+  margin: 0;
+}
+.waveNow,
+.releaseEntry,
+.discoveryTop,
+.discoveryControls,
+.discoveryNotice,
+.discoveryFields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.waveNow {
+  max-width: 100%;
+}
+.waveNow .cover {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  filter: grayscale(1);
+}
+.waveNow small,
+.discoveryMain > strong,
+.discoveryMain > button,
+.discoveryTop > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.releaseFeed .releaseEntry > button {
+  box-shadow: none;
+  background: none;
+}
+.releaseFeed .releaseEntry > button.hrow {
+  text-align: left;
+  padding-inline: 0;
+}
+.releaseEntry .cover {
+  width: 39px;
+  height: 39px;
+  border-radius: 10px;
+}
+.discovery {
+  container-type: inline-size;
+}
+.hero.nocturne.discoveryCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  align-items: stretch;
+  padding: 14px 20px 20px;
+  min-height: 184px;
+  gap: 10px;
+}
+.hero.nocturne.discoveryCard:focus {
+  outline: none;
+}
+.hero.nocturne.discoveryCard:focus-visible {
+  box-shadow:
+    var(--rim),
+    inset 0 0 0 2px #ffffff57;
+}
+.discoveryTop strong {
+  font-size: 15px;
+}
+.discoveryTop > span {
+  color: #ddd;
+  font-size: 12px;
+}
+.hero.discoveryCard .icon {
+  width: 34px;
+  height: 34px;
+  border: none;
+  background: #ffffff10;
+  border-radius: 50%;
+}
+.hero.discoveryCard .icon:hover:not(:disabled) {
+  background: #ffffff22;
+}
+.discoveryBody {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(14px, 3cqw, 30px);
+  min-height: 0;
+}
+.discoveryArt {
+  height: min(100%, 172px);
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+  max-width: 22cqw;
+  max-height: 22cqw;
+  box-shadow:
+    var(--rim),
+    0 6px 16px #0004;
+  filter: grayscale(1);
+}
+.discoveryArt .cover {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.discoveryMain {
+  min-width: 0;
+}
+.discoveryMain > strong {
+  display: block;
+  font-size: clamp(18px, 3cqw, 30px);
+  letter-spacing: -0.035em;
+}
+.discoveryMain > button {
+  color: #ddd;
+  font-size: 14px;
+  margin-top: 2px;
+}
+.discoveryControls {
+  gap: 6px;
+  margin-top: 11px;
+}
+.hero.discoveryCard .discoveryControls > .icon:nth-child(2) {
+  color: #161616;
+  background: #f0f0f0;
+}
+.discoveryControls .link {
+  font-size: 12px;
+  padding-inline: 6px;
+}
+.discoveryActions {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 8px;
+}
+.discoveryNotice,
+.discoveryFields {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.discoveryNotice > button,
+.discoveryTune .link {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.discoveryEmpty {
+  align-self: center;
+  text-align: center;
+  color: #ddd;
+}
+.discoveryTune.panel {
+  padding: 8px 16px 16px;
+  margin-top: 9px;
+}
+.discoveryTune .noctChoice {
+  max-width: min(100%, 250px);
+}
+.discoverySeed {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 18px;
+  padding: 7px 12px;
+  font-size: 13px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  background: #ffffff10;
+  box-shadow: var(--rim);
+}
+.discoverySeed svg {
+  flex: none;
+}
+.discoveryPicks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 7px;
+  margin-top: 12px;
+}
+.discoveryPicks .names {
+  padding: 8px 10px;
+  text-align: left;
+  background: #ffffff09;
+  border-radius: 12px;
+}
+.discoveryPicks .names[aria-pressed='true'] {
+  background: #ffffff16;
+  box-shadow: var(--rim);
+}
+.discoveryTune details {
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.discoveryTune details .link {
+  display: block;
+  margin-top: 8px;
+}
+@container (max-width: 535px) {
+  .hero.nocturne.discoveryCard {
+    padding: 11px 14px 14px;
+    min-height: 220px;
+  }
+  .discoveryBody {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .discoveryActions {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: center;
+  }
+  .discoveryArt {
+    width: 18cqw;
+    height: 18cqw;
+  }
+  .discoveryControls {
+    gap: 3px;
+  }
+  .discoveryControls .link {
+    padding-inline: 3px;
+  }
+}
