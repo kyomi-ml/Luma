@@ -98,7 +98,7 @@ impl Snapshot {
             state.duration > 0.0 && !matches!(state.status, Status::Stopped | Status::Loading);
         state.title = label(&state.title);
         if state.private || state.title.is_empty() || state.status == Status::Stopped {
-            state.title = "noctlume".into();
+            state.title = "Luma".into();
             state.artist.clear();
             state.album.clear();
         } else {

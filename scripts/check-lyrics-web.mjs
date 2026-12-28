@@ -239,7 +239,7 @@ try {
   console.log('PASS imported, embedded, Enhanced LRC, shift, sections, countdown, file copy and export')
 
   await button('Текст поверх окон', panel).click()
-  await page.waitForFunction(() => window.captions.at(-1) === 'noctlume')
+  await page.waitForFunction(() => window.captions.at(-1) === 'Luma')
   await tools()
   await modal.getByRole('switch').check()
   await page.waitForFunction(() => window.captions.at(-1)?.startsWith('~ncl1~'))
@@ -280,7 +280,7 @@ try {
   await open('private&alt')
   await button('Текст поверх окон', panel).click()
   await page.waitForFunction(() => window.captions.length > 0)
-  assert.equal(await page.evaluate(() => window.captions.at(-1)), 'noctlume')
+  assert.equal(await page.evaluate(() => window.captions.at(-1)), 'Luma')
   await open()
   await sheet.getByText('Last').waitFor()
   await tools()

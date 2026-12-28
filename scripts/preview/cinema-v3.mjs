@@ -172,7 +172,7 @@ export async function setupCinema({ assets, series }) {
       ]),
       { clicks: true, glow: bell(t, 2, 0.07) * 0.33, opacity: 1 - 0.73 * ramp(t, 4.73, 5.48) },
     )
-    title(t, 2.56, 4.34, 91, 'WINDOWS    /    ' + series, 'noctlume', 'Ваша музыка', 'на одном экране.')
+    title(t, 2.56, 4.34, 91, 'WINDOWS    /    ' + series, 'Luma', 'Свои треки и Яндекс', 'в одном поиске.')
     for (let i = 5; i >= 0; i--) {
       const a = 4.32 + i * 0.183
       const f = ramp(t, a, a + 0.35)
@@ -352,11 +352,11 @@ export async function setupCinema({ assets, series }) {
       c.save()
       c.textAlign = 'center'
       c.globalAlpha = ramp(t, 27.86, 28.22)
-      type('noctlume ' + series, 960, 636 + 41 * (1 - f), 161, 700, foil(960, 638, 161), -9, 1270)
+      type('Luma ' + series, 960, 636 + 41 * (1 - f), 161, 700, foil(960, 638, 161), -9, 1270)
       c.globalAlpha = ramp(t, 28.02, 28.43)
-      type('Windows x64     /     MSI', 960, 749, 41, 500, '#e5e5e5', 0.25)
+      type('Скачать для Windows', 960, 749, 41, 500, '#e5e5e5', 0.25)
       c.globalAlpha = ramp(t, 28.13, 28.52)
-      type('github.com/kyomi-ml/noctlume', 960, 837, 34, 480, '#ccc', 0.4)
+      type('github.com/kyomi-ml/Luma', 960, 837, 34, 480, '#ccc', 0.4)
       c.restore()
     }
   }

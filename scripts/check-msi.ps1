@@ -22,9 +22,9 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_OS -cne 'Windows' -or
 }
 
 $msi = Get-Item -LiteralPath $Path
-if ($msi.Name -cnotmatch '^noctlume-(\d+\.\d+\.\d+)-x64\.msi$' -or
+if ($msi.Name -cnotmatch '^Luma-(\d+\.\d+\.\d+)-x64\.msi$' -or
     $msi.PSIsContainer -or $msi.Length -le 0) {
-    throw 'Expected a noctlume x64 MSI.'
+    throw 'Expected a Luma x64 MSI.'
 }
 $version = $Matches[1]
 $expected = if ($PSCmdlet.ParameterSetName -eq 'File') {
@@ -57,7 +57,7 @@ function Read-MsiProperties {
 }
 
 $properties = Read-MsiProperties
-if ($properties.ProductName -cne 'noctlume (MSI)' -or $properties.ProductVersion -cne $version -or
+if ($properties.ProductName -cne 'Luma' -or $properties.ProductVersion -cne $version -or
     $properties.NoctlumePayloadSha256 -ine $expected -or $properties.ProductLanguage -cne '1049' -or
     $properties.Manufacturer -cne 'kyomi-ml' -or $properties.UpgradeCode -ine '{1104BF22-FD48-461F-9369-9BD1D4B2887C}') {
     throw 'The MSI product or version does not match the release.'
@@ -66,13 +66,21 @@ $product = [Guid]::ParseExact($properties.ProductCode, 'B').ToString('B').ToUppe
 $upgrade = [Guid]::ParseExact($properties.UpgradeCode, 'B').ToString('B').ToUpperInvariant()
 $folder = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI'
 $app = Join-Path $folder 'noctlume.exe'
-$menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume (MSI).lnk'
-$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'noctlume (MSI).lnk'
+$linkFile = "$($properties.ProductName).lnk"
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) $linkFile
+$desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) $linkFile
+$oldMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume (MSI).lnk'
+$oldDesktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'noctlume (MSI).lnk'
 $key = 'HKCU:\Software\kyomi-ml\noctlume\MSI'
 $untouched = @(
     (Join-Path $env:LOCALAPPDATA 'nosociety-music')
     (Join-Path $env:LOCALAPPDATA 'Programs\noctlume')
-    (Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume.lnk')
+    $oldMenu
+    $oldDesktop
+    (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) $linkFile)
+    (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) $linkFile)
+    (Join-Path ([Environment]::GetFolderPath('Startup')) $linkFile)
+    (Join-Path ([Environment]::GetFolderPath('CommonStartup')) $linkFile)
     (Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'noctlume (MSI).lnk')
     (Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'noctlume (MSI).lnk')
     (Join-Path ([Environment]::GetFolderPath('Startup')) 'noctlume (MSI).lnk')
@@ -84,7 +92,7 @@ function Assert-NoMsiRegistration {
     $state = $installer.GetType().InvokeMember('ProductState', 'GetProperty', $null, $installer, @($product))
     $related = $installer.GetType().InvokeMember('RelatedProducts', 'GetProperty', $null, $installer, @($upgrade))
     if ($state -ne -1 -or @($related).Count -ne 0) {
-        throw 'Found an installed or advertised noctlume product.'
+        throw 'Found an installed or advertised product in the Luma upgrade family.'
     }
 }
 
@@ -139,6 +147,8 @@ function Assert-Link([string] $Name, [string] $LinkPath, [bool] $Selected) {
 
 function Assert-Installation([bool] $StartMenu = $true, [bool] $OnDesktop = $false) {
     Assert-Absent $untouched
+    $registeredName = $installer.GetType().InvokeMember('ProductInfo', 'GetProperty', $null, $installer, @($product, 'InstalledProductName'))
+    if ($registeredName -cne $properties.ProductName) { throw 'Incorrect installed application name.' }
     $assignment = $installer.GetType().InvokeMember('ProductInfo', 'GetProperty', $null, $installer, @($product, 'AssignmentType'))
     if ($assignment -cne '0') { throw 'Expected a per-user installation.' }
     foreach ($item in @($folder, $app)) {
@@ -220,11 +230,13 @@ if ($Previous) {
         if ((Get-ItemPropertyValue -LiteralPath $key -Name ShortcutChoices) -cne '1') {
             throw 'The previous MSI did not save its shortcut preferences.'
         }
-        Assert-Link 'StartMenu' $menu $false
-        Assert-Link 'Desktop' $desktop $true
+        Assert-Link 'StartMenu' $oldMenu $false
+        Assert-Link 'Desktop' $oldDesktop $true
         Write-Output 'PASS 3.0.1 saved the desktop-only choice before upgrade'
     } else {
         Invoke-MsiCheck i $prior.FullName
+        Assert-Absent @($oldDesktop, $menu, $desktop)
+        if (!(Test-Path -LiteralPath $oldMenu -PathType Leaf)) { throw 'Missing original Start menu shortcut.' }
     }
     if ((Get-FileHash -LiteralPath $app).Hash -ine $base[2]) {
         throw 'Previous player differs from its pinned SHA-256.'
@@ -249,7 +261,7 @@ Invoke-MsiCheck i $msi.FullName
 try {
     Assert-Installation -StartMenu (!$desktopOnly) -OnDesktop $desktopOnly
     Test-InstalledPlayer $phase $version
-    Write-Output "PASS noctlume $version per-user installation, player SHA-256, registry and $linkName shortcut only"
+    Write-Output "PASS Luma $version per-user installation, player SHA-256, registry and $linkName shortcut only"
     [IO.File]::WriteAllText($neighbor, $token)
     Remove-Item -LiteralPath $app, $restoreLink
     Assert-Absent @($app, $menu, $desktop)

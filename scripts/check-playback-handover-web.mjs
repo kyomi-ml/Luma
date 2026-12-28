@@ -228,7 +228,7 @@ try {
   await page.locator('footer [data-player-tool=lyrics]').click()
   await page.locator('.inspectorScroll').getByRole('button', { name: 'Текст поверх окон' }).click()
   await page.waitForFunction(() => window.shownCaption !== undefined)
-  assert.equal(await page.evaluate(() => window.shownCaption), 'noctlume')
+  assert.equal(await page.evaluate(() => window.shownCaption), 'Luma')
   assert.deepEqual(errors, [])
   console.log('PASS repeat restarts the same recording and its lyrics, private floating caption stays hidden')
 } finally {

@@ -141,7 +141,7 @@ function loginMessage(error, fallback) {
   if (error.code === 'access_denied') return 'Вход отклонён в Яндексе. Чтобы повторить, запросите новый код.'
   if (error.code === 'expired_token' || error.code === 'code_expired') return expiredCode
   if (error.code === 'invalid_grant') return 'Код больше не действует. Запросите новый код.'
-  if (error.code === 'invalid_client') return 'Яндекс отклонил запрос приложения. Проверьте обновления noctlume.'
+  if (error.code === 'invalid_client') return 'Яндекс отклонил запрос приложения. Проверьте обновления Luma.'
   if (error.status === 429) return 'Слишком много запросов к Яндексу. Попробуйте позже.'
   if (error.retryable) return 'Не удалось связаться с Яндексом. Проверьте подключение и повторите вход.'
   return fallback
@@ -149,7 +149,7 @@ function loginMessage(error, fallback) {
 
 async function deviceLogin(signal, showCode) {
   const auth = new Client().withOptions({ signal, deadline: 15000 })
-  const code = await auth.requestDeviceCode(undefined, 'noctlume')
+  const code = await auth.requestDeviceCode(undefined, 'Luma')
   signal.throwIfAborted()
   const expires = Number(code.expiresIn)
   const userCode = Number.isSafeInteger(code.userCode) ? String(code.userCode) : code.userCode

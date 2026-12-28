@@ -262,7 +262,7 @@ export function ReleaseUpdates({ updates, change }) {
         {release?.sha256 && !working && !ready && phase !== 'installing' && (!native || release.update) && (
           <>
             <Button primary onClick={native ? download : () => open('msi')}>{tr(native ? 'Скачать обновление' : 'Скачать MSI x64')}</Button>
-            <span>noctlume {release.latest} · {Math.ceil(release.size / 1048576)}{tr(' МБ')}</span>
+            <span>Luma {release.latest} · {Math.ceil(release.size / 1048576)}{tr(' МБ')}</span>
           </>
         )}
       </div>

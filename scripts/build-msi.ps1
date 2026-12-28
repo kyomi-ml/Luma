@@ -12,8 +12,9 @@ $release = Join-Path $root 'release'
 $portable = Join-Path $release "noctlume-$version-Portable.exe"
 $sha = (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash
 if ($ExpectedSha256 -and $sha -ne $ExpectedSha256) { throw 'Portable SHA-256 mismatch.' }
-if ([Diagnostics.FileVersionInfo]::GetVersionInfo($portable).FileVersion -ne $version) {
-    throw 'Portable version mismatch.'
+$info = [Diagnostics.FileVersionInfo]::GetVersionInfo($portable)
+if ($info.ProductName -cne 'Luma' -or $info.FileDescription -cne 'Luma' -or $info.FileVersion -ne $version) {
+    throw 'Portable branding or version mismatch.'
 }
 $cache = Join-Path $root '.cache'
 $workName = 'msi-' + [Guid]::NewGuid().ToString('N')
@@ -54,7 +55,7 @@ try {
     $id[7] = ($id[7] -band 15) -bor 128
     $id[8] = ($id[8] -band 63) -bor 128
     $product = [Guid]::new([byte[]]$id).ToString('D').ToUpperInvariant()
-    $name = "noctlume-$version-x64.msi"
+    $name = "Luma-$version-x64.msi"
     $msi = Join-Path $work $name
     $wix = Join-Path $work 'wix/tools/net6.0/any/wix.dll'
     $ui = Join-Path $work 'wixtoolset.ui.wixext/wixext5/WixToolset.UI.wixext.dll'

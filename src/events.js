@@ -4,10 +4,10 @@ import { artistReleases, uniqueReleases } from './discoveryPlan.mjs'
 import { useLyricLibrary, useLyricOverlay } from './lyricLibrary'
 import { activeKeys } from './preferences.mjs'
 import { windowHidden } from './windowMotion'
-export const releaseRepo = 'kyomi-ml/noctlume'
+export const releaseRepo = 'kyomi-ml/Luma'
 // A blank repository used to mean local-only checks. Keep that opt-out on upgrade.
 export const automaticUpdates = (settings) =>
-  settings.updates === true && String(settings.repo).toLowerCase() === releaseRepo
+  settings.updates === true && [releaseRepo.toLowerCase(), 'kyomi-ml/noctlume'].includes(String(settings.repo).toLowerCase())
 let soundOptions = {},
   last = 0
 // Bound decoder and media pipeline lifetime even when dozens of controls are used.

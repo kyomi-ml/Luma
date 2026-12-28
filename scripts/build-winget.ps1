@@ -17,12 +17,12 @@ if ($Version -cnotmatch '\A(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-
 $root = Split-Path -Parent $PSScriptRoot
 $package = Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json
 $wix = ([xml](Get-Content -Raw -LiteralPath (Join-Path $root 'installer/noctlume.wxs'))).Wix.Package
-$name = "noctlume-$Version-x64.msi"
+$name = "Luma-$Version-x64.msi"
 if (!$MsiPath) { $MsiPath = Join-Path $root "release/$name" }
 if (!$OutputRoot) { $OutputRoot = Join-Path $root 'release/winget' }
 $msi = Get-Item -LiteralPath $MsiPath
 if ($msi.PSIsContainer -or $msi.Name -cne $name -or $msi.Length -le 0) {
-    throw 'Select the original noctlume x64 MSI for the requested version.'
+    throw 'Select the original Luma x64 MSI for the requested version.'
 }
 $digest = (Get-FileHash -LiteralPath $msi.FullName -Algorithm SHA256).Hash
 if ($ExpectedSha256 -and $digest -ine $ExpectedSha256) { throw 'Release SHA-256 mismatch.' }
@@ -66,8 +66,8 @@ $locale = [Globalization.CultureInfo]::GetCultureInfo([int]$metadata.ProductLang
 $product = [Guid]::ParseExact($metadata.ProductCode, 'B').ToString('B').ToUpperInvariant()
 $upgrade = [Guid]::ParseExact($metadata.UpgradeCode, 'B').ToString('B').ToUpperInvariant()
 if ($package.name -cne 'noctlume' -or $publisher -cne 'kyomi-ml' -or
-    $repository -cne "https://github.com/$publisher/$($package.name)" -or
-    $metadata.ProductName -cne 'noctlume (MSI)' -or $metadata.ProductVersion -cne $Version -or
+    $repository -cne "https://github.com/$publisher/Luma" -or
+    $metadata.ProductName -cne 'Luma' -or $metadata.ProductVersion -cne $Version -or
     $wix.GetAttribute('Manufacturer') -cne $publisher -or $wix.GetAttribute('Scope') -cne 'perUser' -or
     $wix.GetAttribute('Name') -cne $metadata.ProductName -or $locale -cne 'ru-RU' -or
     [Guid]$wix.GetAttribute('UpgradeCode') -ne [Guid]$upgrade -or $product -eq $upgrade) {
@@ -97,7 +97,7 @@ Publisher: $publisher
 PublisherUrl: https://github.com/$publisher
 PublisherSupportUrl: $repository/issues
 PrivacyUrl: $repository/blob/v$Version/docs/PRIVACY.md
-PackageName: $($package.name)
+PackageName: $($metadata.ProductName)
 PackageUrl: $repository
 License: $(ConvertTo-Json -Compress -InputObject $package.license)
 LicenseUrl: $repository/blob/v$Version/LICENSE

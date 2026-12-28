@@ -24,11 +24,11 @@ jobs:
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $digest = (Get-FileHash "release/noctlume-$v-Portable.exe").Hash
-          ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -ExpectedSha256 $digest
+          ./scripts/check-msi.ps1 -Path "release/Luma-$v-x64.msi" -ExpectedSha256 $digest
       - uses: actions/upload-artifact@v4
         with:
           name: noctlume-msi
-          path: release/noctlume-*-x64.msi
+          path: release/Luma-*-x64.msi
           compression-level: 0
           if-no-files-found: error
           retention-days: 7

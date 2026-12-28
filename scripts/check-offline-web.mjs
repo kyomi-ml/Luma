@@ -379,7 +379,7 @@ async function yandexOnly(browser) {
     assert(!calls.some((r) => ['info', 'start', 'state', 'syncQueue', 'syncPlaylists'].includes(r.op)))
     await auto.uncheck()
     await page.waitForFunction(() => window.data.settings.yandexFilesAuto === false)
-    console.log('PASS Yandex-only account, separate consent, automatic owner uploads without a noctlume cloud session')
+    console.log('PASS Yandex-only account, separate consent, automatic owner uploads without a Luma cloud session')
   } finally {
     await page.close()
   }

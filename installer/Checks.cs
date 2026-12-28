@@ -38,7 +38,7 @@ namespace NoctlumeSetup
             string source = Path.Combine(root, "fixture.bin");
             byte[] original = File.ReadAllBytes(source);
             Expect(Hash(original) == Pin.Sha256 && original.Length == Pin.Length, "build pin");
-            Expect(Release.Source.AbsoluteUri == "https://github.com/kyomi-ml/noctlume/releases/download/v" +
+            Expect(Release.Source.AbsoluteUri == "https://github.com/kyomi-ml/Luma/releases/download/v" +
                 Pin.Version + "/noctlume-" + Pin.Version + "-Portable.exe", "release URL");
             Release.Redirect(Release.Source, "https://release-assets.githubusercontent.com/github-production-release-asset/a");
             foreach (string bad in new[] { "https://github.com/other/project", "http://objects.githubusercontent.com/x",

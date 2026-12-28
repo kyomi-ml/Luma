@@ -112,9 +112,9 @@ export function drawReplay(c, card) {
   drawSignal(c)
   shape('#fafafa')
   c.restore()
-  text('noctlume', 158, 105, 47, 650)
-  rect(396, 58, 158, 58, 29, '#ffffff0e', '#ffffff42')
-  text('REPLAY', 475, 98, 30, 650, '#eeeeee', 125, 'center')
+  text('Luma', 158, 105, 47, 650)
+  rect(312, 58, 158, 58, 29, '#ffffff0e', '#ffffff42')
+  text('REPLAY', 391, 98, 30, 650, '#eeeeee', 125, 'center')
 
   text(card.label, 69, 246, 48, 550, '#dfdfdf', 505)
   text(card.headline, 59, 432, 158, 700, '#ffffff', 807)

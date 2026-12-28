@@ -1,4 +1,4 @@
-"""Build noctlume Portable, optionally alongside a self-contained Offline edition."""
+"""Build Luma Portable, optionally alongside a self-contained Offline edition."""
 import argparse
 import hashlib
 import json
@@ -108,7 +108,7 @@ def check_payload(bundle, offline):
     license_text = Path("LICENSE").read_bytes()
     if not (b"GPL-3.0-only" in notices.partition(b"\n")[0] and b"GNU GENERAL PUBLIC LICENSE" in license_text
             and license_text in notices):
-        raise ValueError("Missing noctlume GPL-3.0-only notice or license text")
+        raise ValueError("Missing Luma GPL-3.0-only notice or license text")
     normalized = notices.replace(b"\r\n", b"\n")
     license_root = Path.cwd().resolve(strict=True) / "licenses"
     for name, expected_hash in LICENSES.items():
@@ -162,4 +162,4 @@ if __name__ == "__main__":
     try:
         build(read_variant())
     except (OSError, KeyError, ValueError, BadZipFile) as error:
-        raise SystemExit(f"Cannot build noctlume: {error}") from None
+        raise SystemExit(f"Cannot build Luma: {error}") from None

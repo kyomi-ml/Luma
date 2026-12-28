@@ -34,8 +34,8 @@ const words = {
   copyManual: ['Нажмите Ctrl+C, чтобы скопировать адрес.', 'Press Ctrl+C to copy the address.'],
   files: ['История для Last.fm и ListenBrainz', 'History for Last.fm and ListenBrainz'],
   fileNote: [
-    'Сохраните файл для ручного импорта в совместимый клиент. noctlume никуда не отправляет историю.',
-    'Save a file to import manually with a compatible client. noctlume never uploads your history.',
+    'Сохраните файл для ручного импорта в совместимый клиент. Luma никуда не отправляет историю.',
+    'Save a file to import manually with a compatible client. Luma never uploads your history.',
   ],
   criteria: [
     'За 14 дней, без повторного экспорта в тот же формат. Только записи длиннее 30 секунд, если прослушано хотя бы полтрека или 4 минуты.',

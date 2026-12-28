@@ -100,7 +100,7 @@ export function createMediaBridge({ call, browser, thumbnail, now = () => perfor
     }
     const state = {
       epoch, serial, en: settings.language === 'en', private: view.private, status: view.status,
-      title: view.title || 'noctlume', artist: view.artist, album: view.album,
+      title: view.title || 'Luma', artist: view.artist, album: view.album,
       position: view.position, duration: view.duration, rate: view.rate,
       canPlay: view.canPlay, canPause: view.canPause, canPrevious: view.canPrevious,
       canNext: view.canNext, canSeek: view.canSeek,

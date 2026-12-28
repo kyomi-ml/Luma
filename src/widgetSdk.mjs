@@ -41,7 +41,7 @@ function plain(value, limit) {
 
 export function validateWidget(input) {
   if (!exact(input, fields) || input.type !== 'noctlume.widget' || input.version !== 1)
-    throw new WidgetError('schema', 'Выберите виджет noctlume версии 1 без дополнительных полей.')
+    throw new WidgetError('schema', 'Выберите виджет Luma версии 1 без дополнительных полей.')
   const { id, title, text, actions } = input
   if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{2,39}$/.test(id))
     throw new WidgetError(

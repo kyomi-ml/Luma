@@ -29,7 +29,7 @@ const client = {
     return this
   },
   async usersPlaylistsCreate(title, visibility) {
-    assert.equal(title, 'noctlume · Мои файлы')
+    assert.equal(title, 'Luma · Мои файлы')
     assert.equal(visibility, 'private')
     creates++
     return destination
@@ -58,7 +58,7 @@ const create = () =>
     library: yandexLibrary(dir, () => active, files),
     fetchImpl: async () => {
       external++
-      throw Error('Unexpected request to noctlume')
+      throw Error('Unexpected request to Luma')
     },
   })
 let cloud = create()
@@ -122,6 +122,8 @@ try {
   )
   assert.equal((await first()).existing, true)
   const second = await contents('synthetic file two')
+  // Keep the existing private playlist by kind even if its owner changed the name.
+  destination.title = 'My original library'
   destination.visibility = 'public'
   await assert.rejects(second(), /приватность/)
   destination.visibility = 'private'
@@ -149,7 +151,7 @@ try {
   assert.equal(creates, 1)
   assert.equal(external, 0)
   console.log(
-    'PASS private Yandex destination, owner, session, changed file, interrupted reply, durable receipts, no noctlume requests',
+    'PASS private Yandex destination, owner, session, changed file, interrupted reply, durable receipts, no Luma requests',
   )
 } finally {
   globalThis.fetch = originalFetch

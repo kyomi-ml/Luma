@@ -57,7 +57,7 @@ try {
         throw 'Player launch must require a deliberate click after a full UI installation.'
     }
     $dialogs = @{}
-    Read-InstallerRows Dialog Dialog,Width,Height,Control_First,Control_Default,Control_Cancel | ForEach-Object { $dialogs[$_.Dialog] = $_ }
+    Read-InstallerRows Dialog Dialog,Title,Width,Height,Control_First,Control_Default,Control_Cancel | ForEach-Object { $dialogs[$_.Dialog] = $_ }
     $finish = $dialogs.NoctlumeFinishDlg
     if ($finish.Control_First -ne 'Finish' -or $finish.Control_Default -ne 'Finish' -or $finish.Control_Cancel -ne 'Finish') {
         throw 'Default finish or cancel could start the player.'
@@ -89,6 +89,34 @@ try {
         if ($progress[$action] -notmatch '[а-яА-Я]') {throw "Missing installer progress message for $action."}
     }
 
+    # Confirm the public name in the linked package, keeping the upgrade identifiers stable.
+    $properties = @{}
+    Read-InstallerRows Property Property,Value | ForEach-Object { $properties[$_.Property] = $_.Value }
+    if ($properties.ProductName -cne 'Luma' -or
+        $properties.ARPURLINFOABOUT -cne 'https://github.com/kyomi-ml/Luma' -or
+        $properties.ARPHELPLINK -cne 'https://github.com/kyomi-ml/Luma/blob/main/installer/README.md') {
+        throw 'Incorrect Luma display name or support links in Windows Installed Apps.'
+    }
+    foreach ($dialog in $dialogs.Values) {
+        if ($dialog.Dialog -like 'Noctlume*' -and $dialog.Title -cnotmatch '\bLuma\b') {
+            throw "Incorrect branding in the $($dialog.Dialog) dialog title."
+        }
+    }
+    $links = @(Read-InstallerRows Shortcut Shortcut,Directory_,Name,Description,Target)
+    if ($links.Count -ne 2 -or
+        !($links | Where-Object { $_.Shortcut -ceq 'PlayerShortcut' -and $_.Directory_ -ceq 'ProgramMenuFolder' }) -or
+        !($links | Where-Object { $_.Shortcut -ceq 'DesktopShortcut' -and $_.Directory_ -ceq 'DesktopFolder' })) {
+        throw 'Expected only the Start menu and desktop shortcuts.'
+    }
+    foreach ($link in $links) {
+        # MSI stores a file name as either the long name or short|long.
+        if (($link.Name -split '\|')[-1] -cne 'Luma' -or $link.Description -cne 'Музыкальный плеер Luma' -or
+            $link.Target -cne '[NoctlumeDir]noctlume.exe') {
+            throw "Incorrect shortcut label, description or target for $($link.Shortcut)."
+        }
+    }
+    Write-Output 'PASS Luma product, support links and Start menu/desktop shortcut names'
+
     # Autostart is opted into from the player, never by opening or repairing the MSI.
     # The sole Run value removal must be restricted to an exact owned path on full
     # uninstall. Do not remove a foreign command or reset this choice on upgrade.
@@ -99,8 +127,6 @@ try {
     $runKey = 'Software\Microsoft\Windows\CurrentVersion\Run'
     $registry = @(Read-InstallerRows Registry Registry,Root,Key,Name,Value)
     $marker = @($registry | Where-Object Registry -CEQ 'StartupOwnership')
-    $properties = @{}
-    Read-InstallerRows Property Property,Value | ForEach-Object { $properties[$_.Property] = $_.Value }
     $setters = @{}
     Read-InstallerRows CustomAction Action,Type,Source,Target | ForEach-Object { $setters[$_.Action] = $_ }
     if (($registry | Where-Object Key -EQ $runKey) -or

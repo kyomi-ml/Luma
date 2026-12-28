@@ -64,10 +64,10 @@ export function yandexLibrary(folder, getClient, files) {
       if (!current()) throw Error()
       // Only reuse a playlist created by this installation. A same-name public
       // playlist is never a suitable substitute, even if the user owns it.
-      if (!playlist) playlist = await session.usersPlaylistsCreate('noctlume · Мои файлы', 'private')
+      if (!playlist) playlist = await session.usersPlaylistsCreate('Luma · Мои файлы', 'private')
       if (!current() || !playlist || !/^\d{1,18}$/.test(String(playlist.kind)) ||
           String(playlist.owner?.uid ?? playlist.uid) !== uid || playlist.visibility !== 'private')
-        throw new TransferError('Проверьте приватность плейлиста «noctlume · Мои файлы» в Яндекс Музыке.')
+        throw new TransferError('Проверьте приватность плейлиста «Luma · Мои файлы» в Яндекс Музыке.')
       const kind = String(playlist.kind)
       db.prepare('INSERT OR REPLACE INTO destinations VALUES(?,?)').run(uid, kind)
       const item = { file: q.key, title: q.title, artist: q.artist, stamp: stamp(path, info) }

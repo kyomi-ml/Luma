@@ -35,7 +35,7 @@ fn profile_unmount_clears_all_controls_before_reopen() {
     }))
     .unwrap();
     assert!(active.accepts(&disposed));
-    assert_eq!(disposed.title, "noctlume");
+    assert_eq!(disposed.title, "Luma");
     assert!(!disposed.accepts(&active));
     assert!(!disposed.accepts_art(3, 2));
     assert!(!disposed.accepts_art(3, 3));
@@ -49,7 +49,7 @@ fn privacy_is_enforced_after_ipc() {
         "title": "Old title", "artist": "Name", "album": "Album"
     }))
     .unwrap();
-    assert_eq!(hidden.title, "noctlume");
+    assert_eq!(hidden.title, "Luma");
     assert!(hidden.artist.is_empty() && hidden.album.is_empty());
     assert!(!hidden.accepts_art(3, 3));
     let no_title = Snapshot::parse(json!({
@@ -57,7 +57,7 @@ fn privacy_is_enforced_after_ipc() {
         "title": "C:\\Private\\demo.wav", "artist": "artist", "album": "album"
     }))
     .unwrap();
-    assert_eq!(no_title.title, "noctlume");
+    assert_eq!(no_title.title, "Luma");
     assert!(no_title.artist.is_empty());
     assert!(
         Snapshot::parse(json!({"epoch":1, "serial":1, "revision":1, "status":"invalid"})).is_none()

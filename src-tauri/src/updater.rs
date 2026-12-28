@@ -39,10 +39,14 @@ use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 
 #[cfg(not(test))]
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-// CI exercises a registered 3.0.2 installation with the new updater code.
+// The disposable migration test exercises this updater against the registered
+// previous version. Unit tests use a fixed older baseline for receipt fixtures.
 #[cfg(test)]
-const VERSION: &str = "3.0.2";
-const LATEST: &str = "https://api.github.com/repos/kyomi-ml/noctlume/releases/latest";
+const VERSION: &str = match option_env!("NOCTLUME_TEST_BASELINE") {
+    Some(value) => value,
+    None => "3.0.2",
+};
+const LATEST: &str = "https://api.github.com/repos/kyomi-ml/Luma/releases/latest";
 const MAX: u64 = 512 * 1024 * 1024;
 const HELPER: &str = "--noctlume-apply-update";
 const KEY: &str = r"Software\kyomi-ml\noctlume\MSI";
@@ -62,7 +66,7 @@ fn newer(v: &str, current: &str) -> bool {
     matches!((valid_version(v),valid_version(current)), (Some(a),Some(b)) if a>b)
 }
 fn filename(version: &str) -> String {
-    format!("noctlume-{version}-x64.msi")
+    format!("Luma-{version}-x64.msi")
 }
 fn ordinary(path: &Path, dir: bool) -> bool {
     path.symlink_metadata().is_ok_and(|m| {
@@ -347,7 +351,7 @@ fn release<'a>(data: &'a Value, v: &str) -> Result<(&'a Value, Option<&'a Value>
             || a["state"] != "uploaded"
             || !a["size"].as_u64().is_some_and(|s| s > 0 && s <= max)
             || a["browser_download_url"]
-                != format!("https://github.com/kyomi-ml/noctlume/releases/download/v{v}/{name}")
+                != format!("https://github.com/kyomi-ml/Luma/releases/download/v{v}/{name}")
         {
             return Err("metadata");
         }
@@ -1107,9 +1111,9 @@ mod tests {
             assert!(!newer(old, "3.0.2"))
         }
         assert!(newer("3.10.0", "3.9.9"));
-        let v = "3.1.0";
+        let v = "3.2.2";
         let hash = "a".repeat(64);
-        let mut data = json!({"tag_name":"v3.1.0","draft":false,"prerelease":false,
+        let mut data = json!({"tag_name":"v3.2.2","draft":false,"prerelease":false,
           "assets":[{"name":filename(v),"state":"uploaded","size":100,"digest":format!("sha256:{hash}"),
           "browser_download_url":distribution::url("msi",Some(v))}]});
         assert_eq!(digest(release(&data, v).unwrap().0).unwrap(), hash);
@@ -1232,7 +1236,7 @@ mod tests {
             .unwrap();
         assert!(valid_version(v).is_some());
         let url =
-            format!("https://github.com/kyomi-ml/noctlume/releases/download/v{v}/SHA256SUMS.txt");
+            format!("https://github.com/kyomi-ml/Luma/releases/download/v{v}/SHA256SUMS.txt");
         let sums = small(&url, 65536, 0).unwrap();
         let msi = release["assets"]
             .as_array()

@@ -39,7 +39,7 @@ export function exportLayout(value) {
 }
 
 export function importLayout(value) {
-  if (value?.type !== 'noctlume.home') throw Error('Выберите JSON с раскладкой главной noctlume.')
+  if (value?.type !== 'noctlume.home') throw Error('Выберите JSON с раскладкой главной Luma.')
   if (value.version !== 1) throw Error('Эта версия файла раскладки пока не поддерживается.')
   const list = (items) =>
     Array.isArray(items) &&

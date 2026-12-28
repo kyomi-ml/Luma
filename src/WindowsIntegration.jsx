@@ -114,8 +114,8 @@ const labels = {
     'Another Windows startup entry already uses this name. Review it in Windows settings.',
   ],
   unsupported: [
-    'Для автозапуска установите noctlume из MSI.',
-    'Install noctlume from the MSI to enable startup.',
+    'Для автозапуска установите Luma из MSI.',
+    'Install Luma from the MSI to enable startup.',
   ],
   failed: [
     'Не удалось изменить параметры запуска. Проверьте доступ и повторите.',

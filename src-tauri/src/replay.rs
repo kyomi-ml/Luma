@@ -87,7 +87,7 @@ pub async fn export_replay(window: WebviewWindow, request: Request<'_>) -> Resul
     }
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_parent(&window)
-        .set_file_name("noctlume-Replay.png")
+        .set_file_name("Luma-Replay.png")
         .add_filter("PNG", &["png"])
         .save_file()
         .await

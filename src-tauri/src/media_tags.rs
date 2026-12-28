@@ -156,7 +156,7 @@ fn push(buf: &mut Vec<u8>, value: &[u8]) {
 }
 fn vorbis(old: Option<&[u8]>, fields: &Fields) -> Result<Vec<u8>> {
     let mut out = Vec::new();
-    push(&mut out, b"noctlume");
+    push(&mut out, b"Luma");
     let offset = out.len();
     let mut n = 0u32;
     out.extend([0u8; 4]);

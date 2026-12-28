@@ -13,8 +13,8 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_OS -cne 'Windows' -or
     throw 'MSI wizard checks require a GitHub-hosted Windows x64 runner.'
 }
 $msi = Get-Item -LiteralPath $Path
-if ($msi.PSIsContainer -or $msi.Name -cnotmatch '^noctlume-\d+\.\d+\.\d+-x64\.msi$') {
-    throw 'Expected a noctlume x64 MSI.'
+if ($msi.PSIsContainer -or $msi.Name -cnotmatch '^Luma-\d+\.\d+\.\d+-x64\.msi$') {
+    throw 'Expected a Luma x64 MSI.'
 }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -135,7 +135,7 @@ try {
         $done = Find-WizardControl 'Понятно' ([ControlType]::Button)
         Save-WizardFrame "08-state-$ExpectedState" $done
         $message = switch ($ExpectedState) {
-            'empty' { 'Файл плеера и регистрация MSI отсутствуют. Закройте мастер и установите noctlume заново.' }
+            'empty' { 'Файл плеера и регистрация MSI отсутствуют. Закройте мастер и установите Luma заново.' }
             'kept' { "Прежняя версия $OldVersion сохранилась. Версия файла плеера совпадает с версией в Windows." }
             'repair' { "Windows видит версию $OldVersion, но подтвердить файл плеера не удалось. Откройте MSI этой версии и выберите «Восстановить»." }
         }
@@ -185,7 +185,7 @@ try {
     if ($InstallDesktopOnly) {
         Save-WizardFrame '03-selected' $install
         Invoke-WizardButton 'Установить'
-        $open = Find-WizardControl 'Открыть noctlume' ([ControlType]::Button)
+        $open = Find-WizardControl 'Открыть Luma' ([ControlType]::Button)
         Save-WizardFrame '04-finish' $open
         Invoke-WizardButton 'Готово'
         if (!$wizard.WaitForExit(20000) -or $wizard.ExitCode -ne 0) { throw 'MSI wizard did not complete.' }

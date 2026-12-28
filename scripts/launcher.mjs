@@ -6,7 +6,7 @@ copyFileSync('.cache/target/release/portable.exe', file)
 const { version } = JSON.parse(readFileSync('package.json'))
 await rcedit(file, {
   icon: resolve('public/icon.ico'),
-  'version-string': { ProductName: 'noctlume', FileDescription: 'noctlume', CompanyName: 'kyomi-ml' },
+  'version-string': { ProductName: 'Luma', FileDescription: 'Luma', CompanyName: 'kyomi-ml' },
   'product-version': version,
   'file-version': version,
 })

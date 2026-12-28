@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Expect
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or
     $env:RUNNER_OS -cne 'Windows' -or $env:RUNNER_ARCH -cne 'X64' -or
-    $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -ine 'kyomi-ml/noctlume') {
+    $env:GITHUB_EVENT_NAME -cne 'workflow_dispatch' -or $env:GITHUB_REPOSITORY -ine 'kyomi-ml/Luma') {
     throw 'Run this integration check only on a fresh hosted Windows runner.'
 }
 $test = Join-Path $PSScriptRoot '../../scripts/check-msi.ps1'

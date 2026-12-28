@@ -2111,7 +2111,7 @@ function App({ warning }) {
       )
     if (kind === 'login')
       return wrap(
-        tr("noctlume · Вход через Яндекс"),
+        tr("Luma · Вход через Яндекс"),
         code?.error ? (
           <>
             <p role="alert">{trStatus(code.error)}</p>
@@ -2298,7 +2298,7 @@ function App({ warning }) {
     <div className="bar">
       <div className="brand">
         <WindowButtons />
-        <strong>noctlume</strong>
+        <strong>Luma</strong>
       </div>
       <div className="hrow arrows">
         <Icon title={tr("Назад")} icon={ChevronLeft} onClick={back} disabled={stack.length < 2 && !focus} />
@@ -2408,7 +2408,7 @@ function App({ warning }) {
         </button>
         <div className="names grow">
           <button className="title" onClick={() => now && setFocus(!focus)}>
-            {now?.title || 'noctlume'}
+            {now?.title || 'Luma'}
           </button>
           <button onClick={() => openArtist(now)}>{now?.artist || service}</button>
           {p.transportStatus ? <TransportStatus p={p} findFile={() => show({ kind: 'health' })} /> : !!p.tag && (

@@ -132,7 +132,7 @@ await launch(
       await p.locator('.mainPlay[aria-label="Пауза"]').click()
       console.log('PASS room modes and full screen, playback, scroll after Escape + 1s')
       await button(p.locator('aside'), 'Настройки').click()
-      await p.getByText('Облако noctlume', { exact: true }).waitFor()
+      await p.getByText('Облако Luma', { exact: true }).waitFor()
       await p.getByText('Интерфейс', { exact: true }).first().click()
       await p.getByLabel('Палитра').selectOption('silver')
       await p.getByLabel(/Прозрачность стекла/).fill('37')

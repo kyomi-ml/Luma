@@ -240,7 +240,7 @@ export function useLyricOverlay(library, overlay) {
   const active = overlay && !!player.active && !hidden
   const { text, doc } = useLyricDocument(library, active)
   const moment = useLyricMoment(doc, player, true)
-  const fallback = active ? player.active.title || 'noctlume' : 'noctlume'
+  const fallback = active ? player.active.title || 'Luma' : 'Luma'
   const value = overlay ? captionText(moment, fallback, settings.language === 'en') : ''
   const current = useRef(value)
   current.current = value

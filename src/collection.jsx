@@ -249,7 +249,7 @@ export function Stats({ p, settings, show }) {
         <>
           <button className="panel recap" onClick={() => flip((slide + 1) % cards.length)}>
             <small>
-              noctlume / {heading} · {slide + 1} / 6
+              Luma / {heading} · {slide + 1} / 6
             </small>
             <strong>{cards[slide][0]}</strong>
             <span>{tr(cards[slide][1])} →</span>

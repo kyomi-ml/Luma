@@ -186,10 +186,10 @@ fn main() {
         unsafe extern "system" {
             fn MessageBoxW(hwnd: usize, msg: *const u16, title: *const u16, flags: u32) -> i32;
         }
-        let message: Vec<u16> = "Не удалось запустить noctlume. Проверьте свободное место на системном диске и повторите запуск. Если ошибка повторится, запустите MSI той же версии и выберите восстановление.\0"
+        let message: Vec<u16> = "Не удалось запустить Luma. Проверьте свободное место на системном диске и повторите запуск. Если ошибка повторится, запустите MSI той же версии и выберите восстановление.\0"
             .encode_utf16()
             .collect();
-        let title: Vec<u16> = "noctlume\0".encode_utf16().collect();
+        let title: Vec<u16> = "Luma\0".encode_utf16().collect();
         // Both UTF-16 buffers are NUL-terminated and remain alive for the synchronous dialog.
         unsafe {
             MessageBoxW(0, message.as_ptr(), title.as_ptr(), 16);

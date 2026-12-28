@@ -123,7 +123,7 @@ export function Profiles({ profile, close, login, transfer, fail }) {
           )}
           <Button onClick={transfer} icon={ArrowDownToLine}>{tr("Перенос")}</Button>
         </div>
-        <small>{tr("Для облака noctlume потребуется приглашение. Локальная библиотека работает без сети.")}</small>
+        <small>{tr("Для облака Luma потребуется приглашение. Локальная библиотека работает без сети.")}</small>
       </div>
     </Modal>
   )

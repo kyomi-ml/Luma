@@ -89,13 +89,13 @@ function New-NoctlumeBitmap([string] $Kind, [int] $Height) {
             switch ($Kind) {
                 'hero' {
                     $canvas.DrawImage($logo, 56,60,120,120)
-                    $canvas.DrawString('noctlume',$font,[Drawing.Brushes]::White,[Drawing.PointF]::new(193,72))
+                    $canvas.DrawString('Luma',$font,[Drawing.Brushes]::White,[Drawing.PointF]::new(193,72))
                 }
                 'banner' { $canvas.DrawImage($logo, 984,16,99,99) }
                 'dialog' {
                     $canvas.DrawImage($logo, 108,99,138,138)
-                    $size = $canvas.MeasureString('noctlume',$font)
-                    $canvas.DrawString('noctlume',$font,[Drawing.Brushes]::White,[Drawing.PointF]::new((354-$size.Width)/2,247))
+                    $size = $canvas.MeasureString('Luma',$font)
+                    $canvas.DrawString('Luma',$font,[Drawing.Brushes]::White,[Drawing.PointF]::new((354-$size.Width)/2,247))
                 }
             }
         } finally { $font.Dispose(); $canvas.Dispose(); $logo.Dispose() }

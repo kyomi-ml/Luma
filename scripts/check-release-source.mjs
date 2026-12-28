@@ -23,7 +23,7 @@ for (const file of ['scripts/build-msi.ps1', 'scripts/check-msi.ps1', 'installer
 }
 for (const file of ['README.md', 'README.en.md', 'cloud/site/index.html']) {
   const source = read(file)
-  const download = '/releases/download/v' + version + '/noctlume-' + version + '-x64.msi'
+  const download = '/releases/download/v' + version + '/Luma-' + version + '-x64.msi'
   assert(source.includes(download), file + ': missing MSI')
   assert(!/releases\/download\/[^\s)"]+\.exe/i.test(source), file + ': unexpected alternative download')
   assert(source.includes('/releases/download/v' + version + '/SHA256SUMS.txt'), file + ': checksums')
@@ -39,6 +39,6 @@ for (const file of ['docs/ARCHITECTURE.md', 'docs/DEVELOPMENT.md', 'installer/RE
 }
 assert(read('scripts/build.ps1').includes('scripts/build-msi.ps1'))
 assert(!read('.github/workflows/published-msi.yml').includes('-Portable.exe'))
-assert(read('docs/BUILD.md').includes('noctlume-' + version + '-x64.msi'))
+assert(read('docs/BUILD.md').includes('Luma-' + version + '-x64.msi'))
 assert(!Object.keys(lock.packages).some((name) => /onnxruntime|@huggingface/.test(name)))
 console.log('PASS source archive, versions, packaging entry points and release links', version)

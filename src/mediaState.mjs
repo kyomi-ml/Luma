@@ -51,7 +51,7 @@ export function mediaState(p, settings = {}) {
     mediaKey: t?.id ?? null,
     status: loading ? 'loading' : !t ? 'stopped' : p.playing ? 'playing' : 'paused',
     private: hidden,
-    title: hidden ? 'noctlume' : title,
+    title: hidden ? 'Luma' : title,
     artist: title ? mediaText(t.artist) : '',
     album: title ? mediaText(t.album) : '',
     cover: title ? mediaCover(t.cover) : '',

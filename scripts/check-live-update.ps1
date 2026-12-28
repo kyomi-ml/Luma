@@ -16,7 +16,7 @@ $auto = $env:UPDATE_MODE -eq 'auto'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI\noctlume.exe'
 $data = Join-Path $env:LOCALAPPDATA 'nosociety-music'
 $receipt = Join-Path $data 'updates/result'
-$msi = Join-Path $data "updates/noctlume-$version-x64.msi"
+$msi = Join-Path $data "updates/Luma-$version-x64.msi"
 if ((Test-Path -LiteralPath $data) -or (Get-Process noctlume -ErrorAction Ignore)) { throw 'Expected a fresh runner.' }
 if ((Get-FileHash -LiteralPath $app).Hash -ne 'fe843ba05ff0ab79cbe2812e98bd0c081602e8edf1306a0b8903f3a8564908a6') {
     throw 'Unexpected baseline player.'

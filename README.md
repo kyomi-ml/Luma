@@ -2,16 +2,16 @@
 
 <img src="public/icon.png" width="92" height="92" alt="">
 
-# noctlume
+# Luma
 
 **Музыкальный плеер для Windows, который начинается с вашей папки с музыкой.**
 
-[![Скачать MSI для Windows x64](https://img.shields.io/badge/Скачать_MSI_для_Windows_x64-3.2.2-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/noctlume-3.2.2-x64.msi)
-[![Смотреть видео](https://img.shields.io/badge/Смотреть_обзор-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-300.mp4)
+[![Скачать MSI для Windows x64](https://img.shields.io/badge/Скачать_MSI_для_Windows_x64-3.2.2-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi)
+[![Смотреть видео](https://img.shields.io/badge/Смотреть_обзор-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-322.mp4)
 
-[English](README.en.md) · [Сайт](https://music.yukihoshi.online) · [Что нового](CHANGELOG.md) · [Руководство](docs/GUIDE.md) · [Все выпуски](https://github.com/kyomi-ml/noctlume/releases)
+[English](README.en.md) · [Сайт](https://music.yukihoshi.online) · [Что нового](CHANGELOG.md) · [Руководство](docs/GUIDE.md) · [Все выпуски](https://github.com/kyomi-ml/Luma/releases)
 
-[![Демонстрация noctlume в Windows. Нажмите для просмотра полного ролика](docs/media/preview.gif)](https://music.yukihoshi.online/preview-300.mp4)
+[![Демонстрация Luma в Windows. Нажмите для просмотра полного ролика](docs/media/preview.gif)](https://music.yukihoshi.online/preview-322.mp4)
 
 </div>
 
@@ -19,9 +19,9 @@
 
 ## Установка в Windows x64
 
-В [MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/noctlume-3.2.2-x64.msi) уже есть сам плеер. В мастере выберите ярлык в меню «Пуск», на рабочем столе, в обоих местах или нигде. По умолчанию выбран только «Пуск». Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+В [MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi) уже есть сам плеер. В мастере выберите ярлык в меню «Пуск», на рабочем столе, в обоих местах или нигде. По умолчанию выбран только «Пуск». Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
 
-Версии до 3.1.0 обновляются вручную. Закройте плеер и запустите скачанный пакет. Новый MSI можно установить поверх предыдущего с сохранением профиля. [Первый запуск, восстановление и удаление](installer/README.md) · [Среда Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
+**Переход с noctlume.** Сохраните копию профиля, закройте плеер и запустите новый MSI поверх прежней установки. Старые версии проверяют имя репозитория и не могут установить Luma автоматически. Профиль и медиатека сохранятся. [Установка и восстановление](installer/README.md) · [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 
 ## Что попробовать
 
@@ -49,13 +49,13 @@
 
 **Окно и движение** · Попробуйте развернуть плеер зелёной кнопкой или клавишей **F11**, свернуть его и вернуться из панели задач. При выходе из полноэкранного режима окно возвращается к прежнему размеру. Переходы между разделами, движение винила и волна перемотки стали плавнее.
 
-**Обновление** · В **Настройки → Хранилище** нажмите **Проверить обновления → Скачать обновление → Установить и перезапустить**. Там же можно включить [автоматическую установку при выходе](docs/GUIDE.md#обновить-плеер).
+**Следующие обновления Luma** · В **Настройки → Хранилище** нажмите **Проверить обновления → Скачать обновление → Установить и перезапустить**. Там же можно включить [автоматическую установку при выходе](docs/GUIDE.md#обновить-плеер).
 
 [Примеры виджетов](docs/WIDGETS.md) · [Обновление и восстановление MSI](installer/README.md) · [Изменения по версиям](CHANGELOG.md)
 
 ## Винил, Sense и передача очереди
 
-[![Серебряная пластинка. Открыть обзор 3.0.0 со звуком](docs/media/vinyl-300.png)](https://music.yukihoshi.online/preview-300.mp4)
+[![Серебряная пластинка. Открыть обзор Luma 3.2.2 со звуком](docs/media/vinyl-322.png)](https://music.yukihoshi.online/preview-322.mp4)
 
 - Нажмите на обложку в плеере и выберите **Винил**. Нажатие на пластинку ставит трек на паузу. При перемотке игла перемещается вместе с музыкой.
 - Попробуйте в **Sense** фразу «В дорогу на 27 минут без повторов за неделю». Запрос обрабатывается на вашем ПК.
@@ -74,17 +74,17 @@
 
 ## Первый запуск
 
-1. **[Скачайте noctlume-3.2.2-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/noctlume-3.2.2-x64.msi)**, установите плеер и запустите **noctlume (MSI)** через «Пуск», если оставили этот ярлык. Для запуска нужен Microsoft Edge WebView2.
+1. **[Скачайте Luma-3.2.2-x64.msi](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi)**, установите плеер и запустите **Luma** через «Пуск», если оставили этот ярлык. Для запуска нужен Microsoft Edge WebView2.
 2. Откройте **Мои файлы → Добавить папку**. Проверьте найденные записи и подтвердите добавление. Для первой пробы подойдёт папка с одним альбомом.
 3. Нажмите обложку в списке. Нажмите название трека внизу и выберите **Обложка**, **Винил** или **Текст**. Нажмите `Esc`, чтобы вернуться к списку.
 4. На **Главной** нажмите **Настроить**. Переставьте разделы, спрячьте лишнее и укажите, какую страницу открывать при запуске.
 
-> Перед обновлением сохраните копию профиля в настройках хранилища. При удалении плеера данные остаются в `%LOCALAPPDATA%\nosociety-music`.
+> Перед обновлением сохраните копию профиля в настройках хранилища. Для совместимости с прежними версиями процесс Luma в Диспетчере задач называется `noctlume.exe`, а данные остаются в `%LOCALAPPDATA%\nosociety-music` даже после удаления приложения.
 
-Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
+Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
 
 ```powershell
-Get-FileHash .\noctlume-3.2.2-x64.msi -Algorithm SHA256
+Get-FileHash .\Luma-3.2.2-x64.msi -Algorithm SHA256
 ```
 
 ## Что попробовать сегодня
@@ -100,26 +100,26 @@ Get-FileHash .\noctlume-3.2.2-x64.msi -Algorithm SHA256
 
 <table>
 <tr>
-<td width="50%"><a href="docs/media/home.png"><img alt="Главная и личные подборки" src="docs/media/home.png"></a><br><b>Главная</b> · ваши разделы в вашем порядке</td>
-<td width="50%"><a href="docs/media/library.png"><img alt="Раздел медиатеки" src="docs/media/library.png"></a><br><b>Медиатека</b> · коллекции и плейлисты</td>
+<td width="50%"><a href="docs/media/home.png"><img alt="Главная Luma с подборкой «Моя волна»" src="docs/media/home.png"></a><br><b>Главная</b> · «Моя волна» и недавние записи</td>
+<td width="50%"><a href="docs/media/library.png"><img alt="Список записей с компьютера" src="docs/media/library.png"></a><br><b>Мои файлы</b> · музыка с компьютера</td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/media/queue.png"><img alt="Открытая очередь плеера" src="docs/media/queue.png"></a><br><b>Очередь</b> · что заиграет дальше</td>
-<td width="50%"><a href="docs/media/sound.png"><img alt="Настройки звука" src="docs/media/sound.png"></a><br><b>Звук</b> · настройки под ваше устройство</td>
+<td width="50%"><a href="docs/media/queue.png"><img alt="Панель с очередью воспроизведения" src="docs/media/queue.png"></a><br><b>Очередь</b> · что заиграет дальше</td>
+<td width="50%"><a href="docs/media/sound.png"><img alt="Настройка частот в эквалайзере" src="docs/media/sound.png"></a><br><b>Звук</b> · эквалайзер для наушников и колонок</td>
 </tr>
 <tr>
-<td width="50%"><a href="docs/media/sense-ru.png"><img alt="подборка в дорогу на 30 минут" src="docs/media/sense-ru.png"></a><br><b>Sense</b> · подборка в дорогу на 30 минут</td>
-<td width="50%"><a href="docs/media/replay-ru.png"><img alt="ваша статистика в одной карточке" src="docs/media/replay-ru.png"></a><br><b>Replay</b> · ваша статистика в одной карточке</td>
+<td width="50%"><a href="docs/media/sense-ru.png"><img alt="Настройки микса в Sense" src="docs/media/sense-ru.png"></a><br><b>Sense</b> · микс под занятие и длительность</td>
+<td width="50%"><a href="docs/media/replay-ru.png"><img alt="Карточка Replay с графиком прослушиваний" src="docs/media/replay-ru.png"></a><br><b>Replay</b> · сколько и когда вы слушали музыку</td>
 </tr>
 </table>
 
 ## Что требует подключения
 
-**Яндекс Музыка.** Войдите по коду в разделе **Настройки → Аккаунт**. Состав каталога, качество и возможность воспроизведения зависят от аккаунта и условий сервиса. noctlume — независимый клиент. Один вход в Яндекс Музыку не включает отправку вашей коллекции.
+**Яндекс Музыка.** Войдите по коду в разделе **Настройки → Аккаунт**. Состав каталога, качество и возможность воспроизведения зависят от аккаунта и условий сервиса. Luma — независимый клиент. Один вход в Яндекс Музыку не включает отправку вашей коллекции.
 
-[**Свои записи в Яндексе**](docs/YANDEX-FILES.md). В **Настройки → Аккаунт** можно вручную отправить свои файлы в приватный плейлист **noctlume · Мои файлы** или отдельно разрешить автоматическую загрузку. Прежнее согласие на синхронизацию с noctlume сюда не переносится. Приватный режим приостанавливает автоматическую отправку.
+[**Свои записи в Яндексе**](docs/YANDEX-FILES.md). В **Настройки → Аккаунт** можно вручную отправить свои файлы в приватный плейлист **Luma · Мои файлы** или отдельно разрешить автоматическую загрузку. Уже созданные плейлисты сохраняют свои названия. Согласие на синхронизацию с облаком Luma не включает загрузку в Яндекс. Приватный режим приостанавливает автоматическую отправку.
 
-**Облако noctlume.** Приглашение и Яндекс ID понадобятся для обмена плейлистами, очередью и позицией между ПК. Уже отправленные копии остаются доступны. Новые аудиофайлы этот клиент на сервер noctlume не отправляет. [Подробнее об облаке и ограничениях](docs/CLOUD.md).
+**Облако Luma.** Приглашение и Яндекс ID понадобятся для обмена плейлистами, очередью и позицией между ПК. Уже отправленные копии остаются доступны. Новые аудиофайлы этот клиент на сервер Luma не отправляет. [Подробнее об облаке и ограничениях](docs/CLOUD.md).
 
 **Платформы.** Выпуск 3.2.2 предназначен для Windows x64. Управление с телефона по локальной сети требует запущенного плеера на ПК.
 
@@ -135,6 +135,6 @@ Get-FileHash .\noctlume-3.2.2-x64.msi -Algorithm SHA256
 | [Звук, миксы и статистика](docs/SOUND.md) | [Архитектура и хранение данных](docs/ARCHITECTURE.md) |
 | [Облако и доступ с нескольких ПК](docs/CLOUD.md) | [Установка облака и API](cloud/README.md) |
 | [Данные, разрешения и удаление](docs/PRIVACY.md) | [Тесты](docs/TESTING.md) · [Участие в разработке](docs/DEVELOPMENT.md) |
-| [Сообщить о проблеме](https://github.com/kyomi-ml/noctlume/issues/new/choose) | [Сторонние компоненты](THIRD_PARTY.md) · [Безопасность](SECURITY.md) |
+| [Сообщить о проблеме](https://github.com/kyomi-ml/Luma/issues/new/choose) | [Сторонние компоненты](THIRD_PARTY.md) · [Безопасность](SECURITY.md) |
 
-В ролике показана версия 3.0.0 с демонстрационной медиатекой. Включите звук, чтобы услышать оригинальную инструментальную дорожку и отклик кнопок плеера. [Скачать видео в Full HD](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/preview.mp4).
+[Скачать видеообзор Luma 3.2.2 со звуком](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/preview.mp4) · MP4, Full HD, 30 секунд.

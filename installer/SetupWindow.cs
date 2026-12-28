@@ -51,7 +51,7 @@ namespace NoctlumeSetup
             {
                 link.TargetPath = app;
                 link.WorkingDirectory = Path.GetDirectoryName(app);
-                link.Description = "noctlume";
+                link.Description = "Luma";
                 link.Save();
             }
             return true;
@@ -89,7 +89,7 @@ namespace NoctlumeSetup
         internal SetupWindow(Installation target)
         {
             store = target;
-            Text = "Установка noctlume";
+            Text = "Установка Luma";
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = new Font("Segoe UI", 10);
             ForeColor = Color.WhiteSmoke;
@@ -103,7 +103,7 @@ namespace NoctlumeSetup
             var panel = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false,
                 AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(24, 18, 24, 18) };
             Controls.Add(panel);
-            var heading = TextLine("noctlume   " + Pin.Version);
+            var heading = TextLine("Luma   " + Pin.Version);
             heading.Font = new Font(Font.FontFamily, 21, FontStyle.Bold);
             var title = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
             title.Controls.Add(new PictureBox { Size = new Size(38, 38), Image = Icon.ToBitmap(),
@@ -115,13 +115,13 @@ namespace NoctlumeSetup
             panel.Controls.Add(new TextBox { ReadOnly = true, Text = store.App, Width = 596,
                 BorderStyle = BorderStyle.FixedSingle, BackColor = Color.FromArgb(35, 36, 39), ForeColor = ForeColor });
             var info = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-            info.Controls.Add(TextLine(String.Format("GitHub Releases  ·  kyomi-ml/noctlume  ·  {0:0.0} МБ  ·", Pin.Length / 1000000.0)));
+            info.Controls.Add(TextLine(String.Format("GitHub Releases  ·  kyomi-ml/Luma  ·  {0:0.0} МБ  ·", Pin.Length / 1000000.0)));
             var license = new LinkLabel { Text = "GPL-3.0-only", LinkColor = Color.LightSkyBlue, AutoSize = true,
                 Margin = new Padding(5, 5, 0, 5) };
             license.LinkClicked += delegate {
                 using (var stream = typeof(SetupWindow).Assembly.GetManifestResourceStream("noctlume.LICENSE"))
                 using (var reader = new StreamReader(stream))
-                using (var dialog = new Form { Text = "noctlume · GPL-3.0-only", StartPosition = FormStartPosition.CenterParent,
+                using (var dialog = new Form { Text = "Luma · GPL-3.0-only", StartPosition = FormStartPosition.CenterParent,
                     Width = 740, Height = 520, Icon = Icon })
                 {
                     dialog.Controls.Add(new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
@@ -176,7 +176,7 @@ namespace NoctlumeSetup
             store.Validate();
             bool present = store.Installed;
             bool available = WindowsIntegration.HasWebView();
-            current.Text = present ? "Установлен noctlume" + InstalledVersion() + ". Перед заменой закройте плеер, в том числе в трее."
+            current.Text = present ? "Установлен Luma" + InstalledVersion() + ". Перед заменой закройте плеер, в том числе в трее."
                                    : "Музыкальный плеер для Windows x64";
             install.Text = !available ? "Проверить WebView2" : present ? "Скачать и заменить" : "Скачать и установить";
             runtime.Visible = !available;
@@ -221,7 +221,7 @@ namespace NoctlumeSetup
         private async Task Install()
         {
             if (!WindowsIntegration.HasWebView() || runtime.Visible) { RefreshState(null); return; }
-            if (!Confirm("Скачать noctlume " + Pin.Version + " с GitHub и установить для текущего пользователя?" +
+            if (!Confirm("Скачать Luma " + Pin.Version + " с GitHub и установить для текущего пользователя?" +
                 (store.Installed ? "\nПри замене будет сохранена одна резервная копия текущей версии." : ""))) return;
             install.Enabled = restore.Enabled = remove.Enabled = false;
             close.Text = "Отменить";
@@ -240,7 +240,7 @@ namespace NoctlumeSetup
                 await Task.Run(() => store.Install(file => Release.Download(file, token, progress),
                     Pin.Length, Pin.Sha256, token));
                 string link = UpdateLink(false);
-                result = "noctlume " + Pin.Version + " установлен." +
+                result = "Luma " + Pin.Version + " установлен." +
                     (link.Length == 0 ? " Откройте плеер из меню «Пуск»." : link);
             }
             catch (Exception error)
@@ -286,7 +286,7 @@ namespace NoctlumeSetup
             bool first;
             using (var gate = new Mutex(true, @"Local\noctlume.Setup", out first))
             {
-                if (!first) { MessageBox.Show("Установка noctlume уже открыта."); return; }
+                if (!first) { MessageBox.Show("Установка Luma уже открыта."); return; }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
@@ -296,8 +296,8 @@ namespace NoctlumeSetup
                     if (String.IsNullOrEmpty(local)) throw new IOException("Не удалось открыть локальную папку пользователя.");
                     Application.Run(new SetupWindow(new Installation(Path.Combine(local, "Programs", "noctlume"))));
                 }
-                catch (IOException error) { MessageBox.Show(error.Message, "noctlume"); }
-                catch (UnauthorizedAccessException) { MessageBox.Show("Нет доступа к папке установки.", "noctlume"); }
+                catch (IOException error) { MessageBox.Show(error.Message, "Luma"); }
+                catch (UnauthorizedAccessException) { MessageBox.Show("Нет доступа к папке установки.", "Luma"); }
             }
         }
     }

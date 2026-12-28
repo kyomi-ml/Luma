@@ -61,7 +61,7 @@ export function Turntable({ p, track, Cover, motion, material, artwork }) {
             <svg className="vinylStamp" viewBox="0 0 100 100">
               <circle cx="50" cy="50" r="46" stroke="currentColor" fill="none" strokeWidth=".7" />
               <circle cx="50" cy="50" r="17" stroke="currentColor" fill="none" strokeWidth=".7" />
-              <text x="50" y="27" textAnchor="middle" fill="currentColor">noctlume</text>
+              <text x="50" y="27" textAnchor="middle" fill="currentColor">Luma</text>
               <path d="M37 78h26M43 82h14" fill="none" stroke="currentColor" strokeWidth="1.5" />
             </svg>
             {artwork && track.cover && <Cover key={track.cover} item={track} size={200} />}

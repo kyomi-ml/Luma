@@ -18,7 +18,7 @@ export async function compose(browser, { work, version, ffmpeg, run, step }) {
   for (let n = 0; n < 6; n++) assets['art' + n] = texture('art' + n, 'png')
   assets.card = texture('card', 'png')
   await page.evaluate(makeStage, { logo: data('public/noctlume.svg', 'svg+xml'), studio: true })
-  await page.evaluate(setupCinema, { assets, series: version.split('.').slice(0, 2).join('.') })
+  await page.evaluate(setupCinema, { assets, series: version })
   async function draw(f) {
     const t = f / 30
     const moving =

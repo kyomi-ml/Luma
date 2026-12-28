@@ -63,7 +63,7 @@ pub async fn run(window: &WebviewWindow, export: bool, mut request: Value) -> Re
         }
         dialog
             .add_filter(format.to_ascii_uppercase(), &[format])
-            .set_file_name(format!("noctlume.{format}"))
+            .set_file_name(format!("Luma.{format}"))
             .save_file()
             .await
     } else {

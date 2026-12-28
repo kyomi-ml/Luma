@@ -6,14 +6,14 @@ use tauri::WebviewWindow;
 fn document(kind: &str) -> Option<(&'static str, &'static str, usize)> {
     let mib = 1024 * 1024;
     Some(match kind {
-        "playlist-json" => ("noctlume-playlist", "json", 8 * mib),
-        "playlist-csv" => ("noctlume-playlist", "csv", 8 * mib),
-        "lyrics" => ("noctlume-lyrics", "lrc", mib),
-        "stats" => ("noctlume-replay", "csv", 8 * mib),
-        "lastfm" => ("noctlume-lastfm", "csv", 2 * mib),
-        "listenbrainz" => ("noctlume-listenbrainz", "json", 2 * mib),
-        "diagnostics" => ("noctlume-diagnostics", "txt", mib),
-        "theme" => ("noctlume-appearance", "json", 64 * 1024),
+        "playlist-json" => ("Luma-playlist", "json", 8 * mib),
+        "playlist-csv" => ("Luma-playlist", "csv", 8 * mib),
+        "lyrics" => ("Luma-lyrics", "lrc", mib),
+        "stats" => ("Luma-replay", "csv", 8 * mib),
+        "lastfm" => ("Luma-lastfm", "csv", 2 * mib),
+        "listenbrainz" => ("Luma-listenbrainz", "json", 2 * mib),
+        "diagnostics" => ("Luma-diagnostics", "txt", mib),
+        "theme" => ("Luma-appearance", "json", 64 * 1024),
         _ => return None,
     })
 }

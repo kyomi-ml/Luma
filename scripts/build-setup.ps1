@@ -20,7 +20,7 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     if ($Test) {
         $portable = Join-Path $work 'fixture.bin'
-        [IO.File]::WriteAllBytes($portable, [Text.Encoding]::ASCII.GetBytes('noctlume fixture for Setup tests'))
+        [IO.File]::WriteAllBytes($portable, [Text.Encoding]::ASCII.GetBytes('Luma fixture for Setup tests'))
     }
     $source = Get-Item -LiteralPath $portable
     if ($source.Length -le 0) { throw 'Empty Portable file.' }
@@ -28,8 +28,8 @@ try {
     $generated = Join-Path $work 'Pin.cs'
     @"
 using System.Reflection;
-[assembly: AssemblyTitle("noctlume Setup")]
-[assembly: AssemblyProduct("noctlume")]
+[assembly: AssemblyTitle("Luma Setup")]
+[assembly: AssemblyProduct("Luma")]
 [assembly: AssemblyCompany("kyomi-ml")]
 [assembly: AssemblyCopyright("Copyright 2026 kyomi-ml, GPL-3.0-only")]
 [assembly: AssemblyVersion("$version.0")]
@@ -54,7 +54,7 @@ namespace NoctlumeSetup {
     & $compiler '/target:winexe' "/out:$exe" @flags
     if ($LASTEXITCODE) { throw 'Setup compiler failed.' }
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
-    if ($meta.FileVersion -ne "$version.0" -or $meta.ProductName -ne 'noctlume') {
+    if ($meta.FileVersion -ne "$version.0" -or $meta.ProductName -cne 'Luma') {
         throw 'Setup metadata mismatch.'
     }
     if ($Test) {

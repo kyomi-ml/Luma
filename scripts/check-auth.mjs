@@ -36,6 +36,7 @@ globalThis.fetch = async (input, opts) => {
   const ok = (body) => Response.json(body)
   const reject = (error, status = 400) => Response.json({ error, error_description: 'private-fixture' }, { status })
   if (u.pathname === '/device/code') {
+    assert.equal(new URLSearchParams(opts.body).get('device_name'), 'Luma')
     codes++
     if (grant === 'invalid-code') return ok({})
     if (grant === 'network') throw Error('private-fixture')

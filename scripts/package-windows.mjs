@@ -17,7 +17,7 @@ await build({
 })
 const packages = JSON.parse(readFileSync('package-lock.json')).packages
 const notices = [
-  'noctlume · Copyright 2026 kyomi-ml · GPL-3.0-only\nSource: https://github.com/kyomi-ml/noctlume\n' +
+  'Luma · Copyright 2026 kyomi-ml · GPL-3.0-only\nSource: https://github.com/kyomi-ml/Luma\n' +
     readFileSync('LICENSE', 'utf8'),
 ]
 for (const [folder, pkg] of Object.entries(packages)) {

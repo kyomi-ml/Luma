@@ -45,7 +45,7 @@ for (const state of [
   mediaState({ ...player, privateTrack: true }),
 ]) {
   assert(state.private)
-  assert.equal(state.title, 'noctlume')
+  assert.equal(state.title, 'Luma')
   assert.equal(state.artist + state.album + state.cover, '')
 }
 assert.equal(mediaAction(player, 'play'), false)

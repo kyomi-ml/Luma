@@ -1,4 +1,6 @@
-# What’s new in noctlume 3.2.2 for Windows
+# What’s new in Luma 3.2.2 for Windows
+
+**Upgrading from noctlume?** Back up your profile, quit the player and [run the new MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi) over the existing installation. Older versions check the repository name, so they cannot install this release automatically. Your library and settings stay in place.
 
 ## Find a track
 
@@ -12,14 +14,16 @@ The player uses the title and artist in your file tags to search Yandex Music. I
 
 Go to **Settings → Account → My files in Yandex Music**. Review the upload list or turn on automatic uploads for your own recordings. Automatic uploads include existing and future recordings in My files. Only upload audio you have the right to store.
 
-Your recordings go directly to the private **noctlume · Мои файлы** playlist. Originals stay on your computer. An invitation to noctlume Cloud is optional. Previous cloud permissions do not enable uploads to Yandex Music. Private listening pauses automatic uploads.
+The player uploads recordings directly to a private Yandex Music playlist. New playlists are called **Luma · Мои файлы**. Existing playlists keep their names. Originals stay on your computer. An invitation to Luma Cloud is optional. Previous cloud permissions do not enable uploads to Yandex Music. Private listening pauses automatic uploads.
 
-Files already stored in noctlume Cloud remain available. If a transfer is interrupted, check the playlist in Yandex Music before retrying to avoid duplicate copies.
+Files already stored in Luma Cloud remain available. If a transfer is interrupted, check the playlist in Yandex Music before retrying to avoid duplicate copies.
 
 ## Changes to the player
+
+Look for **Luma** in the Windows Installed apps list and on your shortcuts. Updating the player keeps your shortcuts in the locations you chose. For compatibility, the process is still called `noctlume.exe` and the installation and profile folders keep their old names.
 
 We refreshed the app icon, smoothed the profile hover effect and removed the extra tint at maximum glass transparency. Page buttons now have a single edge.
 
 This release removes SoundCloud, DJ and Track controls, including A–B repeat and WAV clip export. You can still use the equalizer, crossfade and export full tracks with tags.
 
-[Download the Windows x64 MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/noctlume-3.2.2-x64.msi) · [Checksums](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/SHA256SUMS.txt) · [Installation](../README.en.md#install-on-windows-x64) · [3.2.1 release notes](WHATS-NEW-320.en.md)
+[Download the Windows x64 MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi) · [Checksums](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/SHA256SUMS.txt) · [Installation](../README.en.md#install-on-windows-x64) · [3.2.1 release notes](WHATS-NEW-320.en.md)

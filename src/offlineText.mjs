@@ -5,8 +5,8 @@ const labels = {
   yandexFiles: ['Мои файлы в Яндекс Музыке', 'My files in Yandex Music'],
   yandexAuto: ['Автоматически загружать мои записи', 'Automatically upload my recordings'],
   yandexDestination: [
-    'Ваши записи из «Моих файлов», включая новые, отправятся в приватный плейлист «noctlume · Мои файлы». Оригиналы останутся на компьютере.',
-    'Your current and future recordings in My files go directly to the private “noctlume · Мои файлы” playlist. Originals stay on your computer.',
+    'Ваши записи из «Моих файлов», включая новые, отправятся в приватный плейлист «Luma · Мои файлы». Оригиналы останутся на компьютере.',
+    'Your current and future recordings in My files go directly to the private “Luma · Мои файлы” playlist. Originals stay on your computer.',
   ],
   legacyCloud: [
     'Здесь остались ранее загруженные файлы, обмен плейлистами и очередью. Новые аудиофайлы хранятся в Яндекс Музыке.',
@@ -78,8 +78,8 @@ const labels = {
   temporary: ['Временные файлы', 'Temporary files'],
   copies: ['Личные копии · {0}', 'Offline copies · {0}'],
   protected: [
-    'Обложки, личные записи и незавершённые загрузки сохранятся. Для удаления отдельной офлайн-копии откройте «Облако noctlume».',
-    'Covers, personal recordings and partial downloads are protected. Manage individual offline copies in noctlume Cloud.',
+    'Обложки, личные записи и незавершённые загрузки сохранятся. Для удаления отдельной офлайн-копии откройте «Облако Luma».',
+    'Covers, personal recordings and partial downloads are protected. Manage individual offline copies in Luma Cloud.',
   ],
   pinned: [
     'Кэш нужен для воспроизводимой или закреплённой версии.',
@@ -152,12 +152,12 @@ const labels = {
     'Choose the folder containing your recordings. Review matches before updating any paths.',
   ],
   checkPending: [
-    'Сохраните нужные записи в настройках облака noctlume.',
-    'Save the recordings you need in noctlume Cloud settings.',
+    'Сохраните нужные записи в настройках облака Luma.',
+    'Save the recordings you need in Luma Cloud settings.',
   ],
   checkDetached: [
-    'Убедитесь, что выбран нужный профиль, и обновите список в облаке noctlume.',
-    'Check your active profile and refresh the noctlume Cloud file list.',
+    'Убедитесь, что выбран нужный профиль, и обновите список в облаке Luma.',
+    'Check your active profile and refresh the Luma Cloud file list.',
   ],
   checkDone: ['Все проверенные файлы доступны офлайн.', 'All checked files are available offline.'],
   checkNone: ['Нет личных файлов для проверки.', 'There are no personal files to check.'],

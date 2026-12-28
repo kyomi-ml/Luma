@@ -9,7 +9,7 @@ namespace NoctlumeSetup
     internal static class Release
     {
         internal static readonly Uri Source = new Uri(
-            "https://github.com/kyomi-ml/noctlume/releases/download/v" + Pin.Version +
+            "https://github.com/kyomi-ml/Luma/releases/download/v" + Pin.Version +
             "/noctlume-" + Pin.Version + "-Portable.exe");
 
         // GitHub serves release assets through short-lived HTTPS redirects.
@@ -50,7 +50,7 @@ namespace NoctlumeSetup
             {
                 token.ThrowIfCancellationRequested();
                 var request = (HttpWebRequest)WebRequest.Create(url);
-                request.UserAgent = "noctlume-Setup/" + Pin.Version;
+                request.UserAgent = "Luma-Setup/" + Pin.Version;
                 request.AllowAutoRedirect = false;
                 request.Timeout = request.ReadWriteTimeout = 30000;
                 using (token.Register(request.Abort))

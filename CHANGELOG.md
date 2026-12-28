@@ -1,11 +1,14 @@
 # История выпусков
 
-## 3.2.2 · Единый поиск и свои записи в Яндекс Музыке
+## 3.2.2 · Luma, единый поиск и свои записи в Яндекс Музыке
+
+**Переход с noctlume.** Закройте плеер и установите [MSI Luma 3.2.2](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi) поверх прежней версии. Старый плеер проверяет имя репозитория и не сможет установить этот выпуск автоматически. Профиль и медиатека сохранятся.
 
 - **Ищите одним запросом.** Нажмите **Ctrl+K**. После входа в Яндекс Музыку плеер покажет ваши файлы и записи из каталога в одном списке. В приватном режиме поиск работает только на компьютере.
 - **Находите обложки и тексты.** Для записей с тегами плеер ищет подходящую версию по исполнителю, названию и длительности. Если текст доступен в Яндекс Музыке, он загрузится при открытии. Встроенные данные и ваши правки сохраняют приоритет. Подбор можно отключить в **Настройки → Аккаунт**.
-- **Слушайте собственные записи на других устройствах.** В разделе [«Мои файлы в Яндекс Музыке»](docs/YANDEX-FILES.md) отправьте файлы вручную или отдельно включите автозагрузку. Записи попадут в приватный плейлист **noctlume · Мои файлы**. Оригиналы останутся на компьютере. Прежние копии в облаке noctlume сохраняются.
+- **Слушайте собственные записи на других устройствах.** В разделе [«Мои файлы в Яндекс Музыке»](docs/YANDEX-FILES.md) отправьте файлы вручную или отдельно включите автозагрузку. Новый приватный плейлист называется **Luma · Мои файлы**. У существующих плейлистов имя сохранится. Оригиналы останутся на компьютере. Прежние копии в облаке Luma сохраняются.
 - **Обновили значок и оформление.** На максимальной прозрачности стекла убрали лишнюю заливку. При наведении на профиль фон остаётся прозрачным. У кнопок больше нет двойной кромки.
+- В списке установленных приложений Windows и на ярлыках плеер теперь называется **Luma**. При обновлении сохраняется выбранное расположение ярлыков.
 - Из плеера убрали SoundCloud, «Диджея» и «Управление треком», включая повтор A–B и экспорт фрагментов WAV. Эквалайзер, плавные переходы и экспорт целых записей с тегами по-прежнему доступны.
 
 [Установка и обновление](installer/README.md) · [Руководство](docs/GUIDE.md) · [English release notes](docs/WHATS-NEW-322.en.md)
@@ -96,7 +99,7 @@
 
 ## 2.1.0 · Винил, очередь между ПК и прямой вывод WAV
 
-[MSI x64](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-x64.msi) · [Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) · [Видео со звуком](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/preview.mp4)
+[MSI x64](https://github.com/kyomi-ml/Luma/releases/download/v2.1.0/noctlume-2.1.0-x64.msi) · [Portable](https://github.com/kyomi-ml/Luma/releases/download/v2.1.0/noctlume-2.1.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/Luma/releases/download/v2.1.0/noctlume-2.1.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/Luma/releases/download/v2.1.0/noctlume-2.1.0-Offline.exe) · [Видео со звуком](https://github.com/kyomi-ml/Luma/releases/download/v2.1.0/preview.mp4)
 
 - Для установки через Windows Installer скачайте **MSI x64**. Пакет содержит плеер, создаёт ярлык **noctlume (MSI)** в меню «Пуск» и поддерживает восстановление файлов. Для запуска нужен системный WebView2.
 - Откройте трек и выберите **Винил**. Нажмите на пластинку, чтобы приостановить или продолжить воспроизведение. При перемотке игла перемещается к выбранному фрагменту.
@@ -105,17 +108,17 @@
 - В **Настройки → Звук** появился **WASAPI Direct** для одного локального стереофайла WAV с целочисленным PCM 16, 24 или 32 бит. Убавьте громкость усилителя перед включением. Устройство может стать недоступным для других приложений до завершения сеанса.
 - Переведены дополнительные сообщения интерфейса и статусы операций. При переходах между вкладками плеер повторно использует карты преломления стекла.
 
-Сборки для Windows x64 без подписи издателя. Перед запуском сверьте [SHA-256](https://github.com/kyomi-ml/noctlume/releases/download/v2.1.0/SHA256SUMS.txt).
+Сборки для Windows x64 без подписи издателя. Перед запуском сверьте [SHA-256](https://github.com/kyomi-ml/Luma/releases/download/v2.1.0/SHA256SUMS.txt).
 
 ## 2.0.0 · Своя медиатека, персональная главная и английский интерфейс
 
-[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/noctlume/releases/download/v2.0.0/noctlume-2.0.0-Offline.exe)
+[Portable](https://github.com/kyomi-ml/Luma/releases/download/v2.0.0/noctlume-2.0.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/Luma/releases/download/v2.0.0/noctlume-2.0.0-Setup.exe) · [Offline](https://github.com/kyomi-ml/Luma/releases/download/v2.0.0/noctlume-2.0.0-Offline.exe)
 
 Добавьте папку в **Мои файлы** и запустите любой трек. Для локальной музыки регистрация не нужна. Файлы остаются на вашем компьютере, пока вы сами не включите передачу в облако.
 
 ### Что попробовать после обновления
 
-- На **Главной** расставьте разделы, сохраните раскладку и добавьте [виджет из JSON](https://github.com/kyomi-ml/noctlume/blob/v2.0.0/docs/WIDGETS.md). Перед добавлением можно проверить доступные ему действия.
+- На **Главной** расставьте разделы, сохраните раскладку и добавьте [виджет из JSON](https://github.com/kyomi-ml/Luma/blob/v2.0.0/docs/WIDGETS.md). Перед добавлением можно проверить доступные ему действия.
 - Откройте **Sense**, чтобы собрать очередь на время из своих записей. Сценарий можно сохранить. Фразы обрабатываются локально на русском языке.
 - Нажмите **Мини-плеер**, чтобы оставить **Island** поверх других окон. В настройках звука доступны путь сигнала, ReplayGain и до шести дополнительных полос параметрического эквалайзера.
 - В **Статистика → Открыть Replay** выберите период и сохраните карточку PNG. Имена исполнителей и названия треков на неё не попадают.
@@ -125,11 +128,11 @@
 
 ### English
 
-Open **Настройки → Интерфейс → Язык интерфейса → English** to switch languages. Add your own files for offline listening, open **Sense** to build a mix and use **Mini player** to keep playback controls on top. English is in beta. Some messages are still in Russian. [English guide and downloads](https://github.com/kyomi-ml/noctlume/blob/v2.0.0/README.en.md).
+Open **Настройки → Интерфейс → Язык интерфейса → English** to switch languages. Add your own files for offline listening, open **Sense** to build a mix and use **Mini player** to keep playback controls on top. English is in beta. Some messages are still in Russian. [English guide and downloads](https://github.com/kyomi-ml/Luma/blob/v2.0.0/README.en.md).
 
 ## 1.7.0 · Island, Sense и Replay
 
-[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.7.0/noctlume-1.7.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v1.7.0/noctlume-1.7.0-Setup.exe)
+[Portable](https://github.com/kyomi-ml/Luma/releases/download/v1.7.0/noctlume-1.7.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/Luma/releases/download/v1.7.0/noctlume-1.7.0-Setup.exe)
 
 - При первом запуске откройте локальные файлы или подключите Яндекс. В разделе **Настроить главную** можно сохранить раскладку в JSON и перенести её на другой ПК.
 - Включите мини-плеер **Island**. Наведение и клавиатура открывают управление, а Esc возвращает большое окно.
@@ -139,7 +142,7 @@ Open **Настройки → Интерфейс → Язык интерфейс
 
 ## 1.2.0 · Альбомы, поиск и плейлисты
 
-[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.2.0/noctlume-1.2.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/noctlume/releases/download/v1.2.0/noctlume-1.2.0-Setup.exe)
+[Portable](https://github.com/kyomi-ml/Luma/releases/download/v1.2.0/noctlume-1.2.0-Portable.exe) · [Setup](https://github.com/kyomi-ml/Luma/releases/download/v1.2.0/noctlume-1.2.0-Setup.exe)
 
 - Откройте **Медиатека → Альбомы** или **Артисты**. Треки одного издания идут по дискам и номерам дорожек. Для старых импортов нажмите **Мои файлы → Обновить теги альбомов** и проверьте результат перед применением.
 - В **Поиске** выберите **На устройстве**. В больших коллекциях первый запрос по трекам строит индекс SQLite. Для пропущенной смены раскладки есть подсказки.
@@ -149,7 +152,7 @@ Open **Настройки → Интерфейс → Язык интерфейс
 
 ## 1.1.0 · Windows x64
 
-[Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Portable.exe) · [Установщик](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Setup.exe) · [Полный комплект](https://github.com/kyomi-ml/noctlume/releases/download/v1.1.0/noctlume-1.1.0-Offline.exe)
+[Portable](https://github.com/kyomi-ml/Luma/releases/download/v1.1.0/noctlume-1.1.0-Portable.exe) · [Установщик](https://github.com/kyomi-ml/Luma/releases/download/v1.1.0/noctlume-1.1.0-Setup.exe) · [Полный комплект](https://github.com/kyomi-ml/Luma/releases/download/v1.1.0/noctlume-1.1.0-Offline.exe)
 
 - В Portable остались плеер, локальный каталог и средства обработки звука. Модели перевода и разделения вокала скачиваются по выбору пользователя в **Настройки → Хранилище**.
 - Загрузку можно прервать и продолжить. Плеер сверяет размер и SHA-256 до запуска модели.
@@ -158,7 +161,7 @@ Open **Настройки → Интерфейс → Язык интерфейс
 
 ## 1.0.1 · Windows x64
 
-[Скачать для Windows](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.1/noctlume-1.0.1-Portable.exe)
+[Скачать для Windows](https://github.com/kyomi-ml/Luma/releases/download/v1.0.1/noctlume-1.0.1-Portable.exe)
 
 - В разделе **Поиск** можно заранее выбрать «На устройстве». Плеер запоминает выбор и оставляет такие запросы на компьютере.
 - В **Настройки → Воспроизведение** выберите, что заиграет после последнего файла. По умолчанию плеер продолжает подбор из вашей коллекции. Для перехода к чарту выберите «Каталог».
@@ -169,7 +172,7 @@ Open **Настройки → Интерфейс → Язык интерфейс
 
 ## 1.0.0 · Windows x64
 
-[Скачать Portable](https://github.com/kyomi-ml/noctlume/releases/download/v1.0.0/noctlume-1.0.0-Portable.exe) · [Посмотреть 30 секунд работы плеера](https://music.yukihoshi.online/preview.mp4?v=100)
+[Скачать Portable](https://github.com/kyomi-ml/Luma/releases/download/v1.0.0/noctlume-1.0.0-Portable.exe) · [Посмотреть 30 секунд работы плеера](https://music.yukihoshi.online/preview.mp4?v=100)
 
 - **Интерфейс.** Выбирайте чёрный, графит или серебро. Регулируйте яркость стекла и реакцию на обложку в настройках интерфейса.
 - **Экран трека.** Нажмите название воспроизводимой записи. Переключайтесь между обложкой, текстом, спектром и караоке. Нажатие Esc возвращает к прежнему месту в списке.

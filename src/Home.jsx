@@ -416,8 +416,8 @@ export function Home({
         <div className="welcomeFoot">
           <UserRound />
           <div className="grow">
-            <strong>{tr("Своя музыка в noctlume")}</strong>
-            <p>{tr("Локальные файлы доступны без входа. Для облака noctlume потребуется приглашение.")}</p>
+            <strong>{tr("Своя музыка в Luma")}</strong>
+            <p>{tr("Локальные файлы доступны без входа. Для облака Luma потребуется приглашение.")}</p>
           </div>
           <Button onClick={login}>{tr("Войти через Яндекс")}</Button>
         </div>

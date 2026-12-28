@@ -66,9 +66,9 @@ function installFallbackFixture() {
     const session = navigator.mediaSession
     if (typeof session?.setActionHandler === 'function' && typeof MediaMetadata === 'function') {
       try {
-        session.metadata = new MediaMetadata({ title: 'noctlume' })
+        session.metadata = new MediaMetadata({ title: 'Luma' })
         session.playbackState = 'paused'
-        probe.writable = session.metadata?.title === 'noctlume' && session.playbackState === 'paused'
+        probe.writable = session.metadata?.title === 'Luma' && session.playbackState === 'paused'
       } finally {
         session.metadata = null
         session.playbackState = 'none'
@@ -125,7 +125,7 @@ async function checkFallback(page, hidden) {
   const play = page.locator('footer .mainPlay')
   await play.waitFor()
   assert.ok(await play.isEnabled(), 'In-app controls must remain available without a media session')
-  const title = hidden ? 'noctlume' : 'Synthetic session'
+  const title = hidden ? 'Luma' : 'Synthetic session'
   await page.waitForFunction(expected => window.mediaProbe?.update?.title === expected, title)
   const available = await page.evaluate(() => window.mediaProbe.writable === true)
   if (available)

@@ -92,5 +92,5 @@ for (const v of ['0.5.1', '0.5.0']) {
   }, next)
   assert.deepEqual(existsSync(sql) && readFileSync(sql), before)
   assert.equal(readFileSync(join(dir, 'files.json'), 'utf8'), bindings)
-  console.log('PASS', v, '→ noctlume, postpone, selective import, A/B/A at 80s, owner assignment, source intact')
+  console.log('PASS', v, '→ Luma, postpone, selective import, A/B/A at 80s, owner assignment, source intact')
 }

@@ -202,7 +202,7 @@ async function privateSkip(page) {
   const state = await page.evaluate(() => window.fixture.state)
   for (const key of ['journal', 'history', 'listening', 'counts']) assert.equal(state[key], undefined)
   const hidden = await page.evaluate(() => ({ updates: window.fixture.media, images: window.fixture.images }))
-  assert.ok(hidden.updates.length > 1 && hidden.updates.every(s => s.private && s.title === 'noctlume'))
+  assert.ok(hidden.updates.length > 1 && hidden.updates.every(s => s.private && s.title === 'Luma'))
   assert.doesNotMatch(JSON.stringify(hidden), /Direct|Web|Fixture|local-wave|nm:\/\/app/)
   assert.equal(hidden.images.length, 0)
 }

@@ -29,7 +29,7 @@ function escapeHtml(value) {
 export function page(body) {
   return (
     '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>noctlume · Облако</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#252525,#070707 75%);font:16px/1.5 system-ui;color:#eee}main{max-width:min(86vw,410px);overflow-wrap:anywhere;padding:24px}h1{font-size:30px;letter-spacing:-.03em}p{color:#ccc}button,input{box-sizing:border-box;font:inherit;width:100%;border-radius:24px;padding:12px 18px;margin:6px 0;border:1px solid #444}input{background:#121212;color:white;letter-spacing:.24em}button{background:#eee;color:#161616;cursor:pointer;font-weight:600}</style><main><strong>noctlume</strong>' +
+    '<title>Luma · Облако</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at top,#252525,#070707 75%);font:16px/1.5 system-ui;color:#eee}main{max-width:min(86vw,410px);overflow-wrap:anywhere;padding:24px}h1{font-size:30px;letter-spacing:-.03em}p{color:#ccc}button,input{box-sizing:border-box;font:inherit;width:100%;border-radius:24px;padding:12px 18px;margin:6px 0;border:1px solid #444}input{background:#121212;color:white;letter-spacing:.24em}button{background:#eee;color:#161616;cursor:pointer;font-weight:600}</style><main><strong>Luma</strong>' +
     body +
     '</main></html>'
   )

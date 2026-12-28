@@ -1,17 +1,17 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="noctlume (MSI)" Manufacturer="kyomi-ml" Version="$(var.Version)"
+  <Package Name="Luma" Manufacturer="kyomi-ml" Version="$(var.Version)"
            ProductCode="$(var.ProductCode)" UpgradeCode="1104BF22-FD48-461F-9369-9BD1D4B2887C"
            Scope="perUser" InstallerVersion="500" Language="1049" Codepage="1251" Compressed="yes">
-    <SummaryInformation Description="noctlume $(var.Version) for Windows x64"
+    <SummaryInformation Description="Luma $(var.Version) for Windows x64"
                         Manufacturer="kyomi-ml" Codepage="1251" />
     <MajorUpgrade Schedule="afterInstallInitialize" MigrateFeatures="no"
-                  DowngradeErrorMessage="Установлена более новая версия noctlume. Сначала удалите её через параметры Windows." />
+                  DowngradeErrorMessage="Установлена более новая версия Luma. Сначала удалите её через параметры Windows." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
     <Icon Id="noctlume.ico" SourceFile="$(var.Root)\public\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="noctlume.ico" />
     <Property Id="NoctlumePayloadSha256" Value="$(var.PayloadSha256)" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/kyomi-ml/noctlume" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/kyomi-ml/noctlume/blob/main/installer/README.md" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/kyomi-ml/Luma" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/kyomi-ml/Luma/blob/main/installer/README.md" />
     <Launch Condition="Installed OR (VersionNT64 AND NOT ALLUSERS)"
             Message="Для установки нужен 64-разрядный выпуск Windows и установка для текущего пользователя." />
 
@@ -21,7 +21,7 @@
       </DirectorySearch>
     </Property>
     <Launch Condition="Installed OR WIX_UPGRADE_DETECTED OR NOT EXISTINGPLAYER"
-            Message="В папке noctlume MSI уже есть файл noctlume.exe. Сохраните его в другом месте и повторите установку." />
+            Message="В папке установки уже есть другая копия плеера. Сохраните её в другом месте и повторите установку." />
     <!-- A clean install or a pre-choice MSI has Start enabled and Desktop disabled.
          AppSearch reads the previous version before RemoveExistingProducts. The
          markers are owned by MSI components, including when a link is missing. -->
@@ -66,18 +66,18 @@
 
     <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="StartLink" Guid="9D1C725D-4664-414B-86D8-C95F01425D1E" Bitness="always64">
-        <Shortcut Id="PlayerShortcut" Name="noctlume (MSI)" WorkingDirectory="NoctlumeDir"
+        <Shortcut Id="PlayerShortcut" Name="Luma" WorkingDirectory="NoctlumeDir"
                   Target="[NoctlumeDir]noctlume.exe" Icon="noctlume.ico" IconIndex="0"
-                  Description="Музыкальный плеер noctlume" />
+                  Description="Музыкальный плеер Luma" />
         <RegistryValue Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI" Name="StartMenu"
                        Type="string" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
     <StandardDirectory Id="DesktopFolder">
       <Component Id="DesktopLink" Guid="6FB81ADF-9817-4414-A228-CB0D09DD22EE" Bitness="always64">
-        <Shortcut Id="DesktopShortcut" Name="noctlume (MSI)" WorkingDirectory="NoctlumeDir"
+        <Shortcut Id="DesktopShortcut" Name="Luma" WorkingDirectory="NoctlumeDir"
                   Target="[NoctlumeDir]noctlume.exe" Icon="noctlume.ico" IconIndex="0"
-                  Description="Музыкальный плеер noctlume" />
+                  Description="Музыкальный плеер Luma" />
         <RegistryValue Root="HKCU" Key="Software\kyomi-ml\noctlume\MSI" Name="Desktop"
                        Type="string" Value="1" KeyPath="yes" />
       </Component>
@@ -99,7 +99,7 @@
         </Directory>
       </Directory>
     </StandardDirectory>
-    <Feature Id="MusicPlayer" Title="noctlume" Level="1" AllowAbsent="no" AllowAdvertise="no">
+    <Feature Id="MusicPlayer" Title="Luma" Level="1" AllowAbsent="no" AllowAdvertise="no">
       <ComponentRef Id="Player" />
     </Feature>
     <Feature Id="MenuFeature" Title="Ярлык в меню «Пуск»" Level="200" AllowAdvertise="no">

@@ -22,7 +22,7 @@ function bridge() {
   const state = { settings }
   const native = !!receipt || ['manual', 'fail', 'retry', 'leave'].includes(mode) || mode.startsWith('auto')
   const restarted = mode === 'retry' && sessionStorage.getItem('mock-updated') === 'done'
-  if (mode.startsWith('auto')) Object.assign(settings, { repo: 'kyomi-ml/noctlume', autoInstall: true })
+  if (mode.startsWith('auto')) Object.assign(settings, { repo: mode === 'auto' ? 'kyomi-ml/noctlume' : 'kyomi-ml/Luma', autoInstall: true })
   let emit
   const test = (window.test = {
     online: mode !== 'broken',

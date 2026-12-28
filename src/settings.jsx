@@ -537,7 +537,7 @@ export function Preferences(props) {
             {toggle(tr("Сворачивать в трей при закрытии"), 'tray')}
             <StartupSettings />
             <WidgetManager records={s.homeWidgets} change={change} />
-            <h3>{tr("Звуки noctlume")}</h3>
+            <h3>{tr("Звуки Luma")}</h3>
             {toggle(tr("Звуки интерфейса"), 'sounds', false)}
             {s.sounds === true && (
               <>

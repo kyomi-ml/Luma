@@ -1,4 +1,4 @@
-const RELEASES: &str = "https://github.com/kyomi-ml/noctlume/releases";
+const RELEASES: &str = "https://github.com/kyomi-ml/Luma/releases";
 
 // The renderer may choose a published version, never a URL, executable or arbitrary path.
 pub fn url(kind: &str, version: Option<&str>) -> Option<String> {
@@ -12,9 +12,14 @@ pub fn url(kind: &str, version: Option<&str>) -> Option<String> {
     if version != format!("{major}.{minor}.{patch}") {
         return None;
     }
+    let brand = if (major, minor, patch) >= (3, 2, 2) {
+        "Luma"
+    } else {
+        "noctlume"
+    };
     match kind {
         "msi" => Some(format!(
-            "{RELEASES}/download/v{version}/noctlume-{version}-x64.msi"
+            "{RELEASES}/download/v{version}/{brand}-{version}-x64.msi"
         )),
         "releases" => Some(format!("{RELEASES}/tag/v{version}")),
         _ => None,
@@ -35,6 +40,14 @@ mod tests {
         assert_eq!(
             url("msi", Some("3.0.1")).unwrap(),
             format!("{RELEASES}/download/v3.0.1/noctlume-3.0.1-x64.msi")
+        );
+        assert_eq!(
+            url("msi", Some("3.2.1")).unwrap(),
+            format!("{RELEASES}/download/v3.2.1/noctlume-3.2.1-x64.msi")
+        );
+        assert_eq!(
+            url("msi", Some("3.2.2")).unwrap(),
+            format!("{RELEASES}/download/v3.2.2/Luma-3.2.2-x64.msi")
         );
         assert!(url("msi", None).is_none());
         assert!(url("exe", Some("3.0.1")).is_none());

@@ -362,7 +362,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
                 }
             } else if app.get_webview_window("lyrics").is_none() {
                 WebviewWindowBuilder::new(app, "lyrics", WebviewUrl::App("lyrics.html".into()))
-                    .title("noctlume · Текст")
+                    .title("Luma · Текст")
                     .data_directory(ui.dir.join("web"))
                     .additional_browser_args(WEB_ARGS)
                     .inner_size(660., 100.)
@@ -422,9 +422,9 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             if let Some(f) = rfd::AsyncFileDialog::new()
                 .set_parent(&window)
                 .set_file_name(if args[1] == "home" {
-                    "noctlume-home.json"
+                    "Luma-home.json"
                 } else {
-                    "noctlume.json"
+                    "Luma.json"
                 })
                 .add_filter("JSON", &["json"])
                 .save_file()
@@ -486,8 +486,8 @@ fn main() {
         if !fixed.join("msedgewebview2.exe").is_file() {
             if !root.join("webview.cab").is_file() {
                 let choice = rfd::MessageDialog::new()
-                    .set_title("noctlume")
-                    .set_description("Для запуска noctlume нужен Microsoft Edge WebView2 Runtime. Установите Evergreen Runtime и снова откройте noctlume. Открыть страницу загрузки Microsoft?")
+                    .set_title("Luma")
+                    .set_description("Для запуска Luma нужен Microsoft Edge WebView2 Runtime. Установите Evergreen Runtime и снова откройте Luma. Открыть страницу загрузки Microsoft?")
                     .set_buttons(rfd::MessageButtons::YesNo)
                     .show();
                 if choice == rfd::MessageDialogResult::Yes
@@ -497,7 +497,7 @@ fn main() {
                     .is_err()
                 {
                     rfd::MessageDialog::new()
-                            .set_title("noctlume")
+                            .set_title("Luma")
                             .set_description("Не удалось открыть браузер. Скачайте WebView2 Runtime на странице developer.microsoft.com/microsoft-edge/webview2/")
                             .show();
                 }
@@ -515,7 +515,7 @@ fn main() {
                 .is_ok_and(|s| s.success())
             {
                 rfd::MessageDialog::new()
-                    .set_title("noctlume")
+                    .set_title("Luma")
                     .set_description("Не удалось распаковать WebView2. Проверьте свободное место.")
                     .show();
                 return;
@@ -533,7 +533,7 @@ fn main() {
         .map(|root| root.join("nosociety-music").join("profile").join("v5"));
     let Some(dir) = dir.filter(|path| fs::create_dir_all(path).is_ok()) else {
         rfd::MessageDialog::new()
-            .set_title("noctlume")
+            .set_title("Luma")
             .set_description("Не удалось открыть папку профиля. Проверьте свободное место и доступ к %LOCALAPPDATA%\\nosociety-music. Не удаляйте папку с медиатекой.")
             .show();
         return;
@@ -562,7 +562,7 @@ fn main() {
                 .started_hidden
                 .store(hidden, Ordering::Release);
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("noctlume")
+                .title("Luma")
                 .inner_size(1330., 875.)
                 .min_inner_size(870., 600.)
                 .center()
@@ -623,8 +623,8 @@ fn main() {
         .run(tauri::generate_context!());
     if result.is_err() {
         rfd::MessageDialog::new()
-            .set_title("noctlume")
-            .set_description("Не удалось запустить noctlume. Проверьте доступ к папке профиля и наличие Microsoft Edge WebView2 Runtime. Если ошибка повторится, запустите MSI той же версии и выберите восстановление.")
+            .set_title("Luma")
+            .set_description("Не удалось запустить Luma. Проверьте доступ к папке профиля и наличие Microsoft Edge WebView2 Runtime. Если ошибка повторится, запустите MSI той же версии и выберите восстановление.")
             .show();
     }
 }

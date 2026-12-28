@@ -72,7 +72,7 @@ fn status(v: &Value) -> Status<'_> {
     });
     Status {
         en,
-        tooltip: cut(&format!("noctlume · {text}"), 126),
+        tooltip: cut(&format!("Luma · {text}"), 126),
         text: text.replace('&', "&&"),
         ticket,
         queue,
@@ -96,7 +96,7 @@ fn menu(app: &AppHandle, view: &Status) -> tauri::Result<Menu<Wry>> {
         |id: &str, text: &str, enabled| MenuItem::with_id(app, id, text, enabled, None::<&str>);
     let mut builder = MenuBuilder::new(app)
         .item(&item("status", &view.text, false)?)
-        .text("open", label("Открыть noctlume", "Open noctlume"))
+        .text("open", label("Открыть Luma", "Open Luma"))
         .separator()
         .item(&item(
             "prev",
@@ -121,7 +121,7 @@ fn menu(app: &AppHandle, view: &Status) -> tauri::Result<Menu<Wry>> {
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = menu(app, &status(&Value::Null))?;
     TrayIconBuilder::with_id(PLAYER)
-        .tooltip("noctlume")
+        .tooltip("Luma")
         .icon(tauri::image::Image::from_bytes(include_bytes!(
             "../../public/tray.png"
         ))?)

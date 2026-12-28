@@ -738,7 +738,7 @@ export function CloudPanel({ cloud: c, circle }) {
         </>
       )}
       <h3>
-        <Cloud size={18} />{tr(" Облако noctlume")}</h3>
+        <Cloud size={18} />{tr(" Облако Luma")}</h3>
       <p>{offlineLabel('legacyCloud')}</p>
       {!account && <small>{tr("Сначала войдите в Яндекс Музыку. Подключить облако можно отдельно, с тем же Яндекс ID.")}</small>}
       {account && !connected && (
@@ -760,7 +760,7 @@ export function CloudPanel({ cloud: c, circle }) {
           ) : (
             <>
               {auth.state === 'pending' ? (
-                <p role="status">{tr("В браузере выберите тот же Яндекс ID, что и в плеере. На странице noctlume введите этот код")}{' '}
+                <p role="status">{tr("В браузере выберите тот же Яндекс ID, что и в плеере. На странице Luma введите этот код")}{' '}
                   <strong className="pin">{auth.userCode}</strong>
                 </p>
               ) : (
@@ -768,7 +768,7 @@ export function CloudPanel({ cloud: c, circle }) {
               )}
               {auth.state === 'invite' && (
                 <>
-                <p>{tr("Для первого подключения нужен код приглашения от администратора noctlume. Шестизначный код из предыдущего шага здесь не подойдёт.")}</p>
+                <p>{tr("Для первого подключения нужен код приглашения от администратора Luma. Шестизначный код из предыдущего шага здесь не подойдёт.")}</p>
                 <label className="field">{tr("Приглашение")}<input
                     autoComplete="off"
                     type="password"

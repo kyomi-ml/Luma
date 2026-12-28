@@ -1,4 +1,4 @@
-name: Проверки noctlume
+name: Проверки Luma
 on:
   push:
     branches: [main, 'release/3.2.2']

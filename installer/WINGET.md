@@ -1,12 +1,12 @@
-# noctlume с локальным манифестом WinGet
+# Luma с локальным манифестом WinGet
 
-Для версии **3.2.2** используйте [установщик MSI](README.md) или сгенерируйте локальный манифест из проверенного MSI по инструкции ниже. [Архив манифестов 3.0.0](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) и его [контрольная сумма](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) относятся только к 3.0.0.
+Для версии **3.2.2** используйте [установщик MSI](README.md) или сгенерируйте локальный манифест из проверенного MSI по инструкции ниже. [Архив манифестов 3.0.0](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) и его [контрольная сумма](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/SHA256SUMS.txt) относятся только к 3.0.0.
 
-[English](WINGET.en.md) · [MSI и восстановление](README.md) · [Выпуски на GitHub](https://github.com/kyomi-ml/noctlume/releases)
+[English](WINGET.en.md) · [MSI и восстановление](README.md) · [Выпуски на GitHub](https://github.com/kyomi-ml/Luma/releases)
 
 Этот вариант предназначен для Windows x64. Установка действует для текущего пользователя. Идентификатор `kyomi-ml.noctlume` принадлежит локальному манифесту. Создание этих файлов ничего не публикует в каталоге Microsoft.
 
-Если приложение нужно только установить, скачайте MSI из нужного выпуска и откройте его. Для запуска плеера требуется Microsoft Edge WebView2 Runtime. Валидация WinGet не подтверждает наличие этой внешней зависимости. Перед обновлением создайте резервную копию профиля и закройте плеер, включая значок в трее.
+Для установки или перехода с noctlume скачайте `Luma-3.2.2-x64.msi` и запустите его под той же учётной записью Windows. Старые версии noctlume не могут получить этот выпуск через встроенное обновление после смены имени репозитория. Для запуска плеера требуется Microsoft Edge WebView2 Runtime. Валидация WinGet не подтверждает наличие этой внешней зависимости. Перед обновлением создайте резервную копию профиля и закройте плеер, включая значок в трее.
 
 ## Проверить три готовых файла
 
@@ -26,8 +26,8 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 
 ```powershell
 $Version = '3.2.2'
-$Asset = "noctlume-$Version-x64.msi"
-$Base = "https://github.com/kyomi-ml/noctlume/releases/download/v$Version"
+$Asset = "Luma-$Version-x64.msi"
+$Base = "https://github.com/kyomi-ml/Luma/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content
 if ($Sums -is [byte[]]) { $Sums = [Text.Encoding]::UTF8.GetString($Sums) }
 $Pattern = '^([A-Fa-f0-9]{64})\s+' + [regex]::Escape($Asset) + '$'
@@ -58,7 +58,7 @@ winget install --manifest $Manifest --scope user --interactive
 winget upgrade --manifest $Manifest --interactive
 ```
 
-Откройте **noctlume (MSI)** через выбранный ярлык. Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Проверьте номер версии, профиль и библиотеку. Для удаления откройте **Параметры → Приложения → Установленные приложения → noctlume (MSI)**. Удаление плеера сохраняет личные файлы и профиль.
+Откройте **Luma** через выбранный ярлык. Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Проверьте номер версии, профиль и библиотеку. Для удаления откройте **Параметры → Приложения → Установленные приложения → Luma**. Удаление плеера сохраняет личные файлы и профиль.
 
 ## Проверка при подготовке выпуска
 

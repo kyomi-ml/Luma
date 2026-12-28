@@ -71,7 +71,7 @@ const previous = process.env.NOSOCIETY_PORTABLE
 const originalFetch = globalThis.fetch
 const sha256 = 'a'.repeat(64)
 function release(version) {
-  const name = 'noctlume-' + version + '-x64.msi'
+  const name = 'Luma-' + version + '-x64.msi'
   return {
     tag_name: 'v' + version,
     draft: false,
@@ -83,7 +83,7 @@ function release(version) {
         size: 12345,
         digest: 'sha256:' + sha256,
         browser_download_url:
-          'https://github.com/kyomi-ml/noctlume/releases/download/v' + version + '/' + name,
+          'https://github.com/kyomi-ml/Luma/releases/download/v' + version + '/' + name,
       },
     ],
   }
@@ -97,7 +97,7 @@ try {
   let status = 200
   globalThis.fetch = async (url, opts) => {
     requests++
-    assert.equal(url, 'https://api.github.com/repos/kyomi-ml/noctlume/releases/latest')
+    assert.equal(url, 'https://api.github.com/repos/kyomi-ml/Luma/releases/latest')
     assert.equal(opts.redirect, 'error')
     assert.ok(opts.signal)
     return Response.json(response, { status })
@@ -105,7 +105,7 @@ try {
   await assert.rejects(checkVersion('other/owner'))
   assert.equal(requests, 0)
   const found = { latest, update: true, size: 12345, sha256 }
-  assert.deepEqual(await Promise.all([checkVersion(), checkVersion()]), [found, found])
+  assert.deepEqual(await Promise.all([checkVersion('kyomi-ml/noctlume'), checkVersion('kyomi-ml/Luma')]), [found, found])
   assert.equal(requests, 1)
   response = release(manifest.version)
   assert.deepEqual(await checkVersion(), { ...found, latest: manifest.version, update: false })

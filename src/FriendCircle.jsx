@@ -27,8 +27,8 @@ function Contacts({ people, expires, send, disabled, invite, grant }) {
     <section className="circleContacts">
       <p>
         {t(
-          'Код нужен только для знакомства внутри noctlume. Оба участника должны войти в облако через Яндекс.',
-          'Use a code to connect inside noctlume. Both people need to sign in to the cloud with Yandex.',
+          'Код нужен только для знакомства внутри Luma. Оба участника должны войти в облако через Яндекс.',
+          'Use a code to connect inside Luma. Both people need to sign in to the cloud with Yandex.',
         )}
       </p>
       {expires > now ? (

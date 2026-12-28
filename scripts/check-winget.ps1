@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $generator = Join-Path $PSScriptRoot 'build-winget.ps1'
-if (!$MsiPath) { $MsiPath = Join-Path $root "release/noctlume-$Version-x64.msi" }
+if (!$MsiPath) { $MsiPath = Join-Path $root "release/Luma-$Version-x64.msi" }
 $msi = Get-Item -LiteralPath $MsiPath
 $hash = (Get-FileHash -LiteralPath $msi.FullName -Algorithm SHA256).Hash
 if ($ExpectedSha256 -and $hash -ine $ExpectedSha256) { throw 'MSI differs from the release digest.' }
@@ -44,11 +44,15 @@ $files = @(Get-ChildItem -LiteralPath $dir -Force)
 if ($files.Count -ne 3 -or (Compare-Object $names $files.Name -CaseSensitive)) {
     throw 'Expected exactly the version, installer and default locale manifests.'
 }
+$locale = Get-Content -LiteralPath (Join-Path $dir "$id.locale.ru-RU.yaml") -Raw
+if (!$locale.Contains('PackageName: Luma') -or !$locale.Contains('PackageUrl: https://github.com/kyomi-ml/Luma')) {
+    throw 'Wrong WinGet display name or repository.'
+}
 $installer = Get-Content -LiteralPath (Join-Path $dir "$id.installer.yaml") -Raw
 foreach ($value in @(
-    "https://github.com/kyomi-ml/noctlume/releases/download/v$Version/noctlume-$Version-x64.msi",
+    "https://github.com/kyomi-ml/Luma/releases/download/v$Version/Luma-$Version-x64.msi",
     $hash, $result.ProductCode, '{1104BF22-FD48-461F-9369-9BD1D4B2887C}',
-    'Scope: user', 'Architecture: x64', 'noctlume (MSI)'
+    'Scope: user', 'Architecture: x64', "DisplayName: 'Luma'"
 )) {
     if (!$installer.Contains($value)) { throw "Missing or unexpected manifest value: $value" }
 }

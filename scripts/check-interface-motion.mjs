@@ -90,7 +90,7 @@ try {
       animation.finish()
       return result
     }, key)
-  await page.evaluate(() => window.sendEvent('notice', 'noctlume · 12345'))
+  await page.evaluate(() => window.sendEvent('notice', 'Luma · 12345'))
   await page.locator('.toast').waitFor()
   const x = await sample('.toast', 'x')
   console.log('Toast center offsets', x)

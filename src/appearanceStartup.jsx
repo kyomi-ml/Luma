@@ -80,7 +80,7 @@ export function startupProgress(root) {
     root.render(
       <div className="libraryStatus" role="status" data-startup-stage={status}>
         <img src="/icon.png" alt="" width="68" height="68" />
-        <strong>noctlume</strong>
+        <strong>Luma</strong>
         <p>{text(status === 'library' ? 'libraryStage' : status)}</p>
       </div>,
     )

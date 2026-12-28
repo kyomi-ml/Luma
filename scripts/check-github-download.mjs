@@ -5,14 +5,14 @@ import { mkdir, readFile, rename } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
-const home = 'https://github.com/kyomi-ml/noctlume'
+const home = 'https://github.com/kyomi-ml/Luma'
 const version = process.argv[2] || JSON.parse(await readFile('package.json', 'utf8')).version
 const expected = process.argv[3]
 assert.match(version, /^\d+\.\d+\.\d+$/)
 assert.match(expected, /^[a-f0-9]{64}$/i)
 const dir = resolve('.cache', 'public-msi', version)
 await mkdir(dir, { recursive: true })
-const file = 'noctlume-' + version + '-x64.msi'
+const file = 'Luma-' + version + '-x64.msi'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const page = await browser.newPage({ acceptDownloads: true, serviceWorkers: 'block' })

@@ -34,7 +34,7 @@ pub async fn run(window: &WebviewWindow, req: Value) -> Reply {
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_parent(window)
         .add_filter(ext.to_uppercase(), &[ext.as_str()])
-        .set_file_name(format!("noctlume-copy.{ext}"))
+        .set_file_name(format!("Luma-copy.{ext}"))
         .save_file()
         .await
     else {

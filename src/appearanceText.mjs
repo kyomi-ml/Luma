@@ -72,7 +72,7 @@ const words = {
     'Не удалось сохранить файл. Выберите другую папку.',
     'Could not save this file. Choose another folder.',
   ],
-  invalid: ['Выберите JSON оформления noctlume до 64 КБ.', 'Choose a noctlume theme JSON file up to 64 KB.'],
+  invalid: ['Выберите JSON оформления Luma до 64 КБ.', 'Choose a Luma theme JSON file up to 64 KB.'],
   background: ['Свой фон', 'Custom background'],
   solidNote: [
     'Фон скрыт, пока включено снижение прозрачности.',

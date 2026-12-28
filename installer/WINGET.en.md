@@ -1,12 +1,12 @@
-# noctlume with a local WinGet manifest
+# Luma with a local WinGet manifest
 
-For **3.2.2**, [install the MSI](../README.en.md) or generate a local manifest from the verified MSI as shown below. The [archived manifest set](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) and its [checksum](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) apply only to version 3.0.0.
+For **3.2.2**, [install the MSI](../README.en.md) or generate a local manifest from the verified MSI as shown below. The [archived manifest set](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) and its [checksum](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/SHA256SUMS.txt) apply only to version 3.0.0.
 
-[Русский](WINGET.md) · [Installers and repair in Russian](README.md) · [GitHub releases](https://github.com/kyomi-ml/noctlume/releases)
+[Русский](WINGET.md) · [Installers and repair in Russian](README.md) · [GitHub releases](https://github.com/kyomi-ml/Luma/releases)
 
 The MSI targets Windows x64 and installs for the current user. The local package ID is `kyomi-ml.noctlume`. Generating a manifest does not submit a package to the Microsoft community repository.
 
-For a simple installation, download the MSI from a release and open it directly. The player requires Microsoft Edge WebView2 Runtime. WinGet validation does not check this external dependency. Before updating, make a profile backup and exit the player, including the tray instance.
+For a first installation or an upgrade from noctlume, download `Luma-3.2.2-x64.msi` and run it under the same Windows account. Older versions of noctlume cannot install this release automatically because the repository name changed. The player requires Microsoft Edge WebView2 Runtime. WinGet validation does not check this external dependency. Before updating, make a profile backup and exit the player, including the tray instance.
 
 ## Validate a prepared set
 
@@ -26,8 +26,8 @@ Use PowerShell 7, an existing WinGet installation and the source tree containing
 
 ```powershell
 $Version = '3.2.2'
-$Asset = "noctlume-$Version-x64.msi"
-$Base = "https://github.com/kyomi-ml/noctlume/releases/download/v$Version"
+$Asset = "Luma-$Version-x64.msi"
+$Base = "https://github.com/kyomi-ml/Luma/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content
 if ($Sums -is [byte[]]) { $Sums = [Text.Encoding]::UTF8.GetString($Sums) }
 $Pattern = '^([A-Fa-f0-9]{64})\s+' + [regex]::Escape($Asset) + '$'
@@ -58,7 +58,7 @@ To [upgrade](https://learn.microsoft.com/en-us/windows/package-manager/winget/up
 winget upgrade --manifest $Manifest --interactive
 ```
 
-Launch **noctlume (MSI)** using your chosen shortcut. If you skipped both shortcuts, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Check the version, profile and library. To remove the application, use **Settings → Apps → Installed apps → noctlume (MSI)**. Removing it preserves your files and profile.
+Launch **Luma** using your chosen shortcut. If you skipped both shortcuts, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`. Check the version, profile and library. To remove the application, use **Settings → Apps → Installed apps → Luma**. Removing it preserves your files and profile.
 
 ## Release checks
 

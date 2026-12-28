@@ -1,18 +1,19 @@
 import { chromium } from 'playwright-core'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import { assertEnglishCloudCopy } from './check-cloud-copy.mjs'
 
 const assets = new Map([
   ['/', [new URL('../cloud/site/index.html', import.meta.url), 'text/html; charset=utf-8']],
   ['/player-302.js', [new URL('../cloud/site/player.js', import.meta.url), 'text/javascript; charset=utf-8']],
   ['/icon.png', ['public/icon.png', 'image/png']],
-  ['/home-300.jpg', ['docs/media/home-300.jpg', 'image/jpeg']],
-  ['/vinyl-300.png', ['docs/media/vinyl-300.png', 'image/png']],
-  ['/preview-300.mp4', ['docs/media/preview.mp4', 'video/mp4']],
+  ['/home-322.jpg', ['docs/media/home-322.jpg', 'image/jpeg']],
+  ['/vinyl-322.png', ['docs/media/vinyl-322.png', 'image/png']],
+  ['/preview-322.mp4', ['docs/media/preview.mp4', 'video/mp4']],
 ])
 const live = process.argv.includes('--live')
-const host = live ? 'https://music.yukihoshi.online' : 'https://noctlume.invalid'
-const repo = 'https://github.com/kyomi-ml/noctlume'
+const host = live ? 'https://music.yukihoshi.online' : 'https://luma.invalid'
+const repo = 'https://github.com/kyomi-ml/Luma'
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version
 const errors = []
 const files = new Map()
@@ -69,6 +70,13 @@ async function checkPage(page, width, language) {
     assert(t.left >= 0 && t.right <= width && t.height >= 44 && t.overflow <= 1, JSON.stringify({ width, language, ...t }))
   }
   assert.equal(await page.locator('.hero .window img').evaluate((img) => img.naturalWidth), 1330)
+  const image = '/vinyl-322.png'
+  assert.equal(await page.locator('.hero .window img').getAttribute('src'), image)
+  assert.equal(await page.locator('.hero .window').getAttribute('href'), image)
+  assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'), 'https://music.yukihoshi.online' + image)
+  assert.equal(await page.locator('video').getAttribute('poster'), image)
+  assert.equal(await page.locator('.explore .window').getAttribute('href'), '/home-322.jpg')
+  assert.equal(await page.locator('.explore img').getAttribute('src'), '/home-322.jpg')
   const icon = '/icon.png?v=' + version.replaceAll('.', '')
   assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), icon)
   assert.equal(await page.locator('.brand img').getAttribute('src'), icon)
@@ -81,20 +89,31 @@ async function checkPage(page, width, language) {
   assert.equal(await page.locator('a[href$=".exe"]').count(), 0)
   const msi = page.locator('a[href$=".msi"]')
   assert.equal(await msi.count(), 1)
-  assert.equal(await msi.getAttribute('href'), repo + '/releases/download/v' + version + '/noctlume-' + version + '-x64.msi')
+  assert.equal(await msi.getAttribute('href'), repo + '/releases/download/v' + version + '/Luma-' + version + '-x64.msi')
   assert.equal(await msi.innerText(), english ? 'Download MSI' : 'Скачать MSI')
   assert.equal(await page.locator('a[href$="/SHA256SUMS.txt"]').getAttribute('href'), repo + '/releases/download/v' + version + '/SHA256SUMS.txt')
   assert.match(await page.locator('.requirements').innerText(), english ? /Unsigned/ : /Без подписи/)
-  assert.match(await page.locator('#film-title').textContent(), /noctlume 3\.0\.0/)
-  assert.equal(await page.locator('video').getAttribute('src'), '/preview-300.mp4')
+  assert.equal(await page.locator('.brand').innerText(), 'Luma')
+  assert.match(await page.title(), /^Luma /)
+  assert((await page.locator('meta[property="og:title"]').getAttribute('content')).startsWith('Luma ' + version))
+  assert.equal(await page.locator('#film-title').textContent(), 'Luma ' + version + (english
+    ? ' · 30 seconds with sound' : ' · 30 секунд со звуком'))
+  assert.equal(await page.locator('video').getAttribute('src'), '/preview-322.mp4')
+  assert.equal(await page.locator('a.watch').getAttribute('href'), '/preview-322.mp4')
+  assert.equal(await page.locator('video a').getAttribute('href'), '/preview-322.mp4')
   assert.equal(await page.locator('details').count(), 5)
+  const migration = await page.locator('details').first().textContent()
+  assert.match(migration, english ? /noctlume.*run the MSI over your existing installation/ : /noctlume.*запустите MSI поверх прежней установки/)
+  assert.match(migration, english ? /cannot update automatically/ : /не могут обновиться автоматически/)
   assert.match(await page.locator('.intro').innerText(), /Ctrl\+K/)
   assert.match(await page.locator('details').nth(1).textContent(), /Spotify, Apple Music, YouTube Music, VK/)
   assert.match(await page.locator('.intro').innerText(), english ? /files and Yandex Music/ : /файлах и Яндекс Музыке/)
   const uploads = await page.locator('details').nth(2).textContent()
   assert.doesNotMatch(await page.locator('body').textContent(), /в разработке|разрабатываемой версии|in development/i)
-  assert.match(uploads, english ? /private noctlume playlist/ : /noctlume · Мои файлы/)
+  if (english) assertEnglishCloudCopy(uploads)
+  else assert.match(uploads, /Luma · Мои файлы/)
   assert.match(uploads, english ? /Private listening pauses/ : /Приватный режим приостанавливает/)
+  assert.match(uploads, english ? /Existing playlists keep their names/ : /плейлисты сохраняют свои названия/)
   assert.equal(await page.locator('a[href$="FEATURES-320.md"]').getAttribute('href'), repo + '/blob/v' + version + '/docs/FEATURES-320.md')
   assert.equal(await page.locator('details code').textContent(), '%LOCALAPPDATA%\\Programs\\noctlume MSI\\noctlume.exe')
   assert.equal(await page.locator('.film-fallback a').getAttribute('href'), repo + '/releases/download/v' + version + '/preview.mp4')
@@ -108,7 +127,7 @@ async function checkPage(page, width, language) {
       ...Array.from(document.images, (x) => x.alt),
       ...Array.from(document.querySelectorAll('meta'), (x) => x.content),
     ])
-    assert.doesNotMatch(labels.join(' '), /[А-Яа-яЁё]/)
+    assertEnglishCloudCopy(labels.join(' '))
   }
 }
 
