@@ -5,6 +5,7 @@ import { access } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { root, origin, serve } from './web-audio-fixture.mjs'
+import { assertEnglishCloudCopy } from './check-cloud-copy.mjs'
 
 function installBridge(language) {
   const account = { uid: '123', name: 'Test' }
@@ -152,7 +153,7 @@ async function check(browser, language, seekTrial = false) {
     await page.waitForFunction(() => window.fixture.enabled)
     const panel = cloud.locator('.queueOffer')
     await panel.waitFor()
-    if (en) assert.doesNotMatch(await cloud.innerText(), /[А-Яа-яЁё]/)
+    if (en) assertEnglishCloudCopy(await cloud.innerText())
     assert.match(await panel.innerText(), /Remote/)
     assert.match(await panel.innerText(), /0:08/)
     assert.match(await panel.innerText(), en ? /2 of 2/ : /2 из 2/)

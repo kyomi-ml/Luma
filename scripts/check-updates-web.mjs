@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
+import { assertEnglishCloudCopy } from './check-cloud-copy.mjs'
 import { tr, selectLanguage } from '../src/uiText.mjs'
 
 function bridge() {
@@ -375,7 +376,7 @@ try {
     await button('Отмена', cloud).click()
     await button('Подключить через Яндекс ID', cloud).waitFor()
     assert.equal(await cloud.getByRole('alert').count(), 0)
-    if (language === 'en') assert.doesNotMatch(await cloud.innerText(), /[А-Яа-яЁё]/)
+    if (language === 'en') assertEnglishCloudCopy(await cloud.innerText())
     console.log(
       'PASS',
       language,
