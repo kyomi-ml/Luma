@@ -18,6 +18,9 @@ const pac = (await readFile(new URL('../src-tauri/src/widget.pac', import.meta.u
   '55633',
 )
 const choose = runInNewContext(pac + '; FindProxyForURL')
+assert.ok(widgetHosts.includes('widget.sndcdn.com'), 'The player scripts also need the backup route')
+assert.ok(widgetHosts.includes('api-widget.soundcloud.com'), 'The official frame fetches metadata from its own API')
+assert.ok(widgetHosts.includes('wave.sndcdn.com'))
 for (const name of widgetHosts)
   assert.equal(choose('https://' + name + '/', name), 'PROXY 127.0.0.1:55633; DIRECT', name)
 for (const name of [
@@ -235,6 +238,12 @@ try {
   const second = actions.soundcloudCheck(false, two)
   assert.notEqual(first, second, 'Switching off assistance must not reuse assisted checks')
   assert.equal(probes.length, 8)
+  assert.deepEqual(probes.slice(0, 4).map(({ name }) => name), [
+    'soundcloud.com',
+    'w.soundcloud.com',
+    'api-widget.soundcloud.com',
+    'widget.sndcdn.com',
+  ])
   assert(probes.slice(0, 4).every((p) => p.assistance && p.signal.aborted))
   assert.equal(await first, false)
   assert.equal(actions.soundcloudCancelCheck(one), false)

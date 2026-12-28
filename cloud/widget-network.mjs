@@ -5,6 +5,8 @@ import { isIP } from 'node:net'
 // Neither a track address, account information nor audio reaches this endpoint.
 export const widgetHosts = Object.freeze([
   'w.soundcloud.com',
+  'widget.sndcdn.com',
+  'api-widget.soundcloud.com',
   'soundcloud.com',
   'on.soundcloud.com',
   'api.soundcloud.com',
@@ -13,6 +15,7 @@ export const widgetHosts = Object.freeze([
   'a1.sndcdn.com',
   'i1.sndcdn.com',
   'i2.sndcdn.com',
+  'wave.sndcdn.com',
   'cf-media.sndcdn.com',
   'cf-hls-media.sndcdn.com',
   'cf-preview-media.sndcdn.com',

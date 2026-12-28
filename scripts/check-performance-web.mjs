@@ -188,8 +188,15 @@ async function check(browser, language) {
   const reversal = await page.evaluate(async () => {
     const root = document.querySelector('.libraryTabs')
     const options = root.querySelectorAll('[role=radio], [role=tab]')
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
+    const moving = () => root.hasAttribute('data-glass-moving') || root.hasAttribute('data-glass-traveling')
+    const frozenWindow = () => document.documentElement.hasAttribute('data-window-zoom')
     const now = () => root.querySelector('[data-glass-highlight]')?.getBoundingClientRect().y
+    const lens = () => root.querySelector('[data-glass-base]')?.getBoundingClientRect().y
+    await nextFrame()
+    await nextFrame()
     const initial = now()
+    const initialLens = lens()
     for (const index of [2, 0, 3, 0]) {
       options[index].click()
       await new Promise(resolve => setTimeout(resolve, 45))
@@ -201,11 +208,29 @@ async function check(browser, language) {
     await new Promise(resolve => setTimeout(resolve, 150))
     const frozen = document.documentElement.hasAttribute('data-window-zoom')
     window.fixture.emit('window-suspended', false)
-    await new Promise(resolve => setTimeout(resolve, 650))
+    // The animation's finish notification and resize work are delivered on
+    // rendered frames. A software GPU can take longer than the animation's
+    // duration to render a single frame, even when timers continue to run.
+    const restored = performance.now()
+    const observe = async () => {
+      if (performance.now() - restored > 9000) throw Error('Rail did not settle after resume')
+      await nextFrame()
+    }
+    await observe()
+    await observe()
+    while (moving() || frozenWindow()) await observe()
     const end = now()
-    await new Promise(resolve => setTimeout(resolve, 1010))
+    const endLens = lens()
+    const settledAt = performance.now()
+    let observed = 0
+    do {
+      await nextFrame()
+      observed++
+      if (now() !== end || lens() !== endLens || moving() || frozenWindow())
+        throw Error('Sidebar changed in the second after settling')
+    } while (performance.now() - settledAt < 1010 || observed < 2)
     return {
-      initial, end, settled: now(), frozen, paused: document.documentElement.hasAttribute('data-window-zoom'),
+      initial, end, settled: now(), initialLens, endLens, observed, frozen, paused: document.documentElement.hasAttribute('data-window-zoom'),
       selected: options[0].getAttribute('aria-checked') === 'true' || options[0].getAttribute('aria-selected') === 'true',
       moving: root.hasAttribute('data-glass-moving') || root.hasAttribute('data-glass-traveling'),
     }
@@ -216,6 +241,8 @@ async function check(browser, language) {
   assert.equal(reversal.moving, false)
   assert.ok(Number.isFinite(reversal.initial) && Math.abs(reversal.initial - reversal.end) < 1)
   assert.equal(reversal.end, reversal.settled)
+  assert.ok(Number.isFinite(reversal.initialLens) && Math.abs(reversal.initialLens - reversal.endLens) < 0.51)
+  assert.ok(reversal.observed >= 2)
   await settings()
   await perf()
   await press('Завершить замер', 'Stop recording').click()

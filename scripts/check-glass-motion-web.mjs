@@ -1,7 +1,6 @@
 // Run after npm run build. A fresh, muted Chrome profile and synthetic bridge only.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { graphicsTestArgs } from './graphics-test-options.mjs'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function bridge() {
@@ -50,7 +49,8 @@ function bridge() {
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
-  args: graphicsTestArgs,
+  // The rail uses CSS, SVG and Canvas 2D. Keep testing it on hosts without WebGL.
+  args: ['--mute-audio', '--disable-background-networking'],
 })
 
 try {
@@ -74,22 +74,75 @@ try {
         return [x + width / 2, y + height / 2]
       }),
     )
-  const rest = async (item) => {
+  const resize = async (width, height) => {
+    await page.setViewportSize({ width, height })
+    // Reading offsetWidth can force layout before the rail's ResizeObserver runs.
+    // Cross that delivery and a paint without waiting for any particular coordinates.
+    const measured = await tabs.evaluate(
+      (root) =>
+        new Promise((resolve) => {
+          const observer = new ResizeObserver(() => {
+            observer.disconnect()
+            requestAnimationFrame(() => resolve(root.offsetWidth))
+          })
+          observer.observe(root)
+        }),
+    )
+    assert(width === 870 ? measured < 100 : measured > 100, 'Rail width after resize: ' + measured)
+  }
+  const duringDrag = (ms) =>
+    pill.evaluate(async (base, budget) => {
+      // Match rail.tick: the spring advances by 1/120 s initially, then up to
+      // 50 ms per frame. A stalled renderer must not spend that budget asleep.
+      const start = performance.now()
+      let elapsed = 0
+      let last
+      do {
+        const now = await new Promise(requestAnimationFrame)
+        elapsed += last == null ? 1000 / 120 : Math.min(now - last, 50)
+        last = now
+      } while (elapsed < budget || last - start < budget)
+      return base.getBoundingClientRect().toJSON()
+    }, ms)
+  const rest = async (item, hold = 0) => {
+    const label = await items.nth(item).getAttribute('aria-label')
+    // Sample both boxes in the same frame. Once motion ends, a late shift or a
+    // second animation must fail even if the lens eventually returns to the row.
     await page.waitForFunction(
       () => !document.querySelector('.libraryTabs').hasAttribute('data-glass-moving'),
     )
-    assert.equal(await selected.getAttribute('aria-label'), await items.nth(item).getAttribute('aria-label'))
-    const expected = await selected.boundingBox()
-    const actual = await pill.boundingBox()
-    for (const key of ['x', 'y', 'width', 'height']) {
-      assert(Math.abs(actual[key] - expected[key]) < 0.51, key + ' ' + actual[key] + ' vs ' + expected[key])
+    const frames = await tabs.evaluate(async (root, duration) => {
+      const start = performance.now()
+      const frames = []
+      for (;;) {
+        const row = root.querySelector('[aria-checked=true]')
+        const base = root.querySelector('[data-glass-base]')
+        frames.push({
+          label: row.getAttribute('aria-label'),
+          visible: base.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+          expected: row.getBoundingClientRect().toJSON(),
+          actual: base.getBoundingClientRect().toJSON(),
+          animations: base.getAnimations().length,
+          moving: root.hasAttribute('data-glass-moving'),
+          traveling: root.hasAttribute('data-glass-traveling'),
+          highlight: getComputedStyle(row.querySelector('[data-glass-highlight]')).opacity,
+        })
+        if (performance.now() - start >= duration) return frames
+        await new Promise(requestAnimationFrame)
+      }
+    }, hold)
+    for (const frame of frames) {
+      const { actual, expected } = frame
+      assert.equal(frame.label, label)
+      assert.equal(frame.visible, true)
+      for (const key of ['x', 'y', 'width', 'height']) {
+        assert(Math.abs(actual[key] - expected[key]) < 0.51, key + ' ' + actual[key] + ' vs ' + expected[key])
+      }
+      assert.equal(frame.animations, 0)
+      assert.equal(frame.moving, false)
+      assert.equal(frame.traveling, false)
+      assert.equal(frame.highlight, '0')
     }
-    assert.equal(await pill.evaluate((el) => el.getAnimations().length), 0)
-    assert.equal(await tabs.getAttribute('data-glass-traveling'), null)
-    assert.equal(
-      await selected.locator('[data-glass-highlight]').evaluate((el) => getComputedStyle(el).opacity),
-      '0',
-    )
   }
 
   await rest(0)
@@ -106,20 +159,15 @@ try {
   await page.waitForFunction(
     () => window.acknowledgeWindow && document.documentElement.hasAttribute('data-window-zoom'),
   )
-  await page.setViewportSize({ width: 870, height: 645 })
-  await page.waitForFunction(() => document.querySelector('.libraryTabs').offsetWidth < 100)
-  await page.waitForTimeout(100)
+  await resize(870, 645)
   await rest(1)
   await page.evaluate(() => {
     document.querySelector('.shell').style.removeProperty('transform')
     window.acknowledgeWindow({ changed: true })
   })
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-window-zoom'))
-  await page.waitForTimeout(1050)
-  await rest(1)
-  await page.setViewportSize({ width: 1180, height: 800 })
-  await page.waitForFunction(() => document.querySelector('.libraryTabs').offsetWidth > 100)
-  await page.waitForTimeout(100)
+  await rest(1, 1050)
+  await resize(1180, 800)
   await rest(1)
 
   // A blur may never be followed by a pointerup. A late release must not choose another row.
@@ -136,13 +184,7 @@ try {
   await page.mouse.move(...xy[1])
   await page.mouse.down()
   await page.mouse.move(...xy[5], { steps: 4 })
-  for (const width of [870, 1180, 870, 1180]) {
-    await page.setViewportSize({ width, height: 800 })
-    await page.waitForFunction(
-      (compact) => document.querySelector('.libraryTabs').offsetWidth < 100 === compact,
-      width === 870,
-    )
-  }
+  for (const width of [870, 1180, 870, 1180]) await resize(width, 800)
   await page.mouse.up()
   await rest(1)
 
@@ -156,8 +198,7 @@ try {
   await tabs.evaluate((root, offset) => {
     root.parentElement.scrollTop = offset
   }, scrolled[4][1] - scrolled[1][1])
-  await page.waitForTimeout(210)
-  const followed = await pill.boundingBox()
+  const followed = await duringDrag(210)
   assert(Math.abs(followed.y + followed.height / 2 - scrolled[1][1]) < 4)
   await page.mouse.up()
   await rest(4)
@@ -179,8 +220,7 @@ try {
   await page.mouse.move(...xy[1])
   await page.mouse.down()
   await page.mouse.move(...xy[6], { steps: 16 })
-  await page.waitForTimeout(190)
-  const moving = await pill.boundingBox()
+  const moving = await duringDrag(190)
   assert(Math.abs(moving.y + moving.height / 2 - xy[6][1]) < 4)
   const reads = await page.evaluate(() => window.rowReads)
   assert(reads <= xy.length * 3, 'Repeated option measurement on drag: ' + reads)
@@ -205,9 +245,11 @@ try {
     window.stretch.done = true
     return window.stretch
   })
-  assert(stretch.measured <= stretch.max, 'Cumulative stretch on reversal: ' + JSON.stringify(stretch))
-  await page.waitForTimeout(1100)
-  await rest(6)
+  assert(
+    stretch.measured > 0 && stretch.measured <= stretch.max,
+    'Invalid stretch on reversal: ' + JSON.stringify(stretch),
+  )
+  await rest(6, 1100)
   await selected.press('ArrowUp')
   await rest(5)
   await page.emulateMedia({ reducedMotion: 'reduce' })

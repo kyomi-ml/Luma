@@ -4,11 +4,16 @@ import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function installBridge() {
-  const language = location.search.slice(1)
+  const mode = location.search.slice(1)
+  // Keep hot-plug events and media actions isolated from the host machine.
+  Object.defineProperty(navigator, 'mediaDevices', { value: new EventTarget() })
+  Object.defineProperty(navigator, 'mediaSession', { value: undefined })
+  window.fixtureOutput = 'test'
   const state = {
-    volume: 0.7,
+    volume: mode === 'muted' ? 0 : 0.7,
+    beforeMute: 0.7,
     queue:
-      language === 'empty'
+      mode === 'empty'
         ? []
         : ['21', '22'].map((id) => ({
             id,
@@ -18,7 +23,7 @@ function installBridge() {
           })),
     position: 0,
     settings: {
-      language,
+      language: mode === 'en' ? 'en' : 'ru',
       sounds: false,
       updates: false,
       originals: false,
@@ -28,7 +33,7 @@ function installBridge() {
     },
   }
   window.commands = []
-  if (language === 'intro') {
+  if (mode === 'intro') {
     Object.defineProperty(window, 'speechSynthesis', {
       value: {
         speaking: true,
@@ -61,7 +66,8 @@ function installBridge() {
           case 'cloud':
             return { connected: false, local: [], cached: [] }
           case 'device':
-            return { id: 'test', name: 'Muted' }
+            if (!window.fixtureOutput) throw Error('Fixture output unavailable')
+            return { id: window.fixtureOutput, name: 'Muted' }
           case 'lyrics':
             return ''
           case 'stream':
@@ -80,7 +86,11 @@ function installBridge() {
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
-  args: ['--mute-audio', '--disable-background-networking'],
+  args: [
+    '--mute-audio',
+    '--disable-background-networking',
+    '--disable-features=HardwareMediaKeyHandling,GlobalMediaControls',
+  ],
 })
 try {
   const page = await browser.newPage({ viewport: { width: 870, height: 640 }, serviceWorkers: 'block' })
@@ -95,6 +105,12 @@ try {
   const menu = tools.getByRole('menu')
   const action = (name) => tools.locator('[data-player-tool="' + name + '"]')
   const button = (name) => tools.getByRole('button', { name, exact: true })
+  const volume = tools.getByRole('slider', { name: 'Громкость', exact: true })
+  const compactLabels = ['Ещё', 'Очередь', 'Звук']
+  const compactTools = compactLabels.reduce(
+    (row, name) => row.filter({ has: page.getByRole('button', { name, exact: true }) }),
+    page.locator('footer .tools.compactTools'),
+  )
   const focus = (selector) => page.waitForFunction((s) => document.activeElement.matches(s), selector)
   const key = (name) => page.keyboard.press(name)
   const width = (width) => page.setViewportSize({ width, height: 640 })
@@ -110,8 +126,18 @@ try {
   await start('ru')
   for (const w of [870, 980, 1050]) {
     await width(w)
+    // On a cold Windows runner, layout and accessibility can settle on
+    // different frames. Wait once for all named controls in the same row.
+    try {
+      await compactTools.waitFor({ timeout: 15000 })
+    } catch (error) {
+      const observed = await tools.getByRole('button').evaluateAll((nodes) => nodes.map((n) => n.ariaLabel))
+      throw new Error(`Compact footer at ${w}px: ${JSON.stringify({ observed, errors })}`, { cause: error })
+    }
     await more.waitFor()
-    for (const name of ['Ещё', 'Очередь', 'Звук']) await button(name).waitFor()
+    for (const name of compactLabels) assert.ok(await button(name).isVisible(), name + ' visible at ' + w)
+    assert.ok(await button('Звук').isEnabled(), 'Mute enabled at ' + w)
+    assert.ok(await volume.isVisible(), 'Volume visible at ' + w)
     assert.equal(await page.locator('footer .controls button:visible').count(), 5)
     assert.equal(await tools.getByRole('button').count(), 3)
     assert.ok(
@@ -186,7 +212,6 @@ try {
   await key('Control+k')
   await focus('input')
   await closed()
-  const volume = tools.getByRole('slider', { name: 'Громкость' })
   await volume.press('ArrowLeft')
   assert.equal(await volume.inputValue(), '0.69')
   await more.click()
@@ -237,6 +262,38 @@ try {
   console.log(
     'PASS footer at 870/980/1050/1051/1366, queue, info, lyrics, DJ, sleep, volume, source, track page, EQ and keyboard',
   )
+
+  // An unavailable output must pause playback without hiding mute. A new
+  // device must keep the mute until the user explicitly restores the level.
+  await start('muted')
+  const mute = button('Звук')
+  const play = page.locator('footer .mainPlay')
+  const changeOutput = async (id, status) => {
+    await page.evaluate((id) => {
+      window.fixtureOutput = id
+      navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+    }, id)
+    await page.locator('footer [data-transport="' + status + '"]').waitFor()
+    assert.equal(await play.getAttribute('aria-label'), 'Играть')
+    assert.equal(await volume.inputValue(), '0')
+    assert.ok(await mute.isVisible())
+    assert.ok(await mute.isEnabled())
+  }
+  await mute.waitFor()
+  assert.equal(await volume.inputValue(), '0')
+  await play.click()
+  await page.locator('footer .sourceInfo').waitFor()
+  await changeOutput('', 'blocked')
+  await mute.click()
+  assert.equal(await volume.inputValue(), '0.25')
+  await mute.click()
+  await changeOutput('replacement', 'device')
+  await page.locator('footer [data-transport="device"] button').click()
+  await page.locator('footer .sourceInfo').waitFor()
+  assert.equal(await volume.inputValue(), '0')
+  await mute.click()
+  assert.equal(await volume.inputValue(), '0.25')
+  console.log('PASS muted startup, output loss, replacement, manual resume and safe unmute')
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await start('en')

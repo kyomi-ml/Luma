@@ -363,7 +363,10 @@ export function widgetNetwork(
     const active = { controller, enabled, ticket }
     health = active
     active.work = Promise.all(
-      ['soundcloud.com', 'w.soundcloud.com', 'api.soundcloud.com', 'a-v2.sndcdn.com'].map(async (name) => {
+      // Check the hosts that bootstrap the actual frame, including its
+      // separate metadata API and script CDN. The library URL alone may work
+      // while the player itself is unable to render.
+      ['soundcloud.com', 'w.soundcloud.com', 'api-widget.soundcloud.com', 'widget.sndcdn.com'].map(async (name) => {
         try {
           const route = await routes.address(name, signal, enabled)
           return route.assisted ? 'backup' : 'direct'
