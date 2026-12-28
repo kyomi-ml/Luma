@@ -1,4 +1,4 @@
-# Облако Luma 3.2.2 для Windows
+# Облако Luma 3.2.3 для Windows
 
 [К началу проекта](../README.md) · [Сервис Luma](https://music.yukihoshi.online) · [Руководство для администратора](../cloud/README.md)
 

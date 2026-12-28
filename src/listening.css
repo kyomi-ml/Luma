@@ -8,6 +8,16 @@
     background: color-mix(in srgb, transparent var(--pane-strength), #151515);
     backdrop-filter: blur(var(--silver-haze)) grayscale(1) brightness(0.52);
   }
+  /* The monochrome shader draws the softened sidebar and the exposed fabric
+     in a single frame. A second backdrop read in WebView2 can leave tiles
+     from the previous frame visible behind stationary controls. Keep the
+     CSS path for local media, still images and unavailable/lost contexts. */
+  .shell[data-palette]:not([data-solid]):has(> .fabric > canvas[data-pane-ready])::before {
+    backdrop-filter: none;
+  }
+  .shell[data-palette] > .fabric:has(> canvas[data-pane-ready]) {
+    filter: none;
+  }
 }
 .focus.room {
   justify-content: flex-start;

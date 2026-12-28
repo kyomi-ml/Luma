@@ -89,7 +89,7 @@ import './desktop.css'
 import './noctlume.css'
 import { SilverSettings, ListeningRoom, Compare } from './ListeningRoom'
 import { AppearanceDialog, AppearanceSettings, useAppearance } from './Appearance.jsx'
-import { appearanceAttributes } from './appearance.mjs'
+import { appearanceAttributes, frostRadius } from './appearance.mjs'
 import { BackgroundLayer } from './BackgroundChoice'
 import { NewRelease, OutputStatus, ReleaseHighlights, StartupOffer, startupProgress } from './appearanceStartup'
 import { Home, Customize, defaultLayout, layoutOf } from './Home'
@@ -2500,7 +2500,7 @@ function App({ warning }) {
     >
       {look.custom
         ? <BackgroundLayer media={look.material.media} motion={fabricMotion && !effectiveEco} fail={look.material.fail} />
-        : <Fabric motion={fabricMotion && !settings.solid && !look.recovery.safe} eco={effectiveEco} />}
+        : <Fabric motion={fabricMotion && !settings.solid && !look.recovery.safe} eco={effectiveEco} haze={frostRadius(look.visual.frost)} />}
       <Ambience enabled={!settings.solid && settings.tint !== false} cover={now?.cover} />
       <Surface motion={motion && !settings.solid} />
       {titlebar}

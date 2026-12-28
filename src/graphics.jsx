@@ -76,6 +76,7 @@ function mount(canvas, kind, local, fallback) {
     motion,
     eco
   const fabric = kind === 'fabric'
+  let haze = 32
   const meter = kind === 'spectrum'
   const bins = new Uint8Array(meter ? 256 : 12)
   const shell = canvas.closest('.shell')
@@ -108,6 +109,7 @@ function mount(canvas, kind, local, fallback) {
     }
     // Let Liquid Glass wait for the GPU without creating another WebGL context
     // on the main thread while the browser is still starting its GPU process.
+    if (fabric) canvas.toggleAttribute('data-pane-ready', event === 'painted')
     if (fabric && (event === 'painted' || event === 'unavailable')) {
       canvas.dispatchEvent(new Event('fabric-ready', { bubbles: true }))
     }
@@ -148,6 +150,7 @@ function mount(canvas, kind, local, fallback) {
     const layout = { width, height }
     if (fabric) {
       layout.rail = panel('aside')
+      layout.haze = haze
       layout.dock = panel('footer')
     }
     scene?.update({ visible: true, motion, eco, playing, layout, resizing: resizeFrame !== null })
@@ -212,6 +215,7 @@ function mount(canvas, kind, local, fallback) {
   }
   return {
     configure(opts) {
+      if (fabric) haze = opts.haze
       playing = opts.playing
       motion = opts.motion
       eco = opts.eco
@@ -232,7 +236,7 @@ function mount(canvas, kind, local, fallback) {
   }
 }
 
-function Scene({ kind, playing, motion, eco, engine }) {
+function Scene({ kind, playing, motion, eco, engine, haze }) {
   const ref = useRef(),
     controller = useRef()
   // A transferred canvas cannot be reused when the host blocks the worker.
@@ -242,8 +246,8 @@ function Scene({ kind, playing, motion, eco, engine }) {
     return () => controller.current.dispose()
   }, [kind, local])
   useEffect(() => {
-    controller.current.configure({ playing, motion, eco, engine })
-  }, [kind, local, playing, motion, eco, engine])
+    controller.current.configure({ playing, motion, eco, engine, haze })
+  }, [kind, local, playing, motion, eco, engine, haze])
   const meter = kind === 'spectrum'
   return (
     <canvas
@@ -256,8 +260,8 @@ function Scene({ kind, playing, motion, eco, engine }) {
     />
   )
 }
-export function Fabric({ motion, eco }) {
-  return <div className="fabric">{motion && <Scene kind="fabric" motion eco={eco} />}</div>
+export function Fabric({ motion, eco, haze = 32 }) {
+  return <div className="fabric">{motion && <Scene kind="fabric" motion eco={eco} haze={haze} />}</div>
 }
 export function Wave(props) {
   return <Scene kind="wave" {...props} />

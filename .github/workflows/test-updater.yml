@@ -18,9 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.2.1 pins the retired repository URL. Test the Luma updater
-        # with a genuine registered 3.2.1 MSI for this one-time transition.
-        mode: [migration]
+        mode: [manual, auto]
     timeout-minutes: 40
     defaults:
       run:
@@ -47,12 +45,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v3.2.1 --repo kyomi-ml/Luma --pattern noctlume-3.2.1-x64.msi --dir release
+          gh release download v3.2.2 --repo kyomi-ml/Luma --pattern Luma-3.2.2-x64.msi --dir release
           if ($LASTEXITCODE) { throw 'Baseline download failed' }
-          if ((Get-FileHash release/noctlume-3.2.1-x64.msi).Hash -ne 'fda152e55965a29f57ee03cd045cf8c926928c5c1a2ddb35a634c6d74e851e92') {
+          if ((Get-FileHash release/Luma-3.2.2-x64.msi).Hash -ne '80a89ad8966d78c242fed18eb5b06a84787ff24fc68c4e9de96600419f22759e') {
             throw 'Unexpected baseline MSI'
           }
-      - name: Upgrade the registered player with Luma and verify uninstall
+      - name: Upgrade through the installed Luma 3.2.2 player and verify uninstall
         env:
           UPDATE_MODE: ${{ matrix.mode }}
           NOCTLUME_MSI_HASH: ${{ inputs.sha256 }}
@@ -64,63 +62,31 @@ jobs:
             if ($digest -notmatch '^[A-Fa-f0-9]{64}$') { throw 'Invalid checksum' }
           }
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $msi = (Resolve-Path release/noctlume-3.2.1-x64.msi).Path
+          $msi = (Resolve-Path release/Luma-3.2.2-x64.msi).Path
           $app = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI\noctlume.exe'
           $dataRoot = Join-Path $env:LOCALAPPDATA 'nosociety-music'
           $result = Join-Path $dataRoot 'updates/result'
-          $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'noctlume (MSI).lnk'
-          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume (MSI).lnk'
+          $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Luma.lnk'
+          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Luma.lnk'
+          $oldDesktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'noctlume (MSI).lnk'
+          $oldMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'noctlume (MSI).lnk'
           $key = 'HKCU:\Software\kyomi-ml\noctlume\MSI'
-          foreach ($path in @($app,$dataRoot,$desktop,$menu,$key)) {
+          foreach ($path in @($app,$dataRoot,$desktop,$menu,$oldDesktop,$oldMenu,$key)) {
             if (Test-Path -LiteralPath $path) { throw 'Expected an empty runner' }
           }
           $options = '/i "{0}" /qn /norestart STARTMENU_SHORTCUT=0 DESKTOP_SHORTCUT=1' -f $msi
           $before = Start-Process msiexec.exe -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
-          if ($before.ExitCode -or (Get-ItemPropertyValue $key Version) -ne '3.2.1' -or
-              (Get-FileHash -LiteralPath $app).Hash -ne 'fe843ba05ff0ab79cbe2812e98bd0c081602e8edf1306a0b8903f3a8564908a6') {
-            throw 'Invalid installed 3.2.1 player'
+          if ($before.ExitCode -or (Get-ItemPropertyValue $key Version) -ne '3.2.2' -or
+              (Get-FileHash -LiteralPath $app).Hash -ne 'd0573df7f33d8c7c129cf9bfcde0ce0ee2e18f173ffb65f1a0f24759e8156c25') {
+            throw 'Invalid installed 3.2.2 player'
           }
           if (!(Test-Path $desktop) -or (Test-Path $menu)) { throw 'Unexpected baseline shortcuts' }
-          if ($env:UPDATE_MODE -eq 'migration') {
-            $profileId = 'installer-' + [Guid]::NewGuid().ToString('N')
-            pwsh -NoProfile -File scripts/check-installed-ui.ps1 -Exe $app -Version 3.2.1 -Profile $profileId -Phase first
-            if ($LASTEXITCODE) { throw 'Baseline UI failed' }
-            $env:NOSOCIETY_PORTABLE = $app
-            $env:NOCTLUME_TEST_BASELINE = '3.2.1'
-            $env:NOCTLUME_UPDATER_CI = 'registered-msi'
-            # The UI smoke test uses an isolated profile. Set up the empty
-            # per-user data root that a normal first launch would create.
-            New-Item -ItemType Directory -Path $dataRoot | Out-Null
-            New-Item -ItemType Directory -Force dist | Out-Null
-            Copy-Item -LiteralPath index.html -Destination dist
-            cargo test --manifest-path src-tauri/Cargo.toml --locked --bin noctlume -- updater::tests::live_msi_upgrade --ignored --exact --nocapture
-            if ($LASTEXITCODE) { throw 'Native update failed' }
-            $limit = [DateTime]::UtcNow.AddMinutes(3)
-            # The parent records "installer" before handing off to the helper.
-            # Only the helper's atomic replacement confirms the new registration.
-            $receipt = ''
-            do {
-              Start-Sleep -Milliseconds 500
-              if (Test-Path -LiteralPath $result) {
-                $stream = [IO.File]::Open($result, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
-                $reader = [IO.StreamReader]::new($stream)
-                try { $receipt = $reader.ReadToEnd() } finally { $reader.Dispose() }
-              }
-            } while (($receipt -eq '' -or $receipt -ceq "$version installer") -and [DateTime]::UtcNow -lt $limit)
-            if ($receipt -cne "$version ok") { throw 'Missing or invalid install receipt' }
-            pwsh -NoProfile -File scripts/check-installed-ui.ps1 -Exe $app -Version $version -Profile $profileId -Phase upgrade
-            if ($LASTEXITCODE) { throw 'Upgraded UI failed' }
-            $dataRoot = Join-Path $PWD ".cache/v05/qa-$profileId/nosociety-music"
-          } else {
-            pwsh -NoProfile -File scripts/check-live-update.ps1
-            if ($LASTEXITCODE) { throw 'Installed player update failed' }
-            if (Test-Path $result) { throw 'Updated player did not consume the installation result' }
-          }
+          pwsh -NoProfile -File scripts/check-live-update.ps1
+          if ($LASTEXITCODE) { throw 'Installed player update failed' }
+          if (Test-Path $result) { throw 'Updated player did not consume the installation result' }
           if ((Get-ItemPropertyValue $key Version) -ne $version -or
               (Get-FileHash -LiteralPath $app).Hash -ne $env:PAYLOAD_SHA256) { throw 'Incorrect installed version or hash' }
-          if ((Test-Path $desktop) -or (Test-Path $menu)) { throw 'Legacy shortcut remains' }
-          $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Luma.lnk'
-          $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Luma.lnk'
+          if ((Test-Path $oldDesktop) -or (Test-Path $oldMenu)) { throw 'Legacy shortcut remains' }
           if (!(Test-Path $desktop) -or (Test-Path $menu)) { throw 'Shortcut choice changed' }
           if (Get-ChildItem (Split-Path $result) -File | Where-Object Extension -In '.part','.msi') { throw 'Residual download' }
           $installer = New-Object -ComObject WindowsInstaller.Installer
@@ -133,4 +99,4 @@ jobs:
           foreach ($db in 'device.sqlite3','profile-1.sqlite3') {
             if (!(Test-Path -LiteralPath (Join-Path $dataRoot "profile\v6\$db"))) { throw 'Uninstall removed the profile' }
           }
-          Write-Output "PASS 3.2.1 to $version via $env:UPDATE_MODE, checksums, desktop-only shortcut and uninstall"
+          Write-Output "PASS 3.2.2 to $version via $env:UPDATE_MODE UI, checksums, desktop-only shortcut and uninstall"

@@ -1,12 +1,12 @@
 # Luma with a local WinGet manifest
 
-For **3.2.2**, [install the MSI](../README.en.md) or generate a local manifest from the verified MSI as shown below. The [archived manifest set](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) and its [checksum](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/SHA256SUMS.txt) apply only to version 3.0.0.
+For **3.2.3**, [install the MSI](../README.en.md) or generate a local manifest from the verified MSI as shown below. The [archived manifest set](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) and its [checksum](https://github.com/kyomi-ml/Luma/releases/download/v3.0.0/SHA256SUMS.txt) apply only to version 3.0.0.
 
 [Русский](WINGET.md) · [Installers and repair in Russian](README.md) · [GitHub releases](https://github.com/kyomi-ml/Luma/releases)
 
 The MSI targets Windows x64 and installs for the current user. The local package ID is `kyomi-ml.noctlume`. Generating a manifest does not submit a package to the Microsoft community repository.
 
-For a first installation or an upgrade from noctlume, download `Luma-3.2.2-x64.msi` and run it under the same Windows account. Older versions of noctlume cannot install this release automatically because the repository name changed. The player requires Microsoft Edge WebView2 Runtime. WinGet validation does not check this external dependency. Before updating, make a profile backup and exit the player, including the tray instance.
+In Luma 3.2.2, use **Settings → Storage → Check for updates**. For a first installation or an upgrade from noctlume, download `Luma-3.2.3-x64.msi` and run it under the same Windows account. Older versions of noctlume cannot install this release automatically because the repository name changed. The player requires Microsoft Edge WebView2 Runtime. WinGet validation does not check this external dependency. Before updating, make a profile backup and exit the player, including the tray instance.
 
 ## Validate a prepared set
 
@@ -22,10 +22,10 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 
 ## Generate a set from an MSI
 
-Use PowerShell 7, an existing WinGet installation and the source tree containing the [generator](../scripts/build-winget.ps1). Place the downloaded MSI in the repository's `release` directory and keep its original name. Open PowerShell in the repository root. This example uses the 3.2.2 MSI. Change `$Version` to the exact version of your MSI. The generator reads Windows Installer metadata without running the installer. The following commands fetch only the checksum list from GitHub.
+Use PowerShell 7, an existing WinGet installation and the source tree containing the [generator](../scripts/build-winget.ps1). Place the downloaded MSI in the repository's `release` directory and keep its original name. Open PowerShell in the repository root. This example uses the 3.2.3 MSI. Change `$Version` to the exact version of your MSI. The generator reads Windows Installer metadata without running the installer. The following commands fetch only the checksum list from GitHub.
 
 ```powershell
-$Version = '3.2.2'
+$Version = '3.2.3'
 $Asset = "Luma-$Version-x64.msi"
 $Base = "https://github.com/kyomi-ml/Luma/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content

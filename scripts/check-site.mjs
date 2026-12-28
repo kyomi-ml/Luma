@@ -15,6 +15,8 @@ const live = process.argv.includes('--live')
 const host = live ? 'https://music.yukihoshi.online' : 'https://luma.invalid'
 const repo = 'https://github.com/kyomi-ml/Luma'
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version
+// The tour, screenshots and icon were published with 3.2.2.
+const mediaVersion = '3.2.2'
 const errors = []
 const files = new Map()
 
@@ -77,7 +79,7 @@ async function checkPage(page, width, language) {
   assert.equal(await page.locator('video').getAttribute('poster'), image)
   assert.equal(await page.locator('.explore .window').getAttribute('href'), '/home-322.jpg')
   assert.equal(await page.locator('.explore img').getAttribute('src'), '/home-322.jpg')
-  const icon = '/icon.png?v=' + version.replaceAll('.', '')
+  const icon = '/icon.png?v=' + mediaVersion.replaceAll('.', '')
   assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), icon)
   assert.equal(await page.locator('.brand img').getAttribute('src'), icon)
   assert(await page.locator('.brand img').evaluate(async (img) => {
@@ -96,13 +98,19 @@ async function checkPage(page, width, language) {
   assert.equal(await page.locator('.brand').innerText(), 'Luma')
   assert.match(await page.title(), /^Luma /)
   assert((await page.locator('meta[property="og:title"]').getAttribute('content')).startsWith('Luma ' + version))
-  assert.equal(await page.locator('#film-title').textContent(), 'Luma ' + version + (english
+  assert.equal(await page.locator('#film-title').textContent(), 'Luma ' + mediaVersion + (english
     ? ' · 30 seconds with sound' : ' · 30 секунд со звуком'))
   assert.equal(await page.locator('video').getAttribute('src'), '/preview-322.mp4')
   assert.equal(await page.locator('a.watch').getAttribute('href'), '/preview-322.mp4')
   assert.equal(await page.locator('video a').getAttribute('href'), '/preview-322.mp4')
   assert.equal(await page.locator('details').count(), 5)
+  assert.equal(await page.locator('.eyebrow').innerText(), 'Windows x64 · ' + version)
   const migration = await page.locator('details').first().textContent()
+  assert(migration.includes('Luma ' + version))
+  assert.match(migration, english ? /flicker behind the glass sidebar/ : /мерцание под стеклом боковой панели/)
+  assert.match(migration, english
+    ? /Luma 3\.2\.2.*Settings → Storage → Check for updates/
+    : /Luma 3\.2\.2.*Настройки → Хранилище → Проверить обновления/)
   assert.match(migration, english ? /noctlume.*run the MSI over your existing installation/ : /noctlume.*запустите MSI поверх прежней установки/)
   assert.match(migration, english ? /cannot update automatically/ : /не могут обновиться автоматически/)
   assert.match(await page.locator('.intro').innerText(), /Ctrl\+K/)
@@ -116,7 +124,7 @@ async function checkPage(page, width, language) {
   assert.match(uploads, english ? /Existing playlists keep their names/ : /плейлисты сохраняют свои названия/)
   assert.equal(await page.locator('a[href$="FEATURES-320.md"]').getAttribute('href'), repo + '/blob/v' + version + '/docs/FEATURES-320.md')
   assert.equal(await page.locator('details code').textContent(), '%LOCALAPPDATA%\\Programs\\noctlume MSI\\noctlume.exe')
-  assert.equal(await page.locator('.film-fallback a').getAttribute('href'), repo + '/releases/download/v' + version + '/preview.mp4')
+  assert.equal(await page.locator('.film-fallback a').getAttribute('href'), repo + '/releases/download/v' + mediaVersion + '/preview.mp4')
   if (english) {
     const labels = await page.evaluate(() => [
       document.title,

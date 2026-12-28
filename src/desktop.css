@@ -218,8 +218,12 @@ aside .libraryTabs [aria-checked='true'] {
 }
 aside .playlists {
   padding: 10px 3px 0 12px;
-  border-color: var(--hair);
   margin: 12px 0 3px;
+}
+/* Keep the existing spacing without a full-width seam over the moving light. */
+aside .playlists,
+aside .bottom .profile {
+  border-top-color: transparent;
 }
 aside .playlists small {
   font-size: 12px;

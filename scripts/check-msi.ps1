@@ -167,7 +167,7 @@ function Assert-Installation([bool] $StartMenu = $true, [bool] $OnDesktop = $fal
     Assert-Link 'StartMenu' $menu $StartMenu
     Assert-Link 'Desktop' $desktop $OnDesktop
     foreach ($runKey in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce')) {
-        if ((Test-Path -LiteralPath $runKey) -and ((Get-Item -LiteralPath $runKey).GetValueNames() -match 'noctlume')) {
+        if ((Test-Path -LiteralPath $runKey) -and ((Get-Item -LiteralPath $runKey).GetValueNames() -match 'noctlume|^Luma\b')) {
             throw 'Unexpected startup registration.'
         }
     }
@@ -219,6 +219,7 @@ if ($Previous) {
         'noctlume-3.1.1-x64.msi' = @('3.1.1', '719a304aaf1735486b74b8cc1da34beff285c64078f7b4aba993b60422a2fe20', '804575ef4f6385a0d8be5bb06267b07467f58bcc1e016690737119d054ca4aab')
         'noctlume-3.2.0-x64.msi' = @('3.2.0', 'c7e34f0954d4a4481845cfca102b17df0384ec5aa5e834ac50e5244a49b5bea6', 'eafd26a87b46cae32fbbff270d2da007584f9e7d0616fa0afd349d773c6f00f3')
         'noctlume-3.2.1-x64.msi' = @('3.2.1', 'fda152e55965a29f57ee03cd045cf8c926928c5c1a2ddb35a634c6d74e851e92', 'fe843ba05ff0ab79cbe2812e98bd0c081602e8edf1306a0b8903f3a8564908a6')
+        'Luma-3.2.2-x64.msi' = @('3.2.2', '80a89ad8966d78c242fed18eb5b06a84787ff24fc68c4e9de96600419f22759e', 'd0573df7f33d8c7c129cf9bfcde0ce0ee2e18f173ffb65f1a0f24759e8156c25')
     }
     $base = $known[$prior.Name]
     if (!$base -or [version]$version -le [version]$base[0] -or (Get-FileHash -LiteralPath $prior.FullName).Hash -ine $base[1]) {
@@ -235,14 +236,20 @@ if ($Previous) {
         Write-Output 'PASS 3.0.1 saved the desktop-only choice before upgrade'
     } else {
         Invoke-MsiCheck i $prior.FullName
-        Assert-Absent @($oldDesktop, $menu, $desktop)
-        if (!(Test-Path -LiteralPath $oldMenu -PathType Leaf)) { throw 'Missing original Start menu shortcut.' }
+        if ([version]$base[0] -ge [version]'3.2.2') {
+            Assert-Absent @($oldMenu, $oldDesktop)
+            Assert-Link 'StartMenu' $menu $true
+            Assert-Link 'Desktop' $desktop $false
+        } else {
+            Assert-Absent @($oldDesktop, $menu, $desktop)
+            if (!(Test-Path -LiteralPath $oldMenu -PathType Leaf)) { throw 'Missing original Start menu shortcut.' }
+        }
     }
     if ((Get-FileHash -LiteralPath $app).Hash -ine $base[2]) {
         throw 'Previous player differs from its pinned SHA-256.'
     }
     Test-InstalledPlayer first $base[0]
-    if ($CheckPlayer -and $base[0] -cin '3.2.0','3.2.1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted') {
+    if ($CheckPlayer -and $base[0] -cin '3.2.0','3.2.1','3.2.2' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted') {
         $wizardCheck = Join-Path $PSScriptRoot 'check-msi-wizard.ps1'
         & $wizardCheck -Path $msi.FullName -ExpectedState kept -OldVersion $base[0]
         if ((Get-FileHash -LiteralPath $app).Hash -ine $base[2]) { throw 'Inspection changed the previous player.' }

@@ -4,7 +4,8 @@
   pointer-events: none;
   z-index: -2;
   background: radial-gradient(ellipse at 68% 28%, var(--tone), transparent 72%);
-  mix-blend-mode: screen;
+  /* The ambience source is white. Normal alpha blending gives the same
+     highlight without taking another snapshot of the moving fabric. */
   transition: opacity 0.75s;
 }
 .sharedLens {

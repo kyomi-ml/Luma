@@ -257,11 +257,13 @@ async function check(browser, mode) {
       assert(radial[0] < 6 && radial[1] > 245 && radial[2] < 6, 'Reflection lost its radial falloff')
       await page.locator('.wave[hidden]').waitFor({ state: 'attached' })
       await page.waitForFunction(() => fabricReady === 1)
+      assert.equal(await page.locator('.fabric canvas[data-pane-ready]').count(), 0)
       assert.deepEqual(errors, [])
       console.log('PASS unavailable WebGL fallback')
       return
     }
     await page.waitForFunction(() => snapshot('.fabric canvas') > 100 && snapshot('.wave') > 100)
+    await page.locator('.fabric canvas[data-pane-ready]').waitFor()
     assert.equal(await page.evaluate(() => fabricReady), 1)
     await page.waitForTimeout(140)
     if (mode === 'worker') assert.equal(page.workers().length, 3, 'A graphics worker was not started')

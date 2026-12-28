@@ -4,6 +4,7 @@ import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function bridge() {
+  document.addEventListener('fabric-ready', () => { window.fabricSettled = true }, { once: true })
   const account = { uid: '123', name: 'Test' }
   const state = { settings: { language: 'ru', sounds: false, updates: false }, volume: 0 }
   window.__TAURI__ = {
@@ -95,7 +96,58 @@ try {
           return [brush.getImageData(0, 0, 1, 1).data[3], style.backgroundImage, style.backdropFilter !== 'none']
         })
     })
-  assert.deepEqual(await glass(), [[0, 'none', true], [0, 'none', true]])
+  // An active WebGL frame already includes rail frosting. The CSS fallback
+  // must return if that surface goes away, while the footer stays independent.
+  await page.waitForFunction(() => window.fabricSettled)
+  const ready = await page.locator('.fabric canvas[data-pane-ready]').count()
+  assert.deepEqual(await glass(), [[0, 'none', !ready], [0, 'none', true]])
+  if (ready) {
+    const canvas = page.locator('.fabric canvas')
+    await canvas.evaluate((el) => el.removeAttribute('data-pane-ready'))
+    assert.deepEqual(await glass(), [[0, 'none', true], [0, 'none', true]])
+    await canvas.evaluate((el) => el.toggleAttribute('data-pane-ready', true))
+    assert.deepEqual(await glass(), [[0, 'none', false], [0, 'none', true]])
+  }
+  // Sample a clear strip across the final tab, playlists, settings and
+  // profile. The cursor stays parked outside the sidebar past the 900 ms
+  // idle threshold. Do not mask out former one-pixel divider positions.
+  const bottomTab = await items.last().boundingBox()
+  const account = await profile.boundingBox()
+  const strip = {
+    x: Math.floor(account.x + account.width - 53),
+    y: Math.round(bottomTab.y),
+    width: 23,
+    height: Math.floor(account.y + account.height - bottomTab.y - 5),
+  }
+  await page.waitForTimeout(1100)
+  let worst = 0
+  for (let frame = 0; frame < 12; frame++) {
+    const pixels = await page.screenshot({ clip: strip })
+    const jump = await page.evaluate(async (source) => {
+      const img = new Image()
+      img.src = 'data:image/png;base64,' + source
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      const w = canvas.width = img.width
+      const h = canvas.height = img.height
+      const ctx = canvas.getContext('2d')
+      ctx.drawImage(img, 0, 0)
+      const data = ctx.getImageData(0, 0, w, h).data
+      let step = 0
+      let last
+      for (let row = 0; row < h; row++) {
+        let sum = 0
+        for (let x = 0; x < w; x++) sum += data[(row * w + x) * 4]
+        if (row) step = Math.max(step, Math.abs(sum - last) / w)
+        last = sum
+      }
+      return step
+    }, pixels.toString('base64'))
+    worst = Math.max(worst, jump)
+    await page.waitForTimeout(70)
+  }
+  assert(worst < 6, 'Horizontal seam across idle sidebar: ' + worst.toFixed(2))
+  console.log('PASS stationary cursor, maximum adjacent row change', worst.toFixed(2))
   const media = await page.context().newCDPSession(page)
   await media.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
   assert.deepEqual(await glass(), [[255, 'none', false], [255, 'none', false]])

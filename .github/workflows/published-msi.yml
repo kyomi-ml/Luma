@@ -27,6 +27,7 @@ jobs:
           - { mode: player, baseline: '3.1.1' }
           - { mode: player, baseline: '3.2.0' }
           - { mode: player, baseline: '3.2.1' }
+          - { mode: player, baseline: '3.2.2' }
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:
@@ -73,8 +74,11 @@ jobs:
           }
           $base = '${{ matrix.baseline }}'
           if ($base -ne 'clean') {
-            gh release download "v$base" --pattern "noctlume-$base-x64.msi" --dir release
+            $brand = if ([version]$base -ge [version]'3.2.2') { 'Luma' } else { 'noctlume' }
+            $previous = "$brand-$base-x64.msi"
+            gh release download "v$base" --pattern $previous --dir release
             if ($LASTEXITCODE) { throw 'Missing upgrade baseline' }
+            "PREVIOUS_MSI=release/$previous" >> $env:GITHUB_ENV
           }
           "APP_VERSION=$v" >> $env:GITHUB_ENV
           "APP_HASH=$env:APP_HASH" >> $env:GITHUB_ENV
@@ -91,7 +95,7 @@ jobs:
           $v = $env:APP_VERSION
           $options = @{}
           $base = '${{ matrix.baseline }}'
-          if ($base -ne 'clean') { $options.Previous = "release/noctlume-$base-x64.msi" }
+          if ($base -ne 'clean') { $options.Previous = (Resolve-Path -LiteralPath $env:PREVIOUS_MSI).Path }
           if ('${{ matrix.mode }}' -eq 'installer') { $options.CheckWizard = $true }
           if ('${{ matrix.mode }}' -eq 'player') {
             $options.CheckPlayer = $true
@@ -113,7 +117,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Save verified recovery dialog screenshots
-        if: always() && (matrix.baseline == '3.2.0' || matrix.baseline == '3.2.1')
+        if: always() && (matrix.baseline == '3.2.0' || matrix.baseline == '3.2.1' || matrix.baseline == '3.2.2')
         uses: actions/upload-artifact@v4
         with:
           name: noctlume-msi-recovery-${{ matrix.baseline }}

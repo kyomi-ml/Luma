@@ -4,6 +4,7 @@ export const palettes = ['black', 'graphite', 'silver']
 export const densities = ['compact', 'regular', 'relaxed']
 export const scales = [100, 115, 130, 150]
 const limit = (value, fallback) => (Number.isInteger(value) && value >= 0 && value <= 100 ? value : fallback)
+export const frostRadius = (frost) => 12 + limit(frost, 50) * 0.4
 
 // Keep visual settings explicitly allowlisted. Paths, blobs, profile names,
 // playback preferences and account information never enter a theme file.
@@ -92,7 +93,7 @@ export function appearanceAttributes(look, material = null) {
       '--pane-strength': glass + '%',
       '--silver-shine': (0.018 + 0.00105 * glass) * (0.35 + shimmer * 0.013),
       '--silver-grain': grain * 0.0015,
-      '--silver-haze': 12 + frost * 0.4 + 'px',
+      '--silver-haze': frostRadius(frost) + 'px',
       '--silver-rim': 0.04 + shimmer * 0.002,
       '--material-luminance': tone ? tone.shade : undefined,
       '--material-ink': tone?.ink,

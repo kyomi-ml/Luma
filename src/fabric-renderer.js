@@ -10,21 +10,31 @@ uniform vec2 resolution;
 uniform vec2 cursor;
 uniform vec2 viewport;
 uniform vec4 rail, dock;
+uniform float haze;
 
-// Distance to a rounded rectangle in CSS pixels. Bend the underlying fabric only inside the rim.
-vec3 lens(vec2 pixel, vec4 box, float radius) {
+// The signed distance in CSS pixels drives both refraction and frosting.
+// The two masks must follow the same corners through zoom and resize.
+vec4 lens(vec2 pixel, vec4 box, float radius) {
+  if (box.z <= 0. || box.w <= 0.) return vec4(0.);
   vec2 p = pixel - box.xy;
   vec2 q = abs(p) - box.zw + radius;
   vec2 corner = max(q,0.);
   float d = length(corner) + min(max(q.x,q.y),0.) - radius;
-  if (d>=0. || d< -24.) return vec3(0.);
+  float inside = 1. - smoothstep(-1.6,1.6,d);
+  if (d>=0. || d< -24.) return vec4(0.,0.,0.,inside);
   vec2 normal = sign(p) * (length(corner) > .001 ? normalize(corner) :
     (q.x>q.y ? vec2(1.,0.) : vec2(0.,1.)));
   float edge = smoothstep(-24.,0.,d);
   float reflection = pow(abs(dot(normal,normalize(vec2(-.52,.88)))),4.);
   float glint = (.16+.58*reflection)*smoothstep(-5.,0.,d)
                + .10 * edge * reflection;
-  return vec3(normal*edge*36.,glint) * smoothstep(0.,3.4,-d);
+  return vec4(vec3(normal*edge*36.,glint) * smoothstep(0.,3.4,-d),inside);
+}
+// Broaden each light band by its blur radius and conserve its integrated
+// brightness. This avoids an offscreen blur pass and any frame history.
+float band(float distanceToFold, float width, float spread) {
+  float soft = sqrt(width*width + spread*spread);
+  return (width / soft) * (1. - smoothstep(0., soft, distanceToFold));
 }
 uniform float time;
 uniform float presence;
@@ -33,7 +43,9 @@ out vec4 color;
 void main() {
   vec2 uv = gl_FragCoord.xy / resolution;
   vec2 pixel = uv*viewport;
-  vec3 bend = lens(pixel,rail,22.)+lens(pixel,dock,20.);
+  vec4 side = lens(pixel,rail,22.);
+  vec3 bend = side.xyz + lens(pixel,dock,20.).xyz;
+  float pane = side.w;
   uv -= bend.xy/viewport;
   vec2 aspect = vec2(resolution.x / resolution.y, 1.0);
   vec2 p = (uv - .5) * aspect;
@@ -65,10 +77,14 @@ void main() {
   float fold = sweep + .086 * cos(5. * q.x + .46 * t);
   float crest = abs(fold - .107);
   float echo = abs(fold + .175);
-  silver += .17 * (1. - smoothstep(.0, .068, crest))
-          + .13 * (1. - smoothstep(.0, .016, crest))
-          + .15 * (1. - smoothstep(.0, .05, echo));
-  silver += bend.z;
+  // Widths above are in normalized screen coordinates. A smoothstep band
+  // has variance 2/15 of its squared half-width.
+  float spread = pane * 2.74 * haze / viewport.y;
+  silver += .17 * band(crest,.068,spread)
+          + .13 * band(crest,.016,spread)
+          + .15 * band(echo,.05,spread);
+  silver += bend.z * mix(1.,.16,pane);
+  silver *= mix(1.,.52,pane);
   // Dither only lit pixels to soften 8-bit gradient steps.
   float noise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711, .005837)))) - .5;
   color = vec4(vec3(silver + noise/255. * smoothstep(0., .012, silver)), 1.);
@@ -108,6 +124,7 @@ export function createFabricRenderer(canvas) {
   const rail = gl.getUniformLocation(program, "rail");
   const dock = gl.getUniformLocation(program, "dock");
   const hover = gl.getUniformLocation(program, "presence");
+  const blur = gl.getUniformLocation(program, "haze");
   return {
     dispose() { gl.deleteProgram(program); },
     resize(width, height, layout) {
@@ -118,6 +135,7 @@ export function createFabricRenderer(canvas) {
       gl.uniform2f(viewport, layout.width, layout.height);
       gl.uniform4fv(rail, layout.rail);
       gl.uniform4fv(dock, layout.dock);
+      gl.uniform1f(blur, layout.haze);
     },
     draw(x, y, elapsed, presence) {
       gl.uniform2f(point, x, y);

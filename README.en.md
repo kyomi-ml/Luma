@@ -6,7 +6,7 @@
 
 **A Windows music player that starts with your music folder.**
 
-[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-3.2.2-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi)
+[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-3.2.3-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/Luma/releases/download/v3.2.3/Luma-3.2.3-x64.msi)
 [![Watch the video](https://img.shields.io/badge/Watch_the_tour-30_seconds-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-322.mp4)
 
 [Русский](README.md) · [Website](https://music.yukihoshi.online) · [What’s new](CHANGELOG.md) · [Guide](docs/GUIDE.md) · [All releases](https://github.com/kyomi-ml/Luma/releases)
@@ -19,7 +19,9 @@ Add your recordings, choose your start screen and pick up at the exact second yo
 
 ## Install on Windows x64
 
-The [MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+The [MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.2.3/Luma-3.2.3-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+
+**Luma 3.2.3** renders the sidebar glass and moving background together and removes the hard lines below My files and above the profile. In Luma 3.2.2, go to **Settings → Storage → Check for updates**.
 
 **Upgrading from noctlume?** Back up your profile, quit the player and run the new MSI over your existing installation. Older versions check the repository name, so they cannot install Luma automatically. Your library and settings stay in place. [Installation and repair](installer/README.md) · [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
@@ -31,7 +33,7 @@ The [MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x
 - **Listen on your other devices.** Open **Settings → Account → My files in Yandex Music** and upload your recordings to a private playlist. The original files stay on your computer.
 - **Tune your headphones.** Compare two sound profiles at the same point in a track. Assign your preferred profile to an output.
 
-[What changed in 3.2.2](docs/WHATS-NEW-322.en.md) · [Feature index and limitations in Russian](docs/FEATURES-320.md)
+[What changed in 3.2.3](docs/WHATS-NEW-323.en.md) · [Feature index and limitations in Russian](docs/FEATURES-320.md)
 
 ## Find music for what you’re doing
 
@@ -48,7 +50,7 @@ Open **Sense** on Home, choose an activity and set a duration. The player builds
 
 **Window controls** · Press **F11** or click the green button for full screen. Minimize to the taskbar, come back and exit full screen to return to your original window size. Sidebar navigation, the spinning record and the seek wave now move more smoothly.
 
-**Future Luma updates** · Go to **Settings → Storage → Check for updates → Download update → Install and restart**. You can also enable automatic installation on exit.
+**Luma updates** · Go to **Settings → Storage → Check for updates → Download update → Install and restart**. You can also enable automatic installation on exit.
 
 [Widget examples](docs/WIDGETS.en.md) · [MSI updates and repair](installer/README.md) · [Change log](CHANGELOG.md)
 
@@ -71,7 +73,7 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 ## First launch
 
-1. **[Download Luma-3.2.2-x64.msi](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/Luma-3.2.2-x64.msi)**, run the installer and open **Luma** from Start if you kept that shortcut. You’ll need Microsoft Edge WebView2.
+1. **[Download Luma-3.2.3-x64.msi](https://github.com/kyomi-ml/Luma/releases/download/v3.2.3/Luma-3.2.3-x64.msi)**, run the installer and open **Luma** from Start if you kept that shortcut. You’ll need Microsoft Edge WebView2.
 2. The app starts in Russian. Choose **Настройки → Интерфейс → Язык интерфейса → English**. English is in beta. Some messages and system dialogs may still appear in Russian. Sense accepts English and Russian queries in either interface language. You can also use its preset buttons.
 3. Open **My files → Add folder**. Review the tracks the player found and confirm the import. A folder with one album is a good starting point.
 4. Click the cover in the list. Then click the track title at the bottom and select **Artwork**, **Vinyl** or **Lyrics**. Press `Esc` to return to the list.
@@ -79,10 +81,10 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 > Back up your profile in Storage before upgrading. For compatibility with earlier versions, Luma still runs as `noctlume.exe` in Task Manager. Your profiles stay in `%LOCALAPPDATA%\nosociety-music` after you uninstall the app.
 
-The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v3.2.2/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
+The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v3.2.3/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
 
 ```powershell
-Get-FileHash .\Luma-3.2.2-x64.msi -Algorithm SHA256
+Get-FileHash .\Luma-3.2.3-x64.msi -Algorithm SHA256
 ```
 
 ## Things to try
@@ -119,7 +121,7 @@ Get-FileHash .\Luma-3.2.2-x64.msi -Algorithm SHA256
 
 **Luma Cloud.** An invitation and a Yandex ID let you share playlists, the queue and playback position between PCs. Existing copies stay available. This client no longer sends new audio files to the Luma server. [Cloud features and limits](docs/CLOUD.md).
 
-**Platforms.** Version 3.2.2 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
+**Platforms.** Version 3.2.3 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
 
 ## License
 
