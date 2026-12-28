@@ -1,34 +1,42 @@
-name: Сборка MSI из исходников
+name: Проверка сайта и публичной загрузки Luma
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  installer:
+  public:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 866ba1ebadaab9676e33cc122700669d6a52a9b9
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.0'
-          cache: npm
       - run: npm.cmd ci --ignore-scripts
-      - run: pwsh -NoProfile -File ./scripts/build.ps1
-      - name: Verify the generated MSI on an isolated machine
+      - name: Verify the live public website, video and service over HTTPS
         run: |
-          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $digest = (Get-FileHash "release/noctlume-$v-Portable.exe").Hash
-          ./scripts/check-msi.ps1 -Path "release/Luma-$v-x64.msi" -ExpectedSha256 $digest
-      - uses: actions/upload-artifact@v4
-        with:
-          name: noctlume-msi
-          path: release/Luma-*-x64.msi
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $base='https://music.yukihoshi.online'
+          $web=@('--silent','--show-error','--fail','--max-time','35','--connect-timeout','8','--retry','2')
+          $health=curl.exe @web "$base/healthz" |ConvertFrom-Json
+          if ($health.ok -ne $true) {throw 'Expected service health'}
+          $code=curl.exe --silent --max-time 10 --output NUL --write-out '%{http_code}' "$base/api/v1/me"
+          if ($code -ne 401) {throw 'Expected account protection'}
+          $range=curl.exe @web --range 0-127 --output NUL --write-out '%{http_code} %{size_download}' "$base/preview-322.mp4"
+          if ($range -ne '206 128') {throw 'MP4 range request failed'}
+          curl.exe @web --output "$env:RUNNER_TEMP/tour.mp4" "$base/preview-322.mp4"
+          if ((Get-FileHash "$env:RUNNER_TEMP/tour.mp4").Hash -ne '5acf8085b841ac52b9dc5cee23fbeba32d71dfb3ed67131144f96cafd82e5fef') {throw 'Stale video'}
+          Write-Output 'PASS public TLS, health, anonymous access denied, MP4 byte ranges and SHA-256'
+          node scripts/check-site.mjs --live
+      - name: Use a signed-out browser to follow the README and verify the full MSI
+        if: always()
+        run: node scripts/check-github-download.mjs 3.2.2 80a89ad8966d78c242fed18eb5b06a84787ff24fc68c4e9de96600419f22759e
+      - name: Inspect the downloaded package
+        run: ./scripts/check-msi-layout.ps1 -Path .cache/public-msi/3.2.2/Luma-3.2.2-x64.msi
