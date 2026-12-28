@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { createListSession } from '../src/listSession.mjs'
 import { createWriter } from '../src/storage.mjs'
+import { playlistProgress, playlistSource } from '../src/playlistProgress.mjs'
+import { documentSource } from '../src/playlistWorker.mjs'
+import { planPlaylists } from '../desktop/playlist-sync.mjs'
 
 const before = { id: 'existing', shared: true, tracks: [] }
 const created = { id: 'new', shared: false, tracks: [{ id: 'a', version: 'Live' }, { id: 'a', version: 'Live' }] }
@@ -95,3 +98,151 @@ for (const external of ['none', 'before', 'during', 'fail']) {
   assert.ok(stored.every(rows => rows.length === 1), 'no committed snapshot contains an unintended duplicate')
 }
 console.log('PASS racing imports, matching sync before or during write, failure propagation')
+
+const c = { id: '33', title: 'Third' }
+const exported = [
+  { title: 'First', artist: 'Field' },
+  { title: 'Second', artist: 'Field' },
+  { title: 'Third', artist: 'Field' },
+  { title: 'First', artist: 'Field' },
+  { title: 'Excluded' },
+  { title: 'Second', artist: 'Field' },
+]
+const source = await playlistSource(exported)
+const marked = (slots, target) => ({ transfer: { source, slots, target } })
+assert.equal(await playlistSource(exported.map(row => ({ ...row, path: 'private', notes: 'ignored' }))), source)
+for (const other of [exported.toReversed(), exported.slice(1), [...exported, exported[0]]])
+  assert.notEqual(await playlistSource(other), source)
+assert.notEqual(await playlistSource(exported, 1), source)
+for (const key of ['explicit', 'live', 'editionConflict']) {
+  const variant = value => playlistSource([{ title: 'First', [key]: value }])
+  assert.equal(new Set(await Promise.all([variant(true), variant(false), variant(undefined)])).size, 3)
+}
+assert.notEqual(await playlistSource([{ reference: 'one' }]), await playlistSource([{ reference: 'two' }]))
+
+const first = await reopen([before]).importPlaylist(candidate('road', [a, c, a], 'Custom'), marked('+?++-?'))
+assert.deepEqual(first.tracks, [a, c, a])
+assert.deepEqual(Object.keys(first.importProgress).sort(), ['order', 'slots', 'source'])
+assert.doesNotMatch(JSON.stringify(first.importProgress), /First|Second|Third|Field|Custom|local-a/)
+assert.equal(await playlistProgress([before], source, 6), null)
+const profile = JSON.parse(JSON.stringify(saved.at(-1)))
+const independent = reopen([candidate('unrelated', [a, c, a])])
+const ownCopy = await independent.importPlaylist(candidate('my-copy', [a, c, a]), { ...marked('+?++-?'), copy: true })
+assert.equal(ownCopy.importProgress.source, source)
+assert.equal(saved.at(-1)[1].importProgress, undefined)
+const detached = new AbortController()
+const initialCount = saved.length
+const pending = reopen([]).importPlaylist(candidate('cancel', [a, c, a]), {
+  ...marked('+?++-?'), signal: detached.signal,
+})
+detached.abort()
+await assert.rejects(pending, { name: 'AbortError' })
+assert.equal(saved.length, initialCount)
+const target = { ...profile[0], title: 'Renamed', pinned: true, shared: true, folder: 'Home', cover: 'art' }
+let active = [before, target, fromCloud]
+const edit = createListSession(active, rows => { active = rows }, writer, async ({ lists }) => saved.push(lists))
+assert.deepEqual(await playlistProgress(active, source, 6), { list: target, slots: '+?++-?' })
+const completed = candidate('ignore-new-id', [{ ...a, title: 'New tag' }, b, c, a, b])
+const beforeRetry = saved.length
+assert.deepEqual(await edit.importPlaylist(completed, marked('++++-+')), { changed: true })
+assert.deepEqual(await edit.importPlaylist(completed, marked('++++-+', first)), { changed: true })
+assert.deepEqual(await edit.importPlaylist(completed, marked('++++?-', target)), { changed: true })
+assert.deepEqual(await edit.importPlaylist(candidate('replaced', [b, a, c, a]), marked('++++-?', target)), { changed: true })
+assert.deepEqual(await edit.importPlaylist(candidate('dropped', [a, b, a]), marked('++?+-?', target)), { changed: true })
+assert.equal(saved.length, beforeRetry)
+const partial = await edit.importPlaylist(candidate('middle', [a, b, c, a]), marked('++++-?', target))
+assert.equal(partial.importProgress.slots, '++++-?')
+const done = await edit.importPlaylist(completed, marked('++++-+', partial))
+assert.deepEqual(done, { ...target, importProgress: done.importProgress, tracks: [a, b, c, a, b] })
+assert.deepEqual(active, [before, done, fromCloud])
+assert.deepEqual(saved.at(-1), active)
+assert.equal(saved.length, beforeRetry + 2)
+assert.deepEqual(await edit.importPlaylist(completed, marked('++++-+', partial)), { changed: true })
+assert.equal(saved.length, beforeRetry + 2)
+const copyProgress = await edit.importPlaylist(completed, { ...marked('++++-+', done), copy: true })
+assert.equal(copyProgress.importProgress, undefined)
+assert.deepEqual(await playlistProgress(active, source, 6), { list: done, slots: '++++-+' })
+assert.deepEqual(active, [completed, before, done, fromCloud])
+assert.equal(documentSource(done).importProgress, undefined)
+const cloud = planPlaylists({
+  state: { revision: 1, data: { playlists: [], queue: [] } },
+  playlists: [{ ...done, shared: false, tracks: [b, c] }],
+  available: new Set(), owned: new Map(), seen: new Set(),
+})
+assert.equal(cloud.sent, 1)
+assert.doesNotMatch(JSON.stringify(cloud.data), /importProgress|slots|source|order/)
+console.log('PASS resumed transfers across reload, profiles, renames, multiple gaps, repeats, overrides, exclusions and private metadata')
+
+const legacy = reopen([candidate('old', [a, c])])
+const n = saved.length
+const proposal = await legacy.importPlaylist(candidate('new', [a, b, c]), marked('+++'))
+assert.equal(proposal.legacy.list.id, 'old')
+assert.equal(proposal.legacy.slots, '+?+')
+for (const [lists, tracks] of [
+  [[candidate('one', [a, c]), candidate('two', [a, c])], [a, b, c]],
+  [[candidate('ambiguous', [a, c])], [a, a, b, c]],
+  [[candidate('prefix', [a, b])], [a, b, c]],
+  [[candidate('suffix', [b, c])], [a, b, c]],
+]) {
+  const options = marked('+'.repeat(tracks.length))
+  assert.deepEqual(await reopen(lists).importPlaylist(candidate('new', tracks), options), { possible: true })
+}
+assert.equal(saved.length, n)
+const accepted = await legacy.importPlaylist(candidate('ignored', [a, b, c]), {
+  transfer: { source, slots: '+++', target: proposal.legacy.list, legacy: true },
+})
+assert.equal(accepted.id, 'old')
+assert.deepEqual(accepted.tracks, [a, b, c])
+assert.deepEqual(saved.at(-1), [accepted])
+for (const changed of [
+  { ...target, tracks: [a, a, c] },
+  { ...target, tracks: [a, c] },
+  { ...target, tracks: [b, c, a] },
+  { ...target, importProgress: { ...target.importProgress, slots: '++?+-?' } },
+  { ...target, importProgress: { ...target.importProgress, order: 'invalid' } },
+]) {
+  assert.equal((await playlistProgress([changed], source, 6)).conflict, true)
+}
+assert.equal((await playlistProgress([target, first], source, 6)).conflict, true)
+console.log('PASS unambiguous legacy subsequence requires confirmation, edited or ambiguous playlists are protected')
+
+for (const race of ['fail', 'edit', 'remove', 'other']) {
+  let state = [target]
+  const gate = Promise.withResolvers()
+  const started = Promise.withResolvers()
+  const writes = []
+  const persist = ({ lists }) => writes.push(lists)
+  const changes = createWriter(persist, error => { throw error })
+  const session = createListSession(state, rows => { state = rows }, changes, async patch => {
+    started.resolve()
+    await gate.promise
+    if (race === 'fail') throw Error('disk full')
+    persist(patch)
+  })
+  const saving = session.importPlaylist(completed, marked('++++-+', target))
+  const again = session.importPlaylist(completed, marked('++++-+', target))
+  await started.promise
+  assert.deepEqual(state, [target])
+  if (race === 'edit') session.set([candidate(target.id, [a, a, c])])
+  if (race === 'remove') session.set([])
+  if (race === 'other') session.set([fromCloud, target])
+  gate.resolve()
+  if (race === 'fail') {
+    await Promise.all([assert.rejects(saving, /disk full/), assert.rejects(again, /disk full/)])
+    assert.deepEqual(writes, [])
+    assert.deepEqual(state, [target])
+    continue
+  }
+  const result = await saving
+  await again
+  await changes.flush()
+  assert.deepEqual(writes.at(-1), state)
+  if (race === 'other') assert.deepEqual(state, [fromCloud, done])
+  else assert.deepEqual(result, { changed: true })
+  if (race === 'remove') assert.deepEqual(state, [])
+  if (race === 'edit') {
+    assert.deepEqual(state[0].tracks, [a, a, c])
+    assert.equal((await playlistProgress(state, source, 6)).conflict, true)
+  }
+}
+console.log('PASS concurrent changes and failed commits preserve the latest data without a detached import')

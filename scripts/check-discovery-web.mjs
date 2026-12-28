@@ -30,7 +30,33 @@ function install() {
     },
     history: [song(25), song(25), song(25)].map((t) => ({ ...t, at: Date.now() - 15000 })),
   }
-  const f = (window.fixture = { state, streams: [], pages: [], plays: [], halted: false, requestCount: 0 })
+  const f = (window.fixture = {
+    state,
+    streams: [],
+    pages: [],
+    plays: [],
+    halted: false,
+    requestCount: 0,
+    artistRequests: 0,
+    newsWrites: 0,
+  })
+  if (location.search === '?duplicates' || location.search === '?clean') {
+    const album = { id: '301', title: 'Album 301', artist: 'Fixture artist', kind: 'album' }
+    state.following['23'].known.push(album.id)
+    state.news = location.search === '?duplicates' ? [album, { ...album, id: 301 }] : [album]
+  }
+  if (['?collaboration', '?detach'].includes(location.search))
+    state.following['24'] = { title: 'Second artist', known: ['300'] }
+  if (['?releases', '?collaboration', '?detach'].includes(location.search)) {
+    // Control the startup check from useExperience without a wall-clock race.
+    const schedule = window.setTimeout
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay !== 14000) return schedule(callback, delay, ...args)
+      window.setTimeout = schedule
+      f.checkReleases = callback
+      return 0
+    }
+  }
   const play = HTMLMediaElement.prototype.play
   HTMLMediaElement.prototype.play = function () {
     this.muted = true
@@ -52,6 +78,8 @@ function install() {
           case 'storageRead':
             return structuredClone(state)
           case 'storageWrite':
+            if (Object.hasOwn(args[0].value, 'news')) f.newsWrites++
+            if (Object.hasOwn(args[0].value, 'following')) f.followWritten = true
             Object.assign(state, structuredClone(args[0].value))
             return
           case 'versions':
@@ -61,6 +89,10 @@ function install() {
           case 'device':
             return { id: 'silent', name: 'Fixture device' }
           case 'artist':
+            f.artistRequests++
+            if (location.search === '?collaboration' && f.artistRequests === 2) throw Error('Offline')
+            if (location.search === '?detach' && f.artistRequests === 1)
+              await new Promise((ok) => { f.releaseArtist = ok })
             return {
               id: '23',
               kind: 'artist',
@@ -277,6 +309,62 @@ try {
   assert.equal(await run(() => fixture.state.history.length), 3)
   assert.deepEqual(errors, [])
   console.log('PASS dated release, individual dismissal and private discovery')
+
+  await page.goto(origin + '/?releases')
+  await page.waitForFunction(() => typeof fixture.checkReleases === 'function')
+  const check = page.locator('.releaseFeed').getByText('Проверить')
+  const pendingRequests = await check.evaluate(async (button) => {
+    const pending = fixture.checkReleases()
+    button.click() // While the artist request is in flight.
+    const requests = fixture.artistRequests
+    await pending
+    button.click() // After it resolves, before React commits the new release.
+    return requests
+  })
+  assert.equal(pendingRequests, 1)
+  await page.locator('.releaseEntry').getByText('Album 301').waitFor()
+  assert.equal(await page.locator('.releaseEntry').count(), 1)
+  await page.waitForFunction(
+    () => fixture.state.news?.length && fixture.state.following['23'].known.includes('301'),
+  )
+  assert.deepEqual(await run(() => fixture.state.news.map((album) => album.id)), ['301'])
+  assert.deepEqual(errors, [])
+  console.log('PASS startup and manual checks publish and persist one release')
+
+  for (const [profile, writes] of Object.entries({ duplicates: 1, clean: 0 })) {
+    await page.goto(origin + '/?' + profile)
+    await page.locator('.releaseEntry').getByText('Album 301').waitFor()
+    assert.equal(await page.locator('.releaseEntry').count(), 1)
+    await page.waitForFunction(() => fixture.state.news.length === 1)
+    assert.equal(await run(() => fixture.newsWrites), writes, profile)
+    await check.click()
+    await page.waitForFunction(() => fixture.followWritten)
+    assert.deepEqual(await run(() => fixture.state.news.map((album) => album.id)), ['301'])
+    assert.equal(await run(() => fixture.newsWrites), writes, profile)
+  }
+  assert.deepEqual(errors, [])
+  console.log('PASS saved release duplicates repaired once and clean feeds left untouched')
+  await page.goto(origin + '/?collaboration')
+  await page.waitForFunction(() => typeof fixture.checkReleases === 'function')
+  await run(() => fixture.checkReleases())
+  await page.locator('.releaseEntry .icon').click()
+  await page.waitForFunction(() => fixture.state.news.length === 0)
+  await run(() => fixture.checkReleases())
+  await page.waitForFunction(() => fixture.state.following['24'].known.includes('301'))
+  assert.equal(await page.locator('.releaseEntry').count(), 0)
+  assert.equal(await run(() => fixture.state.news.length), 0)
+  await page.goto(origin + '/?detach')
+  await page.waitForFunction(() => typeof fixture.checkReleases === 'function')
+  await run(async () => {
+    const pending = fixture.checkReleases()
+    window.dispatchEvent(new Event('media-detach'))
+    fixture.releaseArtist()
+    await pending
+    await fixture.checkReleases()
+  })
+  assert.deepEqual(await run(() => [fixture.artistRequests, fixture.newsWrites, !!fixture.followWritten]), [1, 0, false])
+  assert.deepEqual(errors, [])
+  console.log('PASS dismissed collaborations stay hidden and profile switches stop pending checks')
 } finally {
   await browser.close()
 }

@@ -1,6 +1,7 @@
 import { parsePlaylist, MAX_BYTES } from './playlistImport.mjs'
 import { importQuery } from './playlistMatch.mjs'
 import { portableDocument, publicPlaylist } from './playlistDocuments.mjs'
+import { playlistSource } from './playlistProgress.mjs'
 
 // Do not copy raw file paths, service IDs or links back into the UI.
 self.onmessage = async ({ data: { source, playlistIndex, format, linked } }) => {
@@ -16,9 +17,10 @@ self.onmessage = async ({ data: { source, playlistIndex, format, linked } }) => 
           pasted ? 'playlist.txt' : source.name,
           playlistIndex,
         )
+    result.sourceKey = await playlistSource(result.rows, playlistIndex)
     result.rows = result.rows.map((row) => {
-      const { title, artist, album, duration, position } = row
-      return { title, artist, album, duration, position, query: importQuery(row) }
+      const { title, artist, album, duration, position, explicit, live, editionConflict } = row
+      return { title, artist, album, duration, position, explicit, live, editionConflict, query: importQuery(row) }
     })
     self.postMessage({ result })
   } catch (error) {

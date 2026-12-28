@@ -4,7 +4,7 @@ import { useWindowsMedia } from './useWindowsMedia'
 import { lazy, Suspense, useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { filterTracks, matchesFilter } from './filterTracks.mjs'
 import { useListView } from './views'
-import { canIndex, otherLayout } from './librarySearch.mjs'
+import { canIndex, indexedSearch, otherLayout } from './librarySearch.mjs'
 import { activeSlot, sharedTracks } from './playlistView.mjs'
 import { TrackWindow } from './TrackWindow.jsx'
 import { createRoot } from 'react-dom/client'
@@ -908,29 +908,28 @@ function App({ warning }) {
       setHit(null)
       return
     }
-    let live = true
+    const controller = new AbortController()
     async function lookup() {
       let items
       try {
         await writer.flush()
-        if (!live) return
-        const rows = await call('searchLocal', { text: localQuery.normalize('NFKC'), ranked: true })
-        if (!live) return
+        const rows = await indexedSearch(call, localQuery, controller.signal)
+        if (controller.signal.aborted) return
         if (!Array.isArray(rows) || rows.some(i => !Number.isSafeInteger(i) || !files[i])) throw Error()
         items = tagged.reconcile(rows, localQuery, true)
       } catch {
-        if (!live) return
-        items = localCatalog.search('tracks', localQuery).map(tagged.source)
+        if (controller.signal.aborted) return
+        items = localCatalog.search('tracks', localQuery, true).map(tagged.source)
       }
-      if (live) setHit({ tagged, text: localQuery, items })
+      if (!controller.signal.aborted) setHit({ tagged, text: localQuery, items })
     }
     lookup()
-    return () => { live = false }
+    return () => controller.abort()
   }, [files, tagged, localCatalog, indexed, localQuery])
   const indexPending = indexed && (hit?.tagged !== tagged || hit.text !== localQuery)
   const localMatches = useMemo(() => {
     if (localQuery === null || indexPending) return []
-    return indexed ? hit.items : localCatalog.search(category, localQuery).map(tagged.source)
+    return indexed ? hit.items : localCatalog.search(category, localQuery, true).map(tagged.source)
   }, [localCatalog, tagged, localQuery, category, indexPending, indexed, hit])
   const suggestion = useMemo(() => {
     if (!localOnly || !localQuery || indexPending || localMatches.length) return ''

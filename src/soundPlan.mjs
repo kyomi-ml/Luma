@@ -1,4 +1,4 @@
-import { marker } from './analysis.mjs'
+import { localRecording, marker } from './analysis.mjs'
 
 // A remembered volume belongs to a physical output, never to its localized display name.
 export function outputLevel(settings, device, volume, mutedLevel) {
@@ -53,6 +53,15 @@ export function sameAlbum(a, b) {
   if (!a || !b || a.id === b.id) return false
   if (a.albumId && b.albumId) return String(a.albumId) === String(b.albumId)
   return !!a.album && a.album === b.album && !!a.artist && a.artist === b.artist
+}
+
+// Only verified local file handles can use PCM byte ranges. Actual format and
+// sample rate are checked against the file header before scheduling any audio.
+export function albumPair(left, right, settings) {
+  const wav = t => localRecording(t) && /^WAV(?:E)?(?:\s|$)/i.test(t.format)
+  return !!(settings.gapless || settings.adaptiveTransition) && playRate(settings) === 1 &&
+    wav(left) && wav(right) && sameAlbum(left, right) &&
+    (!(settings.trimLong || settings.skipSilence) || (keepsAlbumEdges(left, settings) && keepsAlbumEdges(right, settings)))
 }
 
 export function albumEdgeKey(track) {

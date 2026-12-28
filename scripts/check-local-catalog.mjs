@@ -1,11 +1,36 @@
 import { taggedSample } from './catalog-fixture.mjs'
 import assert from 'node:assert/strict'
-import { otherLayout, canIndex } from '../src/librarySearch.mjs'
+import { otherLayout, canIndex, indexedSearch } from '../src/librarySearch.mjs'
 assert.equal(otherLayout('ghbdtn'), 'привет')
 assert.equal(otherLayout('руддщ'), 'hello')
 assert.equal(otherLayout('mix трек'), '')
 assert(!canIndex(new Array(1500), 'аб я'))
 assert(canIndex(new Array(1500), 'три'))
+const pending = Promise.withResolvers()
+const calls = []
+const controller = new AbortController()
+const late = indexedSearch(async (method, body) => {
+  assert.equal(method, 'searchLocal')
+  calls.push(body)
+  if (!body.cancel) return pending.promise
+}, 'rbyj', controller.signal)
+controller.abort()
+pending.resolve([0])
+await assert.rejects(late, { name: 'AbortError' })
+assert.equal(calls.length, 2)
+assert.equal(calls[0].layout, 'кино')
+assert.equal(calls[0].spelling, true)
+assert.deepEqual(calls[1], { cancel: calls[0].requestId })
+await assert.rejects(indexedSearch(async () => calls.push('unexpected'), 'kino', controller.signal), { name: 'AbortError' })
+const done = new AbortController()
+assert.deepEqual(await indexedSearch(async (_, body) => {
+  calls.push(body)
+  return [1, 0]
+}, 'Kino', done.signal), [1, 0])
+done.abort()
+assert.equal(calls.length, 3)
+assert(calls[2].requestId > calls[0].requestId)
+console.log('PASS cancellation only during a pending local query, late results rejected')
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -27,6 +52,31 @@ const recent = file('q', { year: 2025 })
 const files = Object.freeze([last, old, older, second, first, unknown, other, reissue, recent])
 const index = new Map(files.map((item) => [item.id, item]))
 const catalog = createLocalCatalog(files)
+const variants = createLocalCatalog([{ title: 'Огонь', artist: 'Кино' }, { title: 'Кино' }, { title: 'Kino' }])
+assert.deepEqual(variants.search('tracks', 'kino', true).map((t) => t.title), ['Kino', 'Кино', 'Огонь'])
+assert.deepEqual(variants.search('tracks', 'rbyj', true).map((t) => t.title), ['Кино', 'Огонь'])
+assert.equal(variants.search('tracks', 'книо', true).length, 0)
+const longPhrase = Array.from({ length: 17 }, (_, i) => 'word' + i).join('-')
+const exactRows = [
+  { title: 'Cat' }, { title: 'C++' }, { title: 'C++ Guide' }, { title: 'Сочи' },
+  { title: longPhrase.slice(0, -7) }, { title: longPhrase },
+  { title: 'AC DC' }, { title: 'AC/DC' },
+]
+const exact = createLocalCatalog(exactRows)
+assert.deepEqual(exact.search('tracks', 'C++', true), [exactRows[1], exactRows[2]])
+assert.deepEqual(exact.search('tracks', 'AC/DC', true), [exactRows[7]])
+assert.deepEqual(exact.search('tracks', longPhrase, true), [exactRows[5]])
+// Keep the same priority and distance rules as SQLite, including short terms.
+const ordered = [
+  { title: '42', album: 'Кино' }, { title: 'Кинотеатр' }, { title: 'Кино' },
+  { title: 'Группа', artist: 'Кино' }, { title: 'Про кино' }, { title: 'Фильм', artist: 'Киностудия' },
+]
+const order = createLocalCatalog(ordered)
+for (const query of ['кино', 'kino', 'rbyj']) {
+  assert.deepEqual(order.search('tracks', query, true), [2, 3, 1, 5, 4, 0].map((i) => ordered[i]))
+}
+assert.deepEqual(order.search('tracks', 'kino 42', true), [ordered[0]])
+console.log('PASS submitted local searches preserve punctuation, every term and SQLite ranking')
 const album = catalogRoute(first, 'album', index)
 const artist = catalogRoute(first, 'artist', index)
 assert.equal(artist.kind, 'localArtist')

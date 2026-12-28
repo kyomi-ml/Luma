@@ -95,7 +95,8 @@ const normalize = (s) =>
     .replaceAll('ё', 'е')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
-export const romanize = (s) => normalize(s).replace(/[а-я]/g, (c) => letter[c] ?? c)
+export const romanizeLetters = (s) => s.replace(/[а-я]/g, (c) => letter[c] ?? c)
+export const romanize = (s) => romanizeLetters(normalize(s))
 function fold(s) {
   const clean = normalize(s)
   return [clean, /[а-я]/.test(clean) ? romanize(clean) : clean]
@@ -156,7 +157,13 @@ function score([title, artist, album, all], { s, parts }, fuzzy) {
     }
   }
   if (!missing) return 42 + Math.min(42, b - a)
-  if (!all.includes(missing.slice(0, 2)) && !all.includes(missing.slice(-2))) return Infinity
+  // Swapping the two middle letters of a four-letter word breaks both
+  // boundary pairs, e.g. «книо» for «кино». Still require the exact edit below.
+  if (
+    !all.includes(missing.slice(0, 2)) &&
+    !all.includes(missing.slice(-2)) &&
+    (missing.length !== 4 || !all.includes(missing[0] + missing[2]))
+  ) return Infinity
   return all.split(' ').some((w) => oneTypo(missing, w)) ? 400 : Infinity
 }
 export function rankEntry(row, terms, ceiling = Infinity) {

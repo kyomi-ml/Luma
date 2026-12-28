@@ -1,6 +1,11 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Fragment>
     <Binary Id="NoctlumeHero" SourceFile="$(var.Work)\hero.bmp" />
+    <Binary Id="NoctlumeInspector" SourceFile="$(var.Work)\outcome.dll" />
+    <!-- A read-only check on explicit request from the failure screen. No
+         execution sequence, child processes, downloaded code or elevation. -->
+    <CustomAction Id="InspectInstallation" BinaryRef="NoctlumeInspector" DllEntry="CheckInstalledState"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
     <!-- Only the dedicated button in the success dialog can invoke this action.
          No public property, command-line argument, install or repair sequence can. -->
     <CustomAction Id="OpenNoctlume" FileRef="PlayerExe" ExeCommand="" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
@@ -84,7 +89,7 @@
                  Text="{\NoctlumeTitle}Не удалось завершить установку" />
         <Control Id="Rollback" Type="Text" X="18" Y="122" Width="334" Height="31" Hidden="yes"
                  ShowCondition="NOT RollbackDisabled AND NOT DISABLEROLLBACK"
-                 Text="При сбое Windows отменяет изменения установки. Если плеер уже был установлен, проверьте, открывается ли он." />
+                 Text="Откат Windows включён. Нажмите «Проверить установку», чтобы узнать, какая версия плеера осталась на компьютере." />
         <Control Id="RollbackDisabled" Type="Text" X="18" Y="122" Width="334" Height="31" Hidden="yes"
                  ShowCondition="RollbackDisabled OR DISABLEROLLBACK"
                  Text="Автоматический откат отключён. Часть файлов могла измениться." />
@@ -96,6 +101,38 @@
         <Control Id="Finish" Type="PushButton" X="266" Y="242" Width="86" Height="20"
                  Text="&amp;Закрыть" Default="yes" Cancel="yes">
           <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Inspect" Type="PushButton" X="119" Y="242" Width="139" Height="20" Text="&amp;Проверить установку">
+          <Publish Property="NoctlumeOutcome" Value="unknown" Order="1" />
+          <Publish Event="DoAction" Value="InspectInstallation" Condition="UILevel = 5" Order="2" />
+          <Publish Event="SpawnDialog" Value="NoctlumeStateDlg" Order="3" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="NoctlumeStateDlg" Width="338" Height="171" Title="Проверка noctlume">
+        <Control Id="Heading" Type="Text" X="17" Y="15" Width="304" Height="20"
+                 Text="{\NoctlumeTitle}Состояние установки" />
+        <Control Id="Kept" Type="Text" X="17" Y="45" Width="304" Height="46" Hidden="yes"
+                 ShowCondition="NoctlumeOutcome = &quot;kept&quot;"
+                 Text="Прежняя версия [NoctlumeDetectedVersion] сохранилась. Версия файла плеера совпадает с версией в Windows." />
+        <Control Id="Present" Type="Text" X="17" Y="45" Width="304" Height="46" Hidden="yes"
+                 ShowCondition="NoctlumeOutcome = &quot;present&quot;"
+                 Text="Найдена версия [NoctlumeDetectedVersion]. Версия файла плеера совпадает с версией в Windows." />
+        <Control Id="Repair" Type="Text" X="17" Y="45" Width="304" Height="46" Hidden="yes"
+                 ShowCondition="NoctlumeOutcome = &quot;repair&quot;"
+                 Text="Windows видит версию [NoctlumeDetectedVersion], но подтвердить файл плеера не удалось. Откройте MSI этой версии и выберите «Восстановить»." />
+        <Control Id="Empty" Type="Text" X="17" Y="45" Width="304" Height="46" Hidden="yes"
+                 ShowCondition="NoctlumeOutcome = &quot;empty&quot;"
+                 Text="Файл плеера и регистрация MSI отсутствуют. Закройте мастер и установите noctlume заново." />
+        <Control Id="Unknown" Type="Text" X="17" Y="45" Width="304" Height="46" Hidden="yes"
+                 ShowCondition="NoctlumeOutcome = &quot;unknown&quot; OR NOT NoctlumeOutcome"
+                 Text="Не удалось проверить версию. Найдите noctlume в установленных приложениях Windows и откройте MSI соответствующей версии." />
+        <Control Id="Info" Type="Text" X="17" Y="94" Width="304" Height="24"
+                 Text="Проверка не запускает плеер и не меняет музыку и профили." />
+        <Control Id="Footer" Type="Line" X="0" Y="129" Width="338" Height="0" />
+        <Control Id="Back" Type="PushButton" X="231" Y="140" Width="90" Height="20"
+                 Text="&amp;Понятно" Default="yes" Cancel="yes">
+          <Publish Event="EndDialog" Value="Return" />
         </Control>
       </Dialog>
 

@@ -35,7 +35,7 @@ function Wait-PlayerWindow([string] $Expected) {
         foreach ($candidate in Get-Process noctlume -ErrorAction Ignore) {
             # The launcher, update helper and player share the same executable name.
             $path = $candidate.Path
-            if ($path -and $path.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase) -and $candidate.MainWindowHandle) {
+            if ($path -and $path.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase) -and $candidate.MainWindowHandle -ne [IntPtr]::Zero) {
                 if ([Diagnostics.FileVersionInfo]::GetVersionInfo($app).FileVersion -ne $Expected) { throw 'Launcher version mismatch.' }
                 return $candidate
             }
@@ -51,7 +51,12 @@ function Find-PlayerPattern([string] $Name, [AutomationPattern] $Pattern, [int] 
         if ($player.HasExited) { throw 'Player closed before the requested action.' }
         $player.Refresh()
         try {
-            $window = [AutomationElement]::FromHandle($player.MainWindowHandle)
+            $handle = $player.MainWindowHandle
+            if ($handle -eq [IntPtr]::Zero) {
+                Start-Sleep -Milliseconds 350
+                continue
+            }
+            $window = [AutomationElement]::FromHandle($handle)
             foreach ($label in @($Name, $labels[$Name])) {
                 if (!$label) { continue }
                 $filter = [PropertyCondition]::new([AutomationElement]::NameProperty, $label)

@@ -5,7 +5,7 @@ import { origin, serve } from './web-audio-fixture.mjs'
 import { tr, selectLanguage } from '../src/uiText.mjs'
 
 function bridge() {
-  const [language, mode] = location.search.slice(1).split('-')
+  const [language, mode, receipt] = location.search.slice(1).split('-')
   const account = mode === 'cloud' ? { uid: '42', name: 'Test' } : null
   const settings = { language, updates: true, repo: '', sounds: false, originals: false }
   const profile = {
@@ -19,7 +19,7 @@ function bridge() {
     people: [],
   }
   const state = { settings }
-  const native = ['manual', 'fail', 'retry', 'leave'].includes(mode) || mode.startsWith('auto')
+  const native = !!receipt || ['manual', 'fail', 'retry', 'leave'].includes(mode) || mode.startsWith('auto')
   const restarted = mode === 'retry' && sessionStorage.getItem('mock-updated') === 'done'
   if (mode.startsWith('auto')) Object.assign(settings, { repo: 'kyomi-ml/noctlume', autoInstall: true })
   let emit
@@ -39,6 +39,11 @@ function bridge() {
     actions: [],
     status: { supported: true, phase: 'idle' },
   })
+  if (receipt) {
+    test.status = receipt === 'relaunch'
+      ? { supported: true, phase: 'updated', version: '50.0.1', profileVerified: true, restartFailed: true }
+      : { supported: receipt !== 'installer', phase: 'error', version: '50.0.1', error: receipt }
+  }
   window.addEventListener('checkpoint', () => test.actions.push('checkpoint'))
   const interval = window.setInterval.bind(window)
   window.setInterval = (fn, delay, ...args) => {
@@ -182,9 +187,9 @@ try {
   const nav = page.locator('.prefsNav nav')
   const body = page.locator('.prefBody')
   const cloud = page.locator('.personalCloud')
-  const settings = button('Настройки', page.locator('aside .bottom'))
+  const settings = () => button('Настройки', page.locator('aside .bottom'))
   const toStorage = async () => {
-    await settings.click()
+    await settings().click()
     await button('Хранилище', nav).click()
   }
   const statusReads = () => page.evaluate(() => window.test.statusReads)
@@ -219,10 +224,10 @@ try {
   ])
   await page.reload()
   await page.waitForFunction(() => !!window.test.finishVerification)
-  await settings.focus()
+  await settings().focus()
   await page.evaluate(() => window.test.finishVerification())
   await page.locator('.toast').filter({ hasText: 'Установлена версия 50.0.1' }).waitFor()
-  assert.ok(await settings.evaluate(el => document.activeElement === el), 'Confirmation must preserve keyboard focus')
+  assert.ok(await settings().evaluate(el => document.activeElement === el), 'Confirmation must preserve keyboard focus')
   await toStorage()
   await body.getByText('Профиль и медиатека открылись успешно.', { exact: true }).waitFor()
   assert.deepEqual(await statusReads(), ['profileReady'])
@@ -259,6 +264,43 @@ try {
   await page.waitForTimeout(850)
   assert.deepEqual(await statusReads(), ['profileReady', 'poll', 'poll'])
   console.log('PASS cancellation and detached profile stop pending update status retries')
+
+  const repair = 'Закройте плеер, откройте MSI установленной версии и выберите «Восстановить».'
+  await page.goto(origin + '/?ru-broken-installer')
+  await page.getByText(repair, { exact: true }).waitFor()
+  assert.deepEqual(await statusReads(), ['recovery'])
+  assert.deepEqual(await page.evaluate(() => window.test.links), [])
+  for (const language of ['en', 'ru']) {
+    selectLanguage(language)
+    for (const [receipt, summary] of Object.entries({
+      previous: 'Обновление не завершилось. Прежняя версия осталась на компьютере.',
+      cancelledPrevious: 'Установка отменена. Прежняя версия осталась на компьютере.',
+      installer: 'Не удалось проверить, какая версия осталась после установки.',
+      installCancelled: 'Установка отменена. Прежнюю версию не удалось проверить.',
+      reboot: 'Чтобы завершить обновление, перезагрузите компьютер.',
+      restart: 'Перезапуск после обновления не подтверждён. Если Windows запросила перезагрузку, перезагрузите компьютер.',
+      relaunch: 'После установки плеер не смог запуститься автоматически.',
+      network: 'Не удалось скачать обновление. Проверьте соединение и повторите попытку.',
+    })) {
+      await page.goto(origin + '/?' + language + '-receipt-' + receipt)
+      await toStorage()
+      await body.getByText(tr(summary), { exact: true }).waitFor()
+      const needsRepair = receipt === 'installer' || receipt === 'installCancelled'
+      assert.equal(await body.getByText(tr(repair), { exact: true }).count(), Number(needsRepair))
+      assert.equal(await body.getByText(tr('Чтобы завершить обновление, перезагрузите компьютер.'), {
+        exact: true,
+      }).count(), Number(receipt === 'reboot'))
+      assert.equal(await button('Установить и перезапустить').count(), 0)
+      assert.equal(await body.getByRole('switch', {
+        name: tr('Загружать автоматически и устанавливать при выходе'),
+      }).count(), Number(receipt !== 'installer'))
+      assert.deepEqual(await page.evaluate(() => window.test.actions), [])
+      assert.deepEqual(await page.evaluate(() => window.test.links), [])
+      assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      if (language === 'en') assert.doesNotMatch(await body.innerText(), /[А-Яа-яЁё]/)
+    }
+    console.log('PASS', language, 'MSI retention, explicit cancellation, repair, reboot and player launch messages')
+  }
 
   await page.goto(origin + '/?ru-broken')
   await page.getByText('Как сохранить медиатеку').click()

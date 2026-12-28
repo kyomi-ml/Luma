@@ -37,6 +37,13 @@ try {
     Expand-WixPackage 'wix' 'F30EF0C74E2A986126539C5780BE93AC24E8136EAF723B1937B26272703AE173'
     Expand-WixPackage 'wixtoolset.ui.wixext' '5EF2C707614B9F70B6BBADD2D4ABCB4124EFEE215E9B16BFBC80113079A604C7'
     & (Join-Path $root 'installer/art.ps1') -Work $work -IconPath (Join-Path $root 'public/icon.png')
+    $inspection = Join-Path $root 'installer/outcome.rs'
+    rustc --edition 2024 -D warnings --test $inspection -o (Join-Path $work 'outcome-tests.exe')
+    if ($LASTEXITCODE) { throw 'Cannot build installer verification tests.' }
+    & (Join-Path $work 'outcome-tests.exe')
+    if ($LASTEXITCODE) { throw 'Installer state verification failed.' }
+    rustc --edition 2024 -D warnings --target x86_64-pc-windows-msvc --crate-type cdylib --remap-path-prefix "$root=/source" --remap-path-prefix "$env:USERPROFILE=/user" -C link-arg=/NOIMPLIB -C target-feature=+crt-static -C opt-level=s -C strip=symbols $inspection -o (Join-Path $work 'outcome.dll')
+    if ($LASTEXITCODE) { throw 'Cannot build the read-only installation check.' }
     $license = [IO.File]::ReadAllText((Join-Path $root 'LICENSE')).Replace('\','\\').Replace('{','\{').Replace('}','\}')
     $rtf = '{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\f0\fs18 ' + ($license -replace '\r?\n','\line ') + '}'
     [IO.File]::WriteAllText((Join-Path $work 'license.rtf'), $rtf, [Text.Encoding]::ASCII)
@@ -67,6 +74,11 @@ try {
     $extract = Join-Path $work 'inspection'
     dotnet $wix msi decompile $msi -x $extract -o (Join-Path $work 'inspection.wxs')
     if ($LASTEXITCODE) { throw 'Cannot inspect the generated MSI.' }
+    $inspector = Join-Path $extract 'Binary/NoctlumeInspector'
+    if ((Get-FileHash -LiteralPath $inspector -Algorithm SHA256).Hash -cne
+        (Get-FileHash -LiteralPath (Join-Path $work 'outcome.dll') -Algorithm SHA256).Hash) {
+        throw 'Unexpected installer status helper in the MSI.'
+    }
     $embedded = @(Get-ChildItem -LiteralPath (Join-Path $extract 'File') -File -Recurse)
     if ($embedded.Count -ne 1 -or $embedded[0].Name -cne 'PlayerExe' -or
         (Get-FileHash -LiteralPath $embedded[0].FullName -Algorithm SHA256).Hash -cne $sha) {

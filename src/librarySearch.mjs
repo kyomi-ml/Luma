@@ -15,3 +15,28 @@ export function canIndex(files, search) {
     search.split(/\s+/).some((word) => Array.from(word).length >= 3)
   )
 }
+
+let nextRequest = 0
+export async function indexedSearch(call, input, signal) {
+  signal.throwIfAborted()
+  const text = input.normalize('NFKC')
+  const requestId = ++nextRequest
+  const cancel = () => {
+    // Older hosts may not understand cancellation. Still ignore their late response.
+    call('searchLocal', { cancel: requestId }).catch(() => {})
+  }
+  signal.addEventListener('abort', cancel, { once: true })
+  try {
+    const rows = await call('searchLocal', {
+      text,
+      layout: otherLayout(text),
+      spelling: true,
+      ranked: true,
+      requestId,
+    })
+    signal.throwIfAborted()
+    return rows
+  } finally {
+    signal.removeEventListener('abort', cancel)
+  }
+}

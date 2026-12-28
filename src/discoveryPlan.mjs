@@ -87,6 +87,19 @@ export function historyFinds(history, journal, favorites, mode, one, now = Date.
   })
 }
 
+// Newest entries come first. Keep that metadata when repairing an older feed
+// in which a scheduled check and a manual one both inserted the same album.
+export function uniqueReleases(rows) {
+  const seen = new Set()
+  const unique = rows.filter((item) => {
+    const id = item?.id
+    if (id == null || seen.has(String(id))) return false
+    seen.add(String(id))
+    return true
+  })
+  return unique.length === rows.length ? rows : unique
+}
+
 export function artistReleases(artist, albums, seen, now = Date.now()) {
   const known = new Set((artist.known || []).map(String))
   const latest = new Set()

@@ -11,8 +11,11 @@ export async function launch(test, opts = {}) {
   mkdirSync(root, { recursive: true })
   const srv = createServer()
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok))
-  const port = srv.address().port
+  const hosted = process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.RUNNER_ENVIRONMENT === 'github-hosted' && process.env.NOCTLUME_HOSTED_TEST_PORT
+  const port = hosted ? Number(hosted) : srv.address().port
   await new Promise((ok) => srv.close(ok))
+  assert(Number.isInteger(port) && port > 1024 && port <= 65535)
   const env = {
     ...process.env,
     LOCALAPPDATA: root,

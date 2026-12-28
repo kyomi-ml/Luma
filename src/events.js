@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { call, saved } from './player'
-import { artistReleases } from './discoveryPlan.mjs'
+import { artistReleases, uniqueReleases } from './discoveryPlan.mjs'
 import { useLyricLibrary, useLyricOverlay } from './lyricLibrary'
 import { defaultKeys } from './preferences.mjs'
 import { windowHidden } from './windowMotion'
@@ -41,6 +41,19 @@ const mapping = {
   Импорт: 'import_file',
   'Выйти из просмотра': 'fullscreen_exit',
 }
+// An artist response can be followed by a click before React commits it.
+// Both the timer and user actions must see the latest accepted value immediately.
+function useFeedState(key, initial) {
+  const [stored, save] = saved(key, initial)
+  const latest = useRef(stored)
+  function update(action) {
+    const next = typeof action === 'function' ? action(latest.current) : action
+    latest.current = next
+    save(next)
+  }
+  return [stored, update, latest]
+}
+
 export function useExperience(settings, p, notice, change) {
   soundOptions = settings
   const current = useRef()
@@ -48,8 +61,12 @@ export function useExperience(settings, p, notice, change) {
   const [hidden, setHidden] = useState(windowHidden)
   const [overlay, setOverlay] = useState(false)
   const lyrics = useLyricLibrary(p, settings, notice, change)
-  const [follow, setFollow] = saved('following', {})
-  const [alerts, setAlerts] = saved('news', [])
+  const [follow, setFollow, followRef] = useFeedState('following', {})
+  const [storedAlerts, setAlerts, alertsRef] = useFeedState('news', [])
+  const alerts = useMemo(() => uniqueReleases(storedAlerts), [storedAlerts])
+  useEffect(() => {
+    if (alerts !== storedAlerts && alertsRef.current === storedAlerts) setAlerts(alerts)
+  }, [storedAlerts])
   useEffect(() => {
     const onClick = (e) => {
       const b = e.target.closest('button,input,select,[role=radio],.track')
@@ -125,26 +142,31 @@ export function useExperience(settings, p, notice, change) {
     }
   }, [settings.keysOn, settings.keys])
   useLyricOverlay(lyrics, overlay)
-  const followRef = useRef(follow)
-  followRef.current = follow
-  const checking = useRef(false)
-  const alertsRef = useRef(alerts)
-  alertsRef.current = alerts
+  const releaseSession = useRef(null)
   async function checkArtists(silent = false) {
-    if (checking.current) return
-    checking.current = true
-    const seen = new Set(alertsRef.current.map(a => String(a.id)))
+    const session = releaseSession.current
+    if (!session || session.busy) return
+    session.busy = true
+    const seen = new Set(uniqueReleases(alertsRef.current).map(a => String(a.id)))
+    // A dismissed collaboration must stay dismissed even if the second
+    // artist was offline when we first saw it.
+    for (const artist of Object.values(followRef.current)) {
+      if (Array.isArray(artist?.known)) for (const id of artist.known) seen.add(String(id))
+    }
     let total = 0,
       failed = 0
     try {
       for (const [id, artist] of Object.entries(followRef.current)) {
+        if (releaseSession.current !== session) return
+        if (followRef.current[id] !== artist) continue
         try {
           const info = await call('artist', id, false)
+          if (releaseSession.current !== session) return
           if (!info.albums?.length || followRef.current[id] !== artist) continue
           const { fresh, known } = artistReleases(artist, info.albums, seen)
           if (fresh.length) {
             total += fresh.length
-            setAlerts((old) => [...fresh, ...old].slice(0, 40))
+            setAlerts((old) => uniqueReleases([...fresh, ...old]).slice(0, 40))
           }
           setFollow((old) =>
             old[id]
@@ -161,20 +183,30 @@ export function useExperience(settings, p, notice, change) {
           failed++
         }
       }
+      if (releaseSession.current !== session) return
       if (total) {
         notice('Новых релизов · ' + total)
         sound('success')
       } else if (!silent) notice(failed ? 'Не все артисты доступны' : 'Новых релизов нет')
     } finally {
-      checking.current = false
+      session.busy = false
     }
   }
   useEffect(() => {
+    releaseSession.current = { busy: false }
     const initial = setTimeout(() => checkArtists(true), 14000),
       timer = setInterval(() => checkArtists(true), 21600000)
-    return () => {
+    const detach = () => {
+      releaseSession.current = null
       clearTimeout(initial)
       clearInterval(timer)
+    }
+    window.addEventListener('media-detach', detach)
+    window.addEventListener('pagehide', detach)
+    return () => {
+      detach()
+      window.removeEventListener('media-detach', detach)
+      window.removeEventListener('pagehide', detach)
     }
   }, [])
   return {

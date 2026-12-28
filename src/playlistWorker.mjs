@@ -22,6 +22,8 @@ export function documentSource(list) {
         album: value(track.album),
         version: value(track.version),
         seconds: track.seconds,
+        ...(typeof track.explicit === 'boolean' && { explicit: track.explicit }),
+        ...(typeof track.live === 'boolean' && { live: track.live }),
       }
     }),
   }

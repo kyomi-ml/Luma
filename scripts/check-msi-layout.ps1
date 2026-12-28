@@ -36,6 +36,17 @@ try {
 
     $start = @(Read-InstallerRows CustomAction Action,Type,Source | Where-Object Action -CEQ 'OpenNoctlume')
     $events = @(Read-InstallerRows ControlEvent Dialog_,Control_,Event,Argument,Condition)
+    $probe = @(Read-InstallerRows CustomAction Action,Type,Source,Target | Where-Object Action -CEQ 'InspectInstallation')
+    $inspect = @($events | Where-Object Argument -CEQ 'InspectInstallation')
+    if ($probe.Count -ne 1 -or $probe[0].Source -cne 'NoctlumeInspector' -or
+        $probe[0].Type -ne '65' -or $probe[0].Target -cne 'CheckInstalledState' -or
+        $sequence.ContainsKey('InspectInstallation') -or
+        (Read-InstallerRows InstallExecuteSequence Action | Where-Object Action -CEQ 'InspectInstallation') -or
+        $inspect.Count -ne 1 -or $inspect[0].Event -cne 'DoAction' -or
+        $inspect[0].Dialog_ -cne 'NoctlumeFailureDlg' -or $inspect[0].Control_ -cne 'Inspect' -or
+        $inspect[0].Condition -cne 'UILevel = 5') {
+        throw 'Installation state can only be inspected from the failure dialog.'
+    }
     $launch = @($events | Where-Object Argument -CEQ 'OpenNoctlume')
     if ($start.Count -ne 1 -or $start[0].Source -cne 'PlayerExe' -or $start[0].Type -ne '210' -or
         $sequence.ContainsKey('OpenNoctlume') -or

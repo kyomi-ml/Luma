@@ -146,6 +146,7 @@ export function PlaylistFiles({ files, lists, saveList, notice, catalog, account
             initialService={transfer.fileSource}
             initialLink={typeof transfer === 'string' ? transfer : ''}
             catalog={catalog || files}
+            lists={lists}
             account={account}
             saveList={saveList}
             notice={notice}

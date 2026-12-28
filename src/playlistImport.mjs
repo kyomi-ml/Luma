@@ -115,6 +115,11 @@ const headers = {
   title: 'trackname tracktitle title song songname songtitle musicsongtitle videotitle track название названиетрека названиепесни названиекомпозиции названиевидео трек песня композиция заголовок',
   name: 'name имя',
   version: 'trackversion version версиятрека версия',
+  explicit: 'explicit isexplicit explicitlyrics ненормативнаялексика',
+  rating: 'contentwarning contentrating',
+  clean: 'clean isclean',
+  live: 'live islive концертнаяверсия',
+  studio: 'studio студийнаяверсия',
   artist: 'artist artists artistname artistnames musicartistname trackartist performer author исполнитель исполнители исполнителии артист артисты автор авторы имяисполнителя',
   albumArtist: 'albumartist albumartists исполнительальбома артистальбома',
   album: 'album albumname albumtitle musicalbumtitle альбом названиеальбома',
@@ -177,6 +182,11 @@ function tableRow(r, cols) {
   return {
     title: r[cols.title],
     version: r[cols.version],
+    explicit: r[cols.explicit],
+    rating: r[cols.rating],
+    clean: r[cols.clean],
+    live: r[cols.live],
+    studio: r[cols.studio],
     artist: r[cols.artist] || r[cols.albumArtist],
     album: r[cols.album],
     duration: seconds(r[cols.ms], true) ?? seconds(r[cols.duration]),
@@ -297,6 +307,11 @@ function trackFields(item) {
     (!title && publicRef(t.trackId ?? t.id, 'id'))
   return {
     title, version: t.version, artist, album, reference,
+    explicit: t.explicit ?? t.isExplicit ?? t.is_explicit,
+    rating: t.contentWarning ?? t.contentRating,
+    clean: t.clean ?? t.isClean,
+    live: t.live ?? t.isLive ?? t.is_live,
+    studio: t.studio ?? t.isStudio,
     duration: seconds(t.durationMs ?? t.duration_ms ?? t.durationInMillis, true) ?? seconds(t.duration, soundcloud),
   }
 }
@@ -366,6 +381,23 @@ function recordingTitle(item) {
   return title.length + suffix.length <= 512 ? title + suffix : ''
 }
 
+// Do not infer a clean or studio edition from an empty or unknown field.
+function flag(value, positive, negative) {
+  if (typeof value === 'boolean') return value
+  if (value === 0 || value === 1) return value === 1
+  if (typeof value !== 'string' || value.length > 32) return
+  const text = value.trim().toLowerCase()
+  if (text === positive || /^(?:true|yes|да|1)$/.test(text)) return true
+  if (text === negative || /^(?:false|no|нет|0)$/.test(text)) return false
+}
+
+function edition(row, name, ...values) {
+  const yes = values.includes(true)
+  const no = values.includes(false)
+  if (yes && no) row.editionConflict = true
+  else if (yes || no) row[name] = yes
+}
+
 function collect(title, items, allowEmpty = false) {
   const rows = []
   let skipped = 0
@@ -375,6 +407,13 @@ function collect(title, items, allowEmpty = false) {
     row.artist = row.artist.replace(/;\s*/g, ', ')
     const album = label(item?.album)
     if (album) row.album = album
+    edition(row, 'explicit',
+      flag(item?.explicit, 'explicit', 'clean'),
+      flag(item?.rating, 'explicit', 'clean'),
+      flag(item?.clean, 'clean') === true ? false : undefined)
+    edition(row, 'live',
+      flag(item?.live, 'live', 'studio'),
+      flag(item?.studio, 'studio') === true ? false : undefined)
     if (item?.duration) row.duration = item.duration
     if (item?.reference) row.reference = item.reference
     if (row.title || row.reference) rows.push(row)

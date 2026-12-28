@@ -1,4 +1,4 @@
-# Облако noctlume 3.2.0 для Windows
+# Облако noctlume 3.2.1 для Windows
 
 [К началу проекта](../README.md) · [Сервис noctlume](https://music.yukihoshi.online) · [Руководство для администратора](../cloud/README.md)
 

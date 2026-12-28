@@ -8,6 +8,7 @@ import {
   historyFinds,
   previewStart,
   seedOptions,
+  uniqueReleases,
   wheelGesture,
 } from '../src/discoveryPlan.mjs'
 
@@ -146,6 +147,12 @@ assert.deepEqual(
 assert.equal(news.fresh[0].foundAt, moment)
 assert.equal(artistReleases({ title: 'Second', known: [] }, [c], seen).fresh.length, 0)
 assert.equal(artistReleases({ title: 'Fixture', known: news.known }, [a, b, c], new Set()).fresh.length, 0)
+const repeated = [a, b, { ...a, id: Number(a.id), title: 'Outdated' }, c, b]
+const clean = uniqueReleases(repeated)
+assert.deepEqual(clean, [a, b, c])
+assert.equal(uniqueReleases(clean), clean)
+assert.equal(repeated.length, 5)
+console.log('PASS saved release duplicates repaired in place order, newest metadata retained')
 console.log('PASS repeated plays, likes, latest known start, one per artist and duplicate releases')
 
 const many = Array.from({ length: 100000 }, (_, i) => ({ ...file(i), seconds: 300 }))

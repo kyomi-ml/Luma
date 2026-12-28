@@ -10,6 +10,7 @@ mod library;
 mod replay_stats;
 #[path = "search.rs"]
 mod search;
+pub(crate) use search::SearchJobs;
 
 const DEVICE: &str = "
 CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, identity TEXT UNIQUE, name TEXT NOT NULL);
@@ -480,12 +481,6 @@ impl Hub {
                     None
                 };
                 json!({"path":path, "track":track, "tags":tags["patch"], "art":art})
-            }
-            "searchLocal" => {
-                if request["epoch"].as_u64() != Some(self.epoch) {
-                    return Err("obsolete reader".into());
-                }
-                search::find(&tx, &request)?
             }
             "cloudContext" => {
                 if !self.online || request["epoch"].as_u64() != Some(self.epoch) {

@@ -5,6 +5,7 @@ import { selectLanguage, tr } from '../src/uiText.mjs'
 
 function bridge() {
   const language = new URLSearchParams(location.search).get('lang')
+  const sample = new URLSearchParams(location.search).get('sample')
   const profile = { epoch: 1, name: 'Test', unowned: [], groups: {}, shared: [], people: [] }
   const logged = location.search.includes('likes')
   if (logged) profile.account = { uid: '123', name: 'Sample' }
@@ -35,6 +36,19 @@ function bridge() {
     homeLayout: { start: 'lists' },
     lists: [{ id: 'one', kind: 'list', title: 'Переходы', tracks: [] }],
   })
+  if (sample === 'literal') {
+    state.files = ['Cat', 'C++', 'C++ Guide', 'Сочи'].map((title, i) => ({ ...tracks[i], title }))
+  }
+  if (sample === 'ranked') {
+    tracks[0].album = 'Кино'
+    tracks[1].title = 'Кинотеатр'
+    tracks[2].artist = 'Кино'
+    state.fileTags = {
+      'key-2': { patch: { artist: 'Changed' } },
+      'key-3': { patch: { artist: 'Кино' } },
+      'key-2699': { patch: { year: 2020 } },
+    }
+  }
   window.calls = []
   window.likeCalls = []
   window.refreshes = []
@@ -88,6 +102,10 @@ function bridge() {
           case 'cloud':
             return { connected: false, cached: [], local: [] }
           case 'searchLocal':
+            if (sample === 'ranked' && !args[0].cancel) {
+              window.submitted = args[0].text
+              return [2699, 2, 2698, 1, 0]
+            }
             return tracks.flatMap((t, i) => (t.title === args[0].text ? [i] : []))
           case 'trackDetails':
           case 'album':
@@ -147,6 +165,22 @@ try {
     await menu.waitFor()
   }
   const history = () => page.evaluate(() => window.fixture.searchHistory || [])
+  for (const [sample, text, expected] of [
+    ['literal', 'C++', [1, 2]],
+    ['ranked', 'kino', [2699, 3, 2698, 1, 0]],
+  ]) {
+    await page.goto(origin + '/?lang=ru&sample=' + sample)
+    await send(text)
+    const matches = page.locator('main .track')
+    await matches.first().waitFor()
+    assert.deepEqual(await matches.evaluateAll((rows) => rows.map((row) => row.dataset.track)),
+      expected.map((i) => 'local-' + i))
+    assert.equal(await search.inputValue(), text)
+    await page.waitForFunction((q) => window.fixture.searchHistory?.[0]?.text === q, text)
+    if (sample === 'ranked') assert.equal(await page.evaluate(() => window.submitted), text)
+    assert.deepEqual(await page.evaluate(() => window.calls), [])
+  }
+  console.log('PASS Enter keeps the submitted query, ranked personal tags and local-only search')
   for (const lang of ['ru', 'en']) {
     selectLanguage(lang)
     await page.goto(origin + '/?lang=' + lang)

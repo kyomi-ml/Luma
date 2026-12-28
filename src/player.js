@@ -8,7 +8,7 @@ import { writer, storedValue } from './storage.mjs'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { catalogVersion, fingerprint } from './library.mjs'
 import { audioEngine, defaultEQ } from './audio'
-import { deviceEq, keepsAlbumEdges, outputLevel, playRate, transitionSeconds } from './soundPlan.mjs'
+import { albumPair, deviceEq, keepsAlbumEdges, outputLevel, playRate, transitionSeconds } from './soundPlan.mjs'
 import { useAudioExtras } from './useAudioExtras'
 import { levelMode } from './dsp.mjs'
 import { replan } from './mix.mjs'
@@ -136,6 +136,10 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     (state) => event.current.directUpdate(state),
     (state, reason, error) => event.current.directExit(state, reason, error)))
   const nativeStarted = useRef(false)
+  function cancelAlbum() {
+    engine.cancelAlbum()
+    if (prepared.current?.album) prepared.current = null
+  }
   function invalidate() {
     serial.current++
     const stopPreview = discovery.current
@@ -266,6 +270,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     if (current && current.device !== next.id) native.stop('lost')
     const target = outputLevel(settings, next, outgoing.volume, outgoing.beforeMute)
     if (device && device.id !== next.id) {
+      cancelAlbum()
       const needsPause = settings.pauseDisconnect || !next.id || target.volume > 0.25
       if (discovery.current || (current && current.device !== next.id) ||
           (needsPause && (playing || loading || interrupted.current?.autoplay)) ||
@@ -406,8 +411,11 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   )
   const nextTrack = nextSlot >= 0 ? resolve(queue[nextSlot]) : null
   const rate = preview ?? playRate(settings)
+  const album = engine.album && rate === 1 && !loop.b && !shuffle && !wave &&
+    nextSlot === index + 1 && albumPair(active, nextTrack, settings)
   useEffect(() => {
     let valid = true
+    const audio = engine.current
     if (
       !playing ||
       loading || sleep === 'track' ||
@@ -418,7 +426,8 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       return
     }
     const next = nextTrack
-    if (isPrepared(prepared.current, queue, nextSlot, next, next.quality || settings.quality)) return
+    if (isPrepared(prepared.current, queue, nextSlot, next, next.quality || settings.quality) &&
+      !!prepared.current.album === !!album) return
     prepared.current = null
     const timer = setTimeout(
       async () => {
@@ -426,23 +435,26 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
           const source = next.file
             ? { url: await call('fileUrl', next.file), tag: next.format || 'Файл' }
             : await call('stream', next.id, !!next.audio, next.quality || settings.quality)
-          if (valid) {
+          if (valid && audio === engine.current && !audio.paused && !audio.ended) {
             prepared.current = {
               queue, slot: nextSlot, id: next.id, file: next.file, audio: next.audio,
-              quality: next.quality || settings.quality, source,
+              quality: next.quality || settings.quality, source, album,
             }
-            engine.prepare(source.url)
+            engine.prepare(source.url, album, next.replayGain)
           }
         } catch {}
       },
-      Math.max(500, ((duration - engine.current.currentTime - 12) * 1000) / rate),
+      Math.max(album ? 80 : 500, ((duration - audio.currentTime - 12) * 1000) / rate),
     )
     return () => {
       valid = false
       clearTimeout(timer)
+      if (album && audio === engine.current && !audio.ended) cancelAlbum()
     }
   }, [
     playId,
+    album,
+    device?.id,
     seekId,
     playing,
     loading,
@@ -545,9 +557,14 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     return () => clearInterval(timer)
   }, [playing, settings.autoDJ, active?.id])
   useEffect(() => {
+    if (engine.album) {
+      if (rate !== 1 && playing && !loading)
+        play(queue, index, wave, false, { at: playbackTime(), reconnect: true, bypassAlbum: true })
+      return
+    }
     engine.current.playbackRate = rate
     engine.current.preservesPitch = !settings.slowed
-  }, [rate, settings.slowed])
+  }, [rate, settings.slowed, playing, loading])
   function record(t, source, { failed = false, decoded } = {}) {
     if (privateStart.current || event.current.settings.privateMode || settings.privateMode) return
     if (!failed) {
@@ -651,6 +668,11 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       const warm = prepared.current
       let quality = t.quality || settings.quality
       if (isPrepared(warm, list, i, t, quality)) source = warm.source
+      const handover = transition && !!source && warm.album
+      if (!handover) cancelAlbum()
+      const usePcm = !options.bypassAlbum && !shuffle && !radio && repeat !== 2 &&
+        (handover || (t.file && list[i + 1] && albumPair(t, resolve(list[i + 1]), settings)))
+      const precise = reconnect && (usePcm || options.bypassAlbum)
       let message = ''
       for (;;) {
         let media = false
@@ -675,11 +697,13 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
             t.file ? t.replayGain : null,
             attempt,
             startAt,
+            { album: usePcm, precise },
           ))
           signal.throwIfAborted()
           break
         } catch (error) {
           if (signal.aborted) return
+          if (usePcm && error?.name === 'AbortError') return pauseTransport()
           failure = playbackFailure(error, t, media ? engine.current.error : null)
           if (failure === 'deviceError' || failure === 'login') throw error
           if (!t.file && t.audio) {
@@ -698,7 +722,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       if (message) notice(message)
       const length = Number.isFinite(engine.current.duration) ? engine.current.duration : t.seconds || 0
       setDuration(length)
-      if (startAt > 0 && (!length || startAt < length - 1) &&
+      if (startAt > 0 && (!length || startAt < length - (precise ? 0 : 1)) &&
         Math.abs(engine.current.currentTime - startAt) > 0.4) engine.current.currentTime = startAt
       setElapsed(engine.current.currentTime)
       if (recovery) recoveries.current = { time: startAt, attempts }
@@ -765,9 +789,12 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     if (transportStatus?.retry && lastFailure) return retryTrack()
     if (lastStart.current !== active.id || engine.current.error || engine.current.ended)
       return play(queue, index, wave)
+    if (engine.album && rate !== 1)
+      return play(queue, index, wave, false, { at: playbackTime(), reconnect: true, bypassAlbum: true })
     const { signal, key } = starting()
     const time = playbackTime()
     const audio = engine.current
+    const pcm = engine.album
     setLoading(true)
     setTransportStatus({ kind: 'output' })
     try {
@@ -781,8 +808,10 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
         setPlaying(true)
         setTransportStatus(null)
       }
-    } catch {
-      if (!signal.aborted) return play(queue, index, wave, false, { at: time, reconnect: true })
+    } catch (error) {
+      if (signal.aborted) return
+      if (pcm && error?.name === 'AbortError') return pauseTransport()
+      return play(queue, index, wave, false, { at: time, reconnect: true, bypassAlbum: pcm })
     } finally {
       if (key === serial.current) setLoading(false)
     }
@@ -920,6 +949,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       setSeekId((value) => value + 1)
       return true
     }
+    cancelAlbum()
     engine.current.currentTime = Math.max(0, Math.min(t, end))
     setElapsed(engine.current.currentTime)
     setSeekId((value) => value + 1)
@@ -929,6 +959,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   function changeOrder(next, remember = true) {
     const current = order.current
     if (current === next) return
+    cancelAlbum()
     undo.current = remember ? { before: current, after: next, revision: next.revision } : null
     if (finiteQueue.current === current.rows) {
       finiteQueue.current = next.rows
@@ -1032,6 +1063,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
         !active || lastStart.current !== active.id) return
     // Some devices report zero after the connection to the source disappears.
     const time = playbackTime() || (audio.error ? elapsed : 0)
+    if (engine.album) return play(queue, index, wave, false, { at: time, reconnect: true, bypassAlbum: true })
     if (time - recoveries.current.time > 12) recoveries.current.attempts = 0
     play(queue, index, wave, false, {
       at: time,
@@ -1064,7 +1096,8 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     playing: direct?.playing ?? playing,
   }
   useEffect(() => {
-    for (const { audio } of engine.tracks) {
+    const media = engine.tracks.flatMap(({ audio, pcm }) => [audio, pcm])
+    for (const audio of media) {
       // During a crossfade the old slot remains engine.current until the next
       // stream resolves. play() clears lastStart synchronously and restores it
       // only once the selected track has actually started.
@@ -1155,7 +1188,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     return () => {
       // Discard delayed stream responses from a profile that has been closed.
       invalidate()
-      for (const { audio } of engine.tracks) {
+      for (const audio of media) {
         audio.onplaying = audio.onwaiting = audio.onseeking = audio.onseeked = audio.onpause = null
         audio.ondurationchange = audio.ontimeupdate = audio.onended = audio.onerror = null
       }

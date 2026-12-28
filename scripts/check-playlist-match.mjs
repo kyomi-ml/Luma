@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createPlaylistIndex, importQuery, matchCandidates, matchPlaylist } from '../src/playlistMatch.mjs'
+import { group, planBatch, resolveBatch } from '../src/playlistTransferModel.mjs'
 
 const row = { title: 'Ёлки, в декабре', artist: 'Спектр', duration: 183, album: 'Свет' }
 const a = Object.freeze({
@@ -59,6 +60,71 @@ assert.equal(matchCandidates(row, [long]).track, null)
 assert.equal(matchCandidates(row, [b]).track, null, 'album conflict needs confirmation')
 assert.equal(matchCandidates(row, [live]).track, null)
 assert.equal(matchCandidates(row, [{ ...a, version: 'Remix' }]).track, null)
+
+const song = { title: 'Signal', artist: 'Field', duration: 183 }
+const explicit = { id: 'explicit', ...song, seconds: 183, explicit: true }
+const censored = { ...explicit, id: 'clean', explicit: false }
+const studio = { ...song, id: 'studio', seconds: 183, version: 'Studio' }
+const concert = { ...song, id: 'live', seconds: 183, live: true }
+const unmarked = { ...song, id: 'plain', seconds: 183 }
+for (const [source, other] of [
+  [{ ...song, explicit: true }, censored],
+  [{ ...song, explicit: false }, explicit],
+  [{ ...song, explicit: false }, unmarked],
+  [song, explicit],
+  [{ ...song, live: true }, studio],
+  [{ ...song, live: false }, concert],
+  [{ ...song, title: 'Signal (Clean)' }, explicit],
+  [{ ...song, title: 'Signal (Live)' }, studio],
+  [{ ...song, title: 'Signal (Clean)', explicit: true }, censored],
+  [{ ...song, editionConflict: true }, unmarked],
+]) {
+  const one = await createPlaylistIndex([other])
+  for (const result of [one.match(source), matchCandidates(source, [other])]) {
+    assert.equal(result.track, null, 'different or uncertain versions need manual review')
+    assert.deepEqual(result.candidates, [other])
+    assert.equal(group(result), 'review')
+  }
+}
+const editions = [censored, explicit, studio, concert]
+const editionIndex = await createPlaylistIndex(editions)
+for (const match of [editionIndex.match, (r) => matchCandidates(r, editions)]) {
+  assert.equal(match(song).track, null)
+  assert.equal(match({ ...song, explicit: true }).track, explicit)
+  assert.equal(match({ ...song, explicit: false }).track, censored)
+  assert.equal(match({ ...song, title: 'Signal (Explicit)' }).track, explicit)
+  assert.equal(match({ ...song, title: 'Signal [Clean]' }).track, censored)
+  assert.equal(match({ ...song, title: 'Signal (без цензуры)' }).track, explicit)
+  assert.equal(match({ ...song, version: 'Live' }).track, concert)
+  assert.equal(match({ ...song, live: false }).track, studio)
+  assert.equal(match({ ...song, title: 'Signal (Live at Hall)' }).track, null)
+}
+assert.deepEqual(editionIndex.search('Signal Live'), [concert])
+assert.deepEqual(editionIndex.search('Signal Studio'), [studio])
+assert.deepEqual(editionIndex.search('Field Clean'), [censored])
+assert.equal(matchCandidates({ ...song, title: 'Stay Clean' }, [{ ...censored, title: 'Stay' }]).track, null)
+assert.equal(matchCandidates(song, [{ ...unmarked, version: 'Acoustic' }]).track, null)
+assert.equal(matchCandidates({ ...song, live: false }, [{ ...explicit, live: false }]).track, null)
+
+// Equal search phrases still need a separate decision for each input row,
+// including the indexed batch path used when a phrase occurs over ten times.
+for (const size of [2, 12]) {
+  const inputs = Array.from({ length: size }, (_, i) => ({
+    row: { ...song, query: importQuery(song), explicit: i % 2 === 0 },
+    candidates: [],
+    track: null,
+  }))
+  const confirmed = { ...inputs[0], track: censored }
+  inputs.push(confirmed)
+  const { groups } = planBatch(inputs)
+  assert.equal(groups.length, 1)
+  const partial = await resolveBatch(inputs, groups[0].indices, [explicit], 1)
+  for (let i = 0; i < size; i++) assert.equal(group(partial[i]), i % 2 === 0 ? 'ready' : 'review')
+  const complete = await resolveBatch(inputs, groups[0].indices, [censored, explicit], 2)
+  for (let i = 0; i < size; i++) assert.equal(complete[i].track, i % 2 === 0 ? explicit : censored)
+  assert.equal(complete.at(-1), confirmed)
+}
+console.log('PASS explicit, clean, studio and live editions, manual review and independent batch decisions')
 assert.equal(matchCandidates(row, [{ ...a, unavailable: true }]).candidates.length, 0)
 assert.equal(matchCandidates(row, [{ ...a, id: '' }]).track, null)
 assert.equal(matchCandidates(row, [{ ...a, id: ' ' }]).track, null)

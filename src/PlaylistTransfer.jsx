@@ -11,6 +11,7 @@ import { playlistFileSource, sources } from './playlistSources.mjs'
 import { parseYandexPlaylistLink } from './yandexPlaylistLink.mjs'
 import { transferText as t } from './playlistTransferText.mjs'
 import { PlaylistDuplicate } from './PlaylistDuplicate'
+import { playlistProgress } from './playlistProgress.mjs'
 
 const pageSize = 32
 const groups = ['all', 'ready', 'review', 'missing', 'skip']
@@ -169,7 +170,10 @@ function PlaylistPicker({ preview, read }) {
 
 function detail(track) {
   const duration = track.seconds || track.duration
-  return [track.version, track.artist, track.album, duration && clock(duration)].filter(Boolean).join(' · ')
+  const rating = typeof track.explicit === 'boolean' && t(track.explicit ? 'explicit' : 'clean')
+  const recording = typeof track.live === 'boolean' && !track.version && t(track.live ? 'live' : 'studio')
+  const labels = track.editionConflict ? [t('editionConflict')] : [track.version, recording, rating]
+  return [...labels, track.artist, track.album, duration && clock(duration)].filter(Boolean).join(' · ')
 }
 
 function Origin({ row }) {
@@ -207,15 +211,19 @@ function Review({
   confirm,
   save,
 }) {
-  const { entries, skipped } = preview
+  const { entries, skipped, progress } = preview
+  const resume = !!progress?.slots
+  const saved = resume ? progress.list.tracks.length : 0
   const { filter, page, last, offset } = browse
   const { counts, visible, batch } = useMemo(() => {
-    const counts = { all: entries.length, ready: 0, review: 0, missing: 0, skip: 0 }
+    const counts = { all: entries.length, pending: 0, ready: 0, review: 0, missing: 0, skip: 0 }
     const visible = []
     entries.forEach((entry, i) => {
       const status = group(entry)
       counts[status]++
-      if (filter === 'all' || filter === status) visible.push(i)
+      const pending = !entry.saved && !entry.excluded
+      if (pending) counts.pending++
+      if (filter === 'all' || filter === status || (filter === 'pending' && pending)) visible.push(i)
     })
     return { counts, visible, batch: online ? planBatch(entries) : null }
   }, [entries, filter, online])
@@ -234,8 +242,8 @@ function Review({
       <div className="ptLabels">
         <PlaylistPicker preview={preview} read={read} />
         <label>
-          {t('listName')}
-          <input value={title} autoComplete="off" maxLength={150} onChange={(e) => setTitle(e.target.value)} />
+          {t(resume ? 'existingName' : 'listName')}
+          <input readOnly={resume} value={title} autoComplete="off" maxLength={150} onChange={(e) => setTitle(e.target.value)} />
         </label>
       </div>
       <div className="ptBar">
@@ -245,7 +253,7 @@ function Review({
           value={filter}
           onChange={(e) => change(e.target.value, 0)}
         >
-          {groups.map((v) => (
+          {(resume ? ['pending', ...groups] : groups).map((v) => (
             <option key={v} value={v}>
               {t(v)} · {counts[v]}
             </option>
@@ -295,6 +303,7 @@ function Review({
               type="button"
               className="ptRow"
               data-status={group(entry)}
+              disabled={entry.saved}
               data-enter={last === i || undefined}
               onClick={() => {
                 setBrowse({ ...browse, last: i, offset: list.current.scrollTop })
@@ -305,7 +314,7 @@ function Review({
               <Origin row={row} />
               {selected ? (
                 <span className="ptSelection">
-                  <Check aria-label={t('ready')} />
+                  <Check aria-label={t(entry.saved ? 'savedRow' : 'ready')} />
                   <Selection row={row} track={track} />
                 </span>
               ) : (
@@ -338,15 +347,17 @@ function Review({
       </div>
       <div className="ptFoot">
         <p>
-          {ready ? t('willSave', ready, entries.length) : t('noSelection')}{' '}
+          {resume ? t('resumeCount', saved, ready - saved)
+            : progress?.conflict ? t('progressConflict')
+            : ready ? t('willSave', ready, entries.length) : t('noSelection')}{' '}
           {skipped > 0 && t('unsaved', skipped)}
         </p>
         <div className="ptBar">
           <Button icon={ArrowLeft} onClick={reset}>
             {t('changeSource')}
           </Button>
-          <Button primary disabled={!ready || !title.trim()} onClick={save}>
-            {t('save')}
+          <Button primary disabled={!ready || !title.trim()} onClick={() => save()}>
+            {t(resume && ready > saved ? 'resume' : progress ? 'chooseAction' : 'save')}
           </Button>
         </div>
       </div>
@@ -490,9 +501,34 @@ function Progress({ busy, cancel }) {
   )
 }
 
+function ResumeImport({ progress, title, count, save, keep, back }) {
+  const saved = progress?.list.tracks?.length || 0
+  const canAdd = progress?.slots && count > saved
+  const message = !progress ? 'possiblePartial'
+    : progress.conflict ? 'progressConflict'
+    : progress.legacy ? 'legacyQuestion'
+    : canAdd ? 'resumeQuestion'
+    : progress.slots.includes('?') ? 'noNewMatches' : 'completed'
+  return (
+    <div className="ptDuplicate">
+      <p role="status">{t(message)}</p>
+      <p><bdi>{title}</bdi> · {canAdd
+        ? t('resumeCount', saved, count - saved)
+        : t('copyCount', count)}</p>
+      {canAdd && progress.list.shared && <small>{t('resumeShared')}</small>}
+      <div className="hrow actions">
+        <Button onClick={back}>{t('back')}</Button>
+        <Button onClick={() => save(true)}>{t('makeCopy')}</Button>
+        <Button data-enter primary={!canAdd} onClick={keep}>{t('keep')}</Button>
+        {canAdd && <Button primary onClick={() => save()}>{t('fillGaps')}</Button>}
+      </div>
+    </div>
+  )
+}
+
 const firstPage = { filter: 'all', page: 0, offset: 0 }
 
-export default function PlaylistTransfer({ catalog, account, initialLink, initialService, saveList, notice, close }) {
+export default function PlaylistTransfer({ catalog, lists, account, initialLink, initialService, saveList, notice, close }) {
   const online = !!account?.uid && !account.offline
   const root = useRef()
   const active = useRef(null)
@@ -512,7 +548,7 @@ export default function PlaylistTransfer({ catalog, account, initialLink, initia
   const [busy, setBusy] = useState(null)
   const [error, fail] = useState('')
   const [note, report] = useState('')
-  const [duplicate, setDuplicate] = useState(false)
+  const [duplicate, setDuplicate] = useState(null)
   const step = busy
     ? 'busy'
     : requests
@@ -555,7 +591,7 @@ export default function PlaylistTransfer({ catalog, account, initialLink, initia
     else if (requests) confirm(null)
     else if (editor) setEditor(null)
     else if (copying) copy(false)
-    else if (duplicate) setDuplicate(false)
+    else if (duplicate) setDuplicate(null)
     else close()
   }
 
@@ -591,31 +627,39 @@ export default function PlaylistTransfer({ catalog, account, initialLink, initia
     run(link ? 'fetching' : 'opening', async (signal, progress) => {
       const linked = link ? await call('playlist', link.id, link.uid) : null
       signal.throwIfAborted()
-      const { rows, title, playlists, skipped } = await transferJob(
+      const { rows, title, playlists, skipped, sourceKey } = await transferJob(
         { source: link ? documentSource(linked) : source, playlistIndex, linked: !!link },
         signal,
       )
       signal.throwIfAborted()
+      const progressState = await playlistProgress(lists, sourceKey, rows.length)
+      signal.throwIfAborted()
+      const { slots, list } = progressState || {}
+      const pending = slots ? rows.filter((_, i) => slots[i] !== '+') : rows
       const index =
         preview?.catalog === catalog
           ? preview.index
           : await createPlaylistIndex(catalog, { signal, onProgress: progress('indexing') })
-      const results = await matchPlaylist(index, rows, { signal, onProgress: progress('matching') })
+      const results = await matchPlaylist(index, pending, { signal, onProgress: progress('matching') })
       signal.throwIfAborted()
-      const entries = results.map((match, i) => {
-        const row = rows[i]
+      let saved = 0, next = 0
+      const entries = rows.map((row, i) => {
+        if (slots?.[i] === '+') return { row, track: list.tracks[saved++], candidates: [], saved: true }
+        const match = results[next++]
+        const excluded = slots?.[i] === '-'
         const original = linked?.tracks[row.position]
-        if (!original?.id || original.unavailable) return { row, ...match }
+        if (!original?.id || original.unavailable) return { row, excluded, ...match }
         return {
           row,
+          excluded,
           track: match.track?.file ? match.track : original,
           candidates: [original, ...match.candidates.filter((track) => track.id !== original.id)],
         }
       })
-      setPreview({ catalog, index, entries, playlists, source, playlistIndex, skipped })
-      setBrowse(firstPage)
+      setPreview({ catalog, index, entries, playlists, source, playlistIndex, skipped, sourceKey, progress: progressState })
+      setBrowse(slots?.includes('?') ? { ...firstPage, filter: 'pending' } : firstPage)
       setTitle(
-        ((typeof source === 'string' && title === 'playlist') || !title ? t('newList') : title).slice(0, 150),
+        slots ? list.title : ((typeof source === 'string' && title === 'playlist') || !title ? t('newList') : title).slice(0, 150),
       )
     })
   }
@@ -659,17 +703,31 @@ export default function PlaylistTransfer({ catalog, account, initialLink, initia
       report(t('result', matched, errors))
     })
   }
-  function save() {
-    const tracks = preview.entries.filter((item) => group(item) === 'ready').map((item) => item.track)
+  function save(copyList = false) {
+    const ready = preview.entries.filter((item) => group(item) === 'ready')
+    const tracks = ready.map((item) => item.track)
     const name = title.trim()
     if (!tracks.length || !name) return
+    if (preview.progress && !duplicate) return setDuplicate({ resume: true })
+    const local = ready.filter(item => item.track.file && (!item.saved || copyList))
+    if (local.length) {
+      const files = new Set(catalog.map(track => track.file))
+      if (local.some(item => !files.has(item.track.file))) return fail(t('changedFiles'))
+    }
+    const slots = preview.entries.map(entry => entry.excluded ? '-' : entry.track ? '+' : '?').join('')
+    const target = preview.progress?.list || duplicate?.legacy?.list
     run('saving', async (signal) => {
       await writer.flush()
       signal.throwIfAborted()
-      const saved = await saveList(name, tracks, { copy: duplicate })
+      const saved = await saveList(name, tracks, {
+        copy: copyList,
+        signal,
+        transfer: { source: preview.sourceKey, slots, target, legacy: !!duplicate?.legacy },
+      })
       signal.throwIfAborted()
-      if (saved?.duplicate) return setDuplicate(true)
-      notice(t('added', name, tracks.length))
+      if (saved?.changed) return fail(t('changedDuringSave'))
+      if (saved?.duplicate || saved?.possible) return setDuplicate(saved)
+      notice(t('added', name, tracks.length - (copyList || !target ? 0 : target.tracks.length)))
       close()
     })
   }
@@ -703,15 +761,24 @@ export default function PlaylistTransfer({ catalog, account, initialLink, initia
           />
         )}
         {step === 'resolve' && <Resolve {...{ preview, editor, setEditor, change, online, confirm, back }} />}
-        {step === 'duplicate' && (
+        {step === 'duplicate' && (preview.progress || duplicate.possible ? (
+          <ResumeImport
+            progress={preview.progress || duplicate.legacy}
+            title={title.trim()}
+            count={preview.entries.filter((item) => group(item) === 'ready').length}
+            keep={close}
+            save={save}
+            back={back}
+          />
+        ) : (
           <PlaylistDuplicate
             title={title.trim()}
             count={preview.entries.filter((item) => group(item) === 'ready').length}
             keep={close}
-            copy={save}
+            copy={() => save(true)}
             back={back}
           />
-        )}
+        ))}
         {step === 'copy' && <Unmatched entries={preview.entries} back={back} />}
         {step === 'consent' && <Consent {...{ requests, send, back }} />}
         {error && <small role="alert">{error}</small>}

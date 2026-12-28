@@ -25,6 +25,7 @@ jobs:
           - { mode: player, baseline: '3.0.2' }
           - { mode: player, baseline: '3.1.0' }
           - { mode: player, baseline: '3.1.1' }
+          - { mode: player, baseline: '3.2.0' }
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:
@@ -96,12 +97,25 @@ jobs:
             if ($base -eq 'clean') { $options.CheckIntegration = $true }
             Write-Output "Interactive desktop $([Environment]::UserInteractive), Explorer processes $(@(Get-Process explorer -ErrorAction Ignore).Count)"
           }
-          ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -ExpectedSha256 $env:APP_HASH @options
+          if ($options.CheckIntegration) {
+            ./.github/scripts/verify-hosted-player.ps1 -Path "release/noctlume-$v-x64.msi" -ExpectedSha256 $env:APP_HASH
+          } else {
+            ./scripts/check-msi.ps1 -Path "release/noctlume-$v-x64.msi" -ExpectedSha256 $env:APP_HASH @options
+          }
       - name: Save wizard screenshots from the disposable Windows runner
         if: always() && matrix.mode == 'installer'
         uses: actions/upload-artifact@v4
         with:
           name: noctlume-msi-dialogs
+          path: .cache/msi-dialogs/*.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Save verified recovery dialog screenshots
+        if: always() && matrix.baseline == '3.2.0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: noctlume-msi-recovery
           path: .cache/msi-dialogs/*.png
           include-hidden-files: true
           if-no-files-found: warn

@@ -28,7 +28,7 @@ function Get-PlayerWindow {
     # Process caches MainWindowHandle. A 16 px helper may exist before the player is ready.
     $player.Refresh()
     $handle = $player.MainWindowHandle
-    if (!$handle) { return }
+    if ($handle -eq [IntPtr]::Zero) { return }
     try {
         $window = [AutomationElement]::FromHandle($handle)
         $bounds = $window.Current.BoundingRectangle

@@ -1,6 +1,6 @@
 # noctlume с локальным манифестом WinGet
 
-Для версии **3.2.0** используйте [установщик MSI](README.md) или сгенерируйте локальный манифест из проверенного MSI по инструкции ниже. [Архив манифестов 3.0.0](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) и его [контрольная сумма](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) относятся только к 3.0.0.
+Для версии **3.2.1** используйте [установщик MSI](README.md) или сгенерируйте локальный манифест из проверенного MSI по инструкции ниже. [Архив манифестов 3.0.0](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/noctlume-3.0.0-winget.zip) и его [контрольная сумма](https://github.com/kyomi-ml/noctlume/releases/download/v3.0.0/SHA256SUMS.txt) относятся только к 3.0.0.
 
 [English](WINGET.en.md) · [MSI и восстановление](README.md) · [Выпуски на GitHub](https://github.com/kyomi-ml/noctlume/releases)
 
@@ -22,10 +22,10 @@ if ($LASTEXITCODE) { throw 'Manifest validation failed.' }
 
 ## Сгенерировать набор из MSI
 
-Нужны PowerShell 7, установленный WinGet и исходники с [генератором](../scripts/build-winget.ps1). В корне проекта положите скачанный MSI с исходным именем в папку `release`. В примере используется MSI 3.2.0. Замените значение `$Version` на точную версию своего MSI. Скрипт читает свойства Windows Installer без запуска установки. Следующая команда получает с GitHub только таблицу контрольных сумм.
+Нужны PowerShell 7, установленный WinGet и исходники с [генератором](../scripts/build-winget.ps1). В корне проекта положите скачанный MSI с исходным именем в папку `release`. В примере используется MSI 3.2.1. Замените значение `$Version` на точную версию своего MSI. Скрипт читает свойства Windows Installer без запуска установки. Следующая команда получает с GitHub только таблицу контрольных сумм.
 
 ```powershell
-$Version = '3.2.0'
+$Version = '3.2.1'
 $Asset = "noctlume-$Version-x64.msi"
 $Base = "https://github.com/kyomi-ml/noctlume/releases/download/v$Version"
 $Sums = (Invoke-WebRequest -Uri "$Base/SHA256SUMS.txt" -TimeoutSec 30).Content

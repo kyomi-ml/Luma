@@ -41,12 +41,54 @@ export function importQuery(row) {
   return query.length <= 250 && !unsafe(query) ? query : ''
 }
 
+// A label can move between a provider flag, its version field and a suffix
+// in a pasted title. Keep named remixes, venues and dates in the title.
+function markEdition(edition, name) {
+  let field, flag
+  if (/^(?:explicit|uncensored|без цензуры)(?: version)?$/u.test(name)) {
+    field = 'explicit'
+    flag = true
+  } else if (/^(?:clean|censored|с цензурой)(?: version)?$/u.test(name)) {
+    field = 'explicit'
+    flag = false
+  } else if (/^(?:live(?: version| recording)?|концерт(?:ная (?:версия|запись))?)$/u.test(name)) {
+    field = 'live'
+    flag = true
+  } else if (/^(?:studio(?: version| recording)?|студийная (?:версия|запись))$/u.test(name)) {
+    field = 'live'
+    flag = false
+  } else return false
+  // A contradictory label and flag cannot establish a reliable match.
+  if (edition[field] !== undefined && edition[field] !== flag) edition.conflict = true
+  else edition[field] = flag
+  return true
+}
+
+// A single searchable key suffices in the library index. Empty means no
+// labels, while conflicting evidence (null) can never match automatically.
+function editionKey({ explicit, live, conflict }) {
+  if (conflict) return null
+  const rating = explicit === undefined ? '' : explicit ? ' explicit' : ' clean'
+  const recording = live === undefined ? '' : live ? ' live' : ' studio'
+  return rating + recording
+}
+
 function metadata(value, seconds) {
   let title = clean(value?.title)
   let artist = credit(clean(value?.artist))
   if (unknownArtist.test(artist)) artist = ''
+  const edition = {
+    explicit: typeof value?.explicit === 'boolean' ? value.explicit : undefined,
+    live: typeof value?.live === 'boolean' ? value.live : undefined,
+    conflict: value?.editionConflict === true,
+  }
+  // Delimiters matter: an ordinary title like "Stay Clean" is not a label.
+  for (;;) {
+    const suffix = /(?:\(([^()]{1,32})\)|\[([^\[\]]{1,32})\]| [-–—] ([^()[\]]{1,32}))$/u.exec(title)
+    if (!suffix?.index || !markEdition(edition, key(suffix[1] || suffix[2] || suffix[3]))) break
+    title = title.slice(0, suffix.index).trimEnd()
+  }
   // Credits move between title and artist fields in different export formats.
-  // Keep all other suffixes (live, remix, radio edit, etc.) as part of the title.
   const feat = title.match(/\s+[(\[]?(?:feat(?:uring)?|ft)\.?\s+([^)\]]+)[)\]]?$/iu)
   if (feat && artist) {
     const guest = credit(feat[1])
@@ -56,13 +98,14 @@ function metadata(value, seconds) {
   title = key(title)
   if (!title || unknownTitle.test(title)) return null
   const version = key(clean(value?.version))
-  if (version && !title.endsWith(' ' + version)) title += ' ' + version
+  if (version && !markEdition(edition, version) && !title.endsWith(' ' + version)) title += ' ' + version
   return {
     track: value,
     title,
     artist,
     album: key(clean(value?.album)),
     seconds: Number.isFinite(seconds) && seconds > 0 ? seconds : 0,
+    edition: editionKey(edition),
   }
 }
 
@@ -104,7 +147,8 @@ function rank(wanted, entries) {
     const album = !!wanted.album && entry.album === wanted.album
     const both = wanted.seconds && entry.seconds
     const close = both && Math.abs(entry.seconds - wanted.seconds) <= 3
-    const exact = title && artist && (!both || close) && (!entry.album || !wanted.album || album)
+    const edition = entry.edition !== null && entry.edition === wanted.edition
+    const exact = title && artist && edition && (!both || close) && (!entry.album || !wanted.album || album)
     const score = (title ? 50 : 0) + (artist ? 30 : 0) + (album ? 10 : 0) + (close ? 5 : both ? -20 : 0)
     ranked.push({ track: entry.track, exact, album, score })
   }
@@ -178,7 +222,7 @@ export async function createPlaylistIndex(tracks, options = {}) {
       if (group?.length === poolLimit) for (const prior of group) add(identities, pair(prior), prior)
       if (group?.length >= poolLimit) add(identities, pair(entry), entry)
       add(titles, entry.title, entry)
-      for (const word of (entry.title + ' ' + entry.artist + ' ' + entry.album).split(' ')) {
+      for (const word of (entry.title + (entry.edition || '') + ' ' + entry.artist + ' ' + entry.album).split(' ')) {
         if (!word) continue
         add(words, word, entry)
         if (word.length >= 2) add(prefixes, word.slice(0, 2), entry, Infinity)
@@ -237,7 +281,10 @@ export async function createPlaylistIndex(tracks, options = {}) {
     for (const entry of pool) {
       if (
         entry.title !== text &&
-        parts.every((w) => entry.title.includes(w) || entry.artist.includes(w) || entry.album.includes(w))
+        parts.every(
+          (w) => entry.title.includes(w) || entry.edition?.includes(w) ||
+            entry.artist.includes(w) || entry.album.includes(w),
+        )
       )
         matches.push(entry.track)
       if (matches.length === searchLimit) break

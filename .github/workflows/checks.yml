@@ -1,7 +1,7 @@
 name: Проверки noctlume
 on:
   push:
-    branches: [main, 'release/3.2.0']
+    branches: [main, 'release/3.2.1']
   pull_request:
 permissions:
   contents: read
@@ -96,6 +96,8 @@ jobs:
         run: node scripts/check-appearance-web.mjs
       - if: matrix.group == 'experience'
         run: node scripts/check-audio-extras-web.mjs
+      - if: matrix.group == 'experience'
+        run: node scripts/check-album-gapless-web.mjs
       - if: matrix.group == 'experience'
         run: node scripts/check-discovery-web.mjs
       - if: matrix.group == 'experience'

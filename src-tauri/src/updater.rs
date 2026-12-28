@@ -24,6 +24,9 @@ use std::{
 };
 use windows_sys::{
     Win32::{
+        Foundation::{
+            ERROR_INSTALL_USEREXIT, ERROR_SUCCESS_REBOOT_INITIATED, ERROR_SUCCESS_REBOOT_REQUIRED,
+        },
         Networking::WinHttp::*,
         System::{
             ApplicationInstallationAndServicing::*, Pipes::GetNamedPipeServerProcessId,
@@ -72,7 +75,7 @@ fn local() -> Result<PathBuf> {
         .filter(|p| p.is_absolute() && ordinary(p, true))
         .ok_or("unsupported")
 }
-pub(super) fn launcher(version: &str) -> Result<PathBuf> {
+fn installed_path() -> Result<PathBuf> {
     let programs = local()?.join("Programs");
     let folder = programs.join("noctlume MSI");
     let file = folder.join("noctlume.exe");
@@ -83,6 +86,10 @@ pub(super) fn launcher(version: &str) -> Result<PathBuf> {
     {
         return Err("unsupported");
     }
+    Ok(file)
+}
+pub(super) fn launcher(version: &str) -> Result<PathBuf> {
+    let file = installed_path()?;
     let value: String = RegKey::predef(HKEY_CURRENT_USER)
         .open_subkey(KEY)
         .and_then(|k| k.get_value("Version"))
@@ -120,12 +127,16 @@ pub(super) fn launcher(version: &str) -> Result<PathBuf> {
 }
 
 fn folder() -> Result<PathBuf> {
+    update_folder(true)
+}
+fn update_folder(create: bool) -> Result<PathBuf> {
     let base = local()?.join("nosociety-music");
     let dir = base.join("updates");
     if !ordinary(&base, true) {
         return Err("storage");
     }
-    if let Err(e) = fs::create_dir(&dir)
+    if create
+        && let Err(e) = fs::create_dir(&dir)
         && e.kind() != io::ErrorKind::AlreadyExists
     {
         return Err("storage");
@@ -396,15 +407,44 @@ fn clear_result() {
     }
 }
 fn previous_result(v: &str, result: &str) -> Value {
+    // The target stays first for compatibility with the original "version ok"
+    // receipt. Never attach a previous-version claim to a later installation.
+    if let Some((code @ ("previous" | "cancelledPrevious"), previous)) = result.split_once(' ') {
+        let error = if previous == VERSION && newer(v, VERSION) {
+            code
+        } else if code == "cancelledPrevious" {
+            "installCancelled"
+        } else {
+            "installer"
+        };
+        return status(true, "error", v, error);
+    }
     match result {
         "ok" if v == VERSION => status(true, "updated", v, ""),
+        "relaunch" if v == VERSION => {
+            let mut updated = status(true, "updated", v, "");
+            updated["restartFailed"] = json!(true);
+            updated
+        }
         "network" | "metadata" | "integrity" | "storage" | "version" | "restart"
-        | "unsupported" | "busy" => status(true, "error", v, result),
+        | "unsupported" | "busy" | "handoff" | "installCancelled" | "reboot" => {
+            status(true, "error", v, result)
+        }
         _ => status(true, "error", v, "installer"),
     }
 }
-fn pending_result(v: &str, result: &str) -> Value {
+fn pending_result(supported: bool, v: &str, result: &str) -> Value {
     let mut pending = previous_result(v, result);
+    if !supported {
+        // A missing product registration can still leave the installed launcher
+        // usable. Surface repair instructions without enabling MSI operations.
+        let error = match pending["error"].as_str() {
+            Some("cancelledPrevious") => "installCancelled",
+            Some("" | "previous") | None => "installer",
+            Some(error) => error,
+        };
+        return status(false, "error", v, error);
+    }
     if pending["phase"] == "updated" {
         pending["phase"] = json!("confirming");
     }
@@ -424,8 +464,8 @@ fn state() -> &'static Mutex<State> {
     STATE.get_or_init(|| {
         let supported = launcher(VERSION).is_ok();
         let mut initial = status(supported, "idle", "", "");
-        if supported
-            && let Ok(path) = folder().map(|p| p.join("result"))
+        if (supported || installed_path().is_ok())
+            && let Ok(path) = update_folder(false).map(|p| p.join("result"))
             && ordinary(&path, false)
         {
             let mut s = String::new();
@@ -435,12 +475,12 @@ fn state() -> &'static Mutex<State> {
                 && let Some((v, result)) = s.split_once(' ')
                 && valid_version(v).is_some()
             {
-                initial = pending_result(v, result);
+                initial = pending_result(supported, v, result);
             }
             // A successful MSI exit alone does not confirm the user's library.
             // Keep the marker available across failed starts until the renderer
             // has mounted after the database and bindings have both loaded.
-            if initial["phase"] != "confirming" {
+            if supported && initial["phase"] != "confirming" {
                 let _ = fs::remove_file(path);
             }
         }
@@ -456,11 +496,8 @@ fn change(job: u64, f: impl FnOnce(&mut Value)) -> Result<()> {
     f(&mut s.status);
     Ok(())
 }
-fn verify(path: &Path, size: u64, hash: &str) -> Result<File> {
-    if size == 0 || size > MAX {
-        return Err("integrity");
-    }
-    // Reject links and keep an exclusive deny-write/deny-delete handle through msiexec.
+fn locked_hash(path: &Path, size: Option<u64>) -> Result<(File, String)> {
+    // Reject links and deny writes and deletion while the caller owns the handle.
     let mut file = File::options()
         .read(true)
         .share_mode(1)
@@ -468,7 +505,11 @@ fn verify(path: &Path, size: u64, hash: &str) -> Result<File> {
         .open(path)
         .map_err(|_| "storage")?;
     let info = file.metadata().map_err(|_| "storage")?;
-    if !info.is_file() || info.file_attributes() & REPARSE != 0 || info.len() != size {
+    if !info.is_file()
+        || info.file_attributes() & REPARSE != 0
+        || !(1..=MAX).contains(&info.len())
+        || size.is_some_and(|expected| info.len() != expected)
+    {
         return Err("integrity");
     }
     let mut sha = Sha256::new();
@@ -480,7 +521,14 @@ fn verify(path: &Path, size: u64, hash: &str) -> Result<File> {
         }
         sha.update(&bytes[..n]);
     }
-    if hex(&sha.finalize()) != hash {
+    Ok((file, hex(&sha.finalize())))
+}
+fn verify(path: &Path, size: u64, hash: &str) -> Result<File> {
+    if size == 0 || size > MAX {
+        return Err("integrity");
+    }
+    let (file, actual) = locked_hash(path, Some(size))?;
+    if actual != hash {
         return Err("integrity");
     }
     Ok(file)
@@ -621,6 +669,8 @@ fn command(name: &str, v: &str, restart: bool) -> Result<Value> {
                 state.status["phase"] = json!("installing")
             }
             Err(e) => {
+                // The helper has not received authorization to run msiexec.
+                let e = if e == "installer" { "handoff" } else { e };
                 if let Ok(dir) = folder() {
                     let _ = save_result(&dir, v, e);
                 }
@@ -730,24 +780,103 @@ fn closed(process: &OwnedHandle) -> bool {
             && code == 0
     }
 }
-fn install(path: &Path) -> Result<()> {
+fn install(path: &Path) -> Option<u32> {
     let mut buf = [0u16; 1024];
     // SAFETY: Windows receives the actual writable UTF-16 capacity.
     let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
     if n == 0 || n >= buf.len() {
-        return Err("installer");
+        return None;
     }
     let exe = PathBuf::from(OsString::from_wide(&buf[..n])).join("msiexec.exe");
-    let result = Command::new(exe)
+    Command::new(exe)
         .arg("/i")
         .arg(path)
         .args(["/passive", "/norestart", "MSIRESTARTMANAGERCONTROL=Disable"])
         .status()
-        .map_err(|_| "installer")?;
-    match result.code() {
-        Some(0) => Ok(()),
-        Some(3010) => Err("restart"),
-        _ => Err("installer"),
+        .ok()?
+        .code()?
+        .try_into()
+        .ok()
+}
+
+// Keep the verified file and its two installation directories pinned until
+// CreateProcess returns. The pre-install snapshot must release all three first.
+struct LauncherSnapshot {
+    hash: String,
+    _file: File,
+    _folder: File,
+    _programs: File,
+}
+impl LauncherSnapshot {
+    fn open(path: &Path) -> Result<Self> {
+        let folder = path.parent().ok_or("storage")?;
+        let programs = pin_directory(folder.parent().ok_or("storage")?)?;
+        let directory = pin_directory(folder)?;
+        let (file, hash) = locked_hash(path, None)?;
+        Ok(Self {
+            hash,
+            _file: file,
+            _folder: directory,
+            _programs: programs,
+        })
+    }
+}
+
+struct InstallReport {
+    result: Result<()>,
+    previous: Option<LauncherSnapshot>,
+}
+impl InstallReport {
+    fn may_restart(&self, requested: bool) -> bool {
+        requested && (self.result.is_ok() || self.previous.is_some())
+    }
+    fn receipt(&self) -> String {
+        let code = self.result.err().unwrap_or("ok");
+        if self.previous.is_some() {
+            format!("{code} {VERSION}")
+        } else {
+            code.to_owned()
+        }
+    }
+}
+
+fn assess_install(
+    exit: Option<u32>,
+    target: &str,
+    old: &Path,
+    before: Option<&str>,
+    registered: impl Fn(&str) -> Result<PathBuf>,
+) -> InstallReport {
+    if matches!(
+        exit,
+        Some(ERROR_SUCCESS_REBOOT_REQUIRED | ERROR_SUCCESS_REBOOT_INITIATED)
+    ) {
+        return InstallReport {
+            result: Err("reboot"),
+            previous: None,
+        };
+    }
+    if exit == Some(0) && registered(target).as_deref() == Ok(old) {
+        return InstallReport {
+            result: Ok(()),
+            previous: None,
+        };
+    }
+    // An installer error alone cannot tell us whether the old version survived.
+    // An unavailable snapshot is also inconclusive, even if the registry matches.
+    let previous = before.and_then(|expected| {
+        let snapshot = LauncherSnapshot::open(old).ok()?;
+        (snapshot.hash == expected && registered(VERSION).as_deref() == Ok(old)).then_some(snapshot)
+    });
+    let code = match (exit == Some(ERROR_INSTALL_USEREXIT), previous.is_some()) {
+        (true, true) => "cancelledPrevious",
+        (true, false) => "installCancelled",
+        (false, true) => "previous",
+        (false, false) => "installer",
+    };
+    InstallReport {
+        result: Err(code),
+        previous,
     }
 }
 fn run_helper() -> Result<()> {
@@ -789,13 +918,15 @@ fn run_helper() -> Result<()> {
     if input.read_exact(&mut ack).is_err() || ack != [1] || !closed(&process) {
         return Err("installer");
     }
+    let before = LauncherSnapshot::open(&old)
+        .ok()
+        .map(|snapshot| snapshot.hash);
     launcher(VERSION)?;
-    let result = install(&path).and_then(|_| launcher(v).map(|_| ()).map_err(|_| "installer"));
+    let report = assess_install(install(&path), v, &old, before.as_deref(), launcher);
     drop(lock);
     let _ = fs::remove_file(&path);
-    let _ = save_result(&dir, v, result.err().unwrap_or("ok"));
-    if data["restart"] == true
-        && result != Err("restart")
+    let _ = save_result(&dir, v, &report.receipt());
+    if report.may_restart(data["restart"] == true)
         && ordinary(&old, false)
         && Command::new(old)
             .stdin(Stdio::null())
@@ -803,10 +934,14 @@ fn run_helper() -> Result<()> {
             .spawn()
             .is_err()
     {
-        let _ = save_result(&dir, v, "restart");
-        return Err("restart");
+        // A failed player launch is not a request to reboot Windows. Preserve
+        // the first failure if the user was returning to the previous version.
+        if report.result.is_ok() {
+            let _ = save_result(&dir, v, "relaunch");
+        }
+        return Err("relaunch");
     }
-    result
+    report.result
 }
 fn pin_directory(path: &Path) -> Result<File> {
     // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, no FILE_SHARE_DELETE.
@@ -835,18 +970,129 @@ mod tests {
     use super::*;
     #[test]
     fn windows_shell_profile_confirmation_requires_matching_installed_version() {
-        let mut pending = pending_result(VERSION, "ok");
+        let mut pending = pending_result(true, VERSION, "ok");
         assert_eq!(pending["phase"], "confirming");
         assert!(confirm_profile(&mut pending));
         assert_eq!(pending["profileVerified"], true);
         assert!(!confirm_profile(&mut pending));
         for mut failed in [
-            pending_result("3.1.0", "ok"),
-            pending_result(VERSION, "installer"),
+            pending_result(true, "3.1.0", "ok"),
+            pending_result(true, VERSION, "installer"),
         ] {
             assert!(!confirm_profile(&mut failed));
             assert_eq!(failed["phase"], "error");
         }
+    }
+    #[test]
+    fn installer_failure_requires_both_registration_and_unchanged_bytes() {
+        let dir = env::temp_dir().join(format!("noctlume-previous-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("synthetic.bin");
+        fs::write(&path, b"before").unwrap();
+        let hash = LauncherSnapshot::open(&path).unwrap().hash;
+        // The helper releases the old image before Windows Installer runs.
+        fs::write(&path, b"before").unwrap();
+        let old_registration = |version: &str| {
+            if version == VERSION {
+                Ok(path.clone())
+            } else {
+                Err("unsupported")
+            }
+        };
+        let target = "3.2.1";
+        for (exit, code) in [
+            (Some(1603), "previous"),
+            (Some(1602), "cancelledPrevious"),
+            (Some(0), "previous"), // target product did not register
+            (None, "previous"),
+        ] {
+            let report = assess_install(exit, target, &path, Some(&hash), old_registration);
+            assert_eq!(report.result, Err(code));
+            assert!(report.may_restart(true));
+            assert!(!report.may_restart(false));
+            assert!(File::options().write(true).open(&path).is_err());
+            assert!(fs::remove_file(&path).is_err());
+            let receipt = report.receipt();
+            assert_eq!(receipt, format!("{code} {VERSION}"));
+            let status = pending_result(true, target, &receipt);
+            assert_eq!(status["phase"], "error");
+            assert_eq!(status["error"], code);
+            assert_ne!(pending_result(false, target, &receipt)["error"], code);
+        }
+        for missing in [None, Some("unreadable")] {
+            let report = assess_install(Some(1603), target, &path, missing, old_registration);
+            assert_eq!(report.result, Err("installer"));
+            assert!(!report.may_restart(true));
+        }
+        for registration in [Err("unsupported"), Ok(dir.join("other.bin"))] {
+            let report = assess_install(Some(1603), target, &path, Some(&hash), |_| {
+                registration.clone()
+            });
+            assert_eq!(report.result, Err("installer"));
+            assert!(!report.may_restart(true));
+        }
+        fs::write(&path, b"edited").unwrap();
+        for (exit, code) in [(1603, "installer"), (1602, "installCancelled")] {
+            let report = assess_install(Some(exit), target, &path, Some(&hash), old_registration);
+            assert_eq!(report.receipt(), code);
+            assert!(!report.may_restart(true));
+        }
+        fs::remove_file(&path).unwrap();
+        let missing = assess_install(Some(1603), target, &path, Some(&hash), old_registration);
+        assert_eq!(missing.result, Err("installer"));
+        assert!(!missing.may_restart(true));
+        fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn reboot_cancel_and_old_receipts_do_not_confirm_a_new_install() {
+        let path = Path::new("synthetic.bin");
+        for code in [3010, 1641] {
+            let report = assess_install(Some(code), VERSION, path, None, |_| unreachable!());
+            assert_eq!(report.receipt(), "reboot");
+            assert!(!report.may_restart(true));
+        }
+        let updated = assess_install(Some(0), VERSION, path, None, |_| Ok(path.to_owned()));
+        assert_eq!(updated.receipt(), "ok");
+        assert!(updated.may_restart(true));
+        assert!(!updated.may_restart(false));
+        let mut manual = pending_result(true, VERSION, "relaunch");
+        assert_eq!(manual["restartFailed"], true);
+        assert!(confirm_profile(&mut manual));
+        assert_eq!(manual["profileVerified"], true);
+        for code in [
+            "network",
+            "metadata",
+            "integrity",
+            "storage",
+            "version",
+            "restart",
+            "unsupported",
+            "busy",
+            "handoff",
+            "installer",
+            "reboot",
+            "installCancelled",
+        ] {
+            let mut failed = pending_result(true, VERSION, code);
+            assert_eq!(failed["error"], code);
+            assert_eq!(failed["phase"], "error");
+            assert!(!confirm_profile(&mut failed));
+        }
+        for result in ["ok", "relaunch", "previous 3.1.1", "previous", "unknown"] {
+            let unsupported = pending_result(false, VERSION, result);
+            assert_eq!(unsupported["supported"], false);
+            assert_eq!(unsupported["error"], "installer");
+            assert_eq!(unsupported["phase"], "error");
+        }
+        assert_eq!(
+            pending_result(true, "3.2.1", "previous 3.0.1")["error"],
+            "installer"
+        );
+        assert_eq!(
+            pending_result(true, "3.2.1", "cancelledPrevious 3.0.1")["error"],
+            "installCancelled"
+        );
     }
     #[test]
     fn stable_newer_only() {

@@ -6,7 +6,7 @@
 
 **A Windows music player that starts with your music folder.**
 
-[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-3.2.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.0/noctlume-3.2.0-x64.msi)
+[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-3.2.1-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/noctlume-3.2.1-x64.msi)
 [![Watch the video](https://img.shields.io/badge/Watch_the_tour-30_seconds-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-300.mp4)
 
 [Русский](README.md) · [Website](https://music.yukihoshi.online) · [What’s new](CHANGELOG.md) · [Guide](docs/GUIDE.md) · [All releases](https://github.com/kyomi-ml/noctlume/releases)
@@ -19,11 +19,11 @@ Add your recordings, choose your start screen and pick up at the exact second yo
 
 ## Install on Windows x64
 
-The [MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.0/noctlume-3.2.0-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+The [MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/noctlume-3.2.1-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
 
 Close the player before upgrading. Install over the previous MSI to keep your library and settings. [First run, repair and removal](installer/README.md) · [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
-## Try noctlume 3.2.0
+## Try noctlume 3.2.1
 
 - **Press Ctrl+K.** Search across your library, even with a typo. Start with `>` to switch sound profiles or set a sleep timer.
 - **Bring your playlists.** Go to **Playlists → From other apps** and open an export from Spotify, Apple Music, YouTube Music, VK, Yandex Music or SoundCloud. Check which recordings are studio takes, live versions or remixes before saving.
@@ -70,7 +70,7 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 ## First launch
 
-1. **[Download noctlume-3.2.0-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.0/noctlume-3.2.0-x64.msi)**, run the installer and open **noctlume (MSI)** from Start if you kept that shortcut. You’ll need Microsoft Edge WebView2.
+1. **[Download noctlume-3.2.1-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/noctlume-3.2.1-x64.msi)**, run the installer and open **noctlume (MSI)** from Start if you kept that shortcut. You’ll need Microsoft Edge WebView2.
 2. The app starts in Russian. Choose **Настройки → Интерфейс → Язык интерфейса → English**. English is in beta. Some messages and system dialogs may still appear in Russian. Sense accepts English and Russian queries in either interface language. You can also use its preset buttons.
 3. Open **My files → Add folder**. Review the tracks the player found and confirm the import. A folder with one album is a good starting point.
 4. Click the cover in the list. Then click the track title at the bottom and select **Artwork**, **Vinyl** or **Lyrics**. Press `Esc` to return to the list.
@@ -78,10 +78,10 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 > Back up your profile in Storage before upgrading. Uninstalling leaves your data under `%LOCALAPPDATA%\nosociety-music`.
 
-The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.0/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
+The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
 
 ```powershell
-Get-FileHash .\noctlume-3.2.0-x64.msi -Algorithm SHA256
+Get-FileHash .\noctlume-3.2.1-x64.msi -Algorithm SHA256
 ```
 
 ## Things to try
@@ -118,7 +118,7 @@ Get-FileHash .\noctlume-3.2.0-x64.msi -Algorithm SHA256
 
 **noctlume Cloud.** This is a separate, invitation-only feature. Confirm the same Yandex account in your browser. You can upload your files, keep offline copies, transfer playlists and playback position to a second PC, control playback and revoke a device’s access. File uploads, playlist sync and queue sync each require a separate opt-in. On the second PC, review the track and playback position before you confirm. The cloud accepts only your own recordings. [How to connect and what limits apply](docs/CLOUD.md).
 
-**Platforms.** Version 3.2.0 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
+**Platforms.** Version 3.2.1 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
 
 ## License
 
@@ -134,4 +134,4 @@ Starting with version 1.0.1, the project’s own code is licensed under the [GNU
 | [Data, permissions and removal](docs/PRIVACY.md) | [Tests](docs/TESTING.md) · [Contributing](docs/DEVELOPMENT.md) |
 | [Report an issue](https://github.com/kyomi-ml/noctlume/issues/new/choose) | [Third-party components](THIRD_PARTY.md) · [Security](SECURITY.md) |
 
-The video shows version 3.0.0 with a demo library. Turn on the sound to hear the original instrumental track and the player’s button sounds. [Download the Full HD video](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.0/preview.mp4).
+The video shows version 3.0.0 with a demo library. Turn on the sound to hear the original instrumental track and the player’s button sounds. [Download the Full HD video](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/preview.mp4).

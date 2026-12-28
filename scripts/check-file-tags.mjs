@@ -65,6 +65,44 @@ const many = Array.from({ length: 100000 }, (_, i) =>
 const sparse = personalLibrary(many, persisted)
 assert.deepEqual(sparse.reconcile([99999], 'Track 99999'), [many[99999]])
 assert.deepEqual(sparse.reconcile([], 'Night'), [files[0]])
+const library = [
+  { title: 'Кинотеатр' }, { title: 'Кино' }, { title: 'Группа', artist: 'Old' },
+  { title: 'Фильм', album: 'Кино' }, { title: 'Кино' }, { title: 'Ария', artist: 'Кино' },
+  { title: 'Kino' },
+].map((row, i) => Object.freeze({ ...row, file: 'f' + i, digest: 'd' + i }))
+const personal = personalLibrary(library, {
+  f0: { digest: 'd0', patch: { year: 2020 } },
+  f1: { digest: 'd1', patch: { year: 2021 } },
+  f2: { digest: 'd2', patch: { artist: 'Кино' } },
+  f5: { digest: 'd5', patch: { artist: 'Changed' } },
+})
+for (const [query, shared, expected] of [
+  ['kino', [6, 1, 4, 5, 0, 3], [6, 1, 4, 2, 0, 3]],
+  ['кино', [1, 4, 5, 0, 3, 6], [1, 4, 2, 0, 3, 6]],
+  ['rbyj', [1, 4, 5, 0, 3], [1, 4, 2, 0, 3]],
+]) {
+  const found = personal.reconcile(shared, query, true)
+  assert.deepEqual(found, expected.map((i) => library[i]))
+  assert.equal(found[expected.indexOf(2)], library[2])
+}
+assert.equal(personal.files[2].artist, 'Кино')
+assert.equal(library[2].artist, 'Old')
+assert.deepEqual(sparse.reconcile([99999], 'Track 99999', true), [many[99999]])
+let titleReads = 0
+const broad = Array.from({ length: 4096 }, (_, i) => ({
+  file: 'b' + i,
+  digest: 'd' + i,
+  get title() { titleReads++; return 'Song' },
+  album: 'Orbit',
+}))
+const oneOverride = personalLibrary(broad, { b4095: { digest: 'd4095', patch: { artist: 'Orbit' } } })
+titleReads = 0
+const reordered = oneOverride.reconcile([...broad.keys()], 'Orbit', true)
+assert.equal(reordered[0], broad.at(-1))
+assert.equal(reordered[1], broad[0])
+assert.equal(reordered.length, broad.length)
+assert(titleReads < 80, 'one override must not rerank the full SQLite result')
+console.log('PASS ranked tag overrides add and remove hits while preserving ties and playback identities')
 console.log(
   'PASS profile-only file tags, multidisc catalog order, validation, stale rows and indexed search at 100k files',
 )

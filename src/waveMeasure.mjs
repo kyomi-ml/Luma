@@ -29,7 +29,7 @@ export async function fetchSlice(url, from, size, request = fetch) {
 
 // Accept plain integer PCM and WAVE_FORMAT_EXTENSIBLE with PCM subformat.
 // Skip large metadata chunks by offset. No scan for magic bytes inside audio.
-async function waveFormat(read) {
+export async function waveFormat(read) {
   let bytes = await read(0, 65536)
   if (four(bytes, 0) !== 'RIFF' || four(bytes, 8) !== 'WAVE') return null
   let view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -68,29 +68,33 @@ async function waveFormat(read) {
   return null
 }
 
+export function decodeWaveBlock(bytes, { bits, frame }, buffers) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const width = bits / 8
+  const scale = 2 ** (bits - 1)
+  for (let channel = 0; channel < buffers.length; channel++) {
+    const out = buffers[channel]
+    for (let i = channel * width, k = 0; i < bytes.length; i += frame, k++) {
+      const value = width === 2 ? view.getInt16(i, true) : width === 4 ? view.getInt32(i, true) :
+        (bytes[i] | bytes[i + 1] << 8 | (bytes[i + 2] << 24) >> 8)
+      out[k] = value / scale
+    }
+  }
+}
+
 export async function analyseWave(read, progress = () => {}) {
   const format = await waveFormat(read)
   if (!format) return null
-  const { channels, rate, bits, frame, start, size } = format
+  const { channels, rate, frame, start, size } = format
   const meter = audioMeter(rate, channels)
   const frames = Math.min(Math.floor(maxBlock / frame), size / frame)
   const buffers = Array.from({ length: channels }, () => new Float32Array(frames))
-  const width = bits / 8
-  const scale = 2 ** (bits - 1)
   let reported = -1
   for (let offset = 0; offset < size;) {
     const n = Math.min(frames * frame, size - offset)
     const bytes = await read(start + offset, n)
     if (bytes.length !== n) throw Error('truncated')
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    for (let channel = 0; channel < channels; channel++) {
-      const out = buffers[channel]
-      for (let i = channel * width, k = 0; i < n; i += frame, k++) {
-        const value = width === 2 ? view.getInt16(i, true) : width === 4 ? view.getInt32(i, true) :
-          (bytes[i] | bytes[i + 1] << 8 | (bytes[i + 2] << 24) >> 8)
-        out[k] = value / scale
-      }
-    }
+    decodeWaveBlock(bytes, format, buffers)
     meter.push(buffers.map((v) => v.subarray(0, n / frame)))
     offset += n
     const percent = Math.floor(offset * 100 / size)

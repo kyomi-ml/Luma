@@ -22,6 +22,8 @@ function metadata(track, sanitize = label) {
   const artist = /^AC\/DC$/i.test(credit) ? credit : sanitize(track.artist)
   const record = { title: title + suffix, artist, album: sanitize(track.album) }
   if (Number.isFinite(track.seconds) && track.seconds > 0) record.duration = track.seconds
+  if (typeof track.explicit === 'boolean') record.explicit = track.explicit
+  if (typeof track.live === 'boolean') record.live = track.live
   return record
 }
 
@@ -40,6 +42,7 @@ export function portableDocument(list, format) {
   if (!['playlist-json', 'playlist-csv'].includes(format)) fail('IMPORT_UNSUPPORTED')
   if (list.tracks.length > MAX_ROWS) fail('IMPORT_TOO_MANY_ROWS')
   const csv = format === 'playlist-csv'
+  const editions = csv && list.tracks.some((t) => typeof t?.explicit === 'boolean' || typeof t?.live === 'boolean')
   const title = label(list.title) || 'playlist'
   const parts = []
   const sample = []
@@ -53,15 +56,18 @@ export function portableDocument(list, format) {
   }
   write(
     csv
-      ? '\uFEFFPlaylist,Title,Artist,Album,Duration\r\n'
+      ? '\uFEFFPlaylist,Title,Artist,Album,Duration' + (editions ? ',Explicit,Live' : '') + '\r\n'
       : '{"title":' + JSON.stringify(title) + ',"tracks":[',
   )
   for (const track of list.tracks) {
     const row = metadata(track)
     if (!row) continue
     if (sample.length < 3) sample.push(row)
-    if (csv) write([title, row.title, row.artist, row.album, row.duration].map(csvCell).join(',') + '\r\n')
-    else write((count ? ',' : '') + JSON.stringify(row))
+    if (csv) {
+      const cells = [title, row.title, row.artist, row.album, row.duration]
+      if (editions) cells.push(row.explicit, row.live)
+      write(cells.map(csvCell).join(',') + '\r\n')
+    } else write((count ? ',' : '') + JSON.stringify(row))
     count++
   }
   if (!count) fail('EXPORT_EMPTY')

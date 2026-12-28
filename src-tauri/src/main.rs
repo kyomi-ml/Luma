@@ -54,6 +54,7 @@ const WEB_ARGS: &str = "--disable-accelerated-video-decode --disable-accelerated
 type Reply = Result<Value, String>;
 #[derive(Default)]
 struct Ui {
+    searches: store::profiles::SearchJobs,
     tray: AtomicBool,
     tray_ready: AtomicBool,
     tray_session: player_tray::Session,
@@ -175,6 +176,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
                 .await;
         }
         "profileOpen" => {
+            ui.searches.reset(0);
             ui.profile_read.store(false, Ordering::Release);
             player_tray::reset(app, 0);
             let account = svc.request("__identity", json!([])).await?;
@@ -185,6 +187,8 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             )
             .await?;
             info["account"] = account;
+            ui.searches
+                .reset(info["epoch"].as_u64().unwrap_or_default());
             player_tray::reset(app, info["epoch"].as_u64().unwrap_or_default());
             windows_media::reset(app, info["epoch"].as_u64().unwrap_or_default());
             return Ok(info);
@@ -195,8 +199,28 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
                 .store(ui.ready.load(Ordering::Acquire), Ordering::Release);
             return Ok(result);
         }
-        "searchLocal" | "listenSummary" | "storageWrite" | "profileInfo" | "chooseLocal"
-        | "deferImport" | "importSelected" => {
+        "searchLocal" => {
+            let request = args[0].take();
+            let Some(stopped) = ui
+                .searches
+                .receive(&request)
+                .map_err(|_| "Неверный запрос поиска")?
+            else {
+                return Ok(Value::Null);
+            };
+            let store = app.state::<Database>().inner().clone();
+            return tauri::async_runtime::spawn_blocking(move || {
+                store
+                    .lock()
+                    .map_err(|_| "Хранилище недоступно".to_string())?
+                    .search_local(&request, &stopped)
+                    .map_err(|_| "Поиск по медиатеке прерван".to_string())
+            })
+            .await
+            .map_err(|_| "Хранилище недоступно")?;
+        }
+        "listenSummary" | "storageWrite" | "profileInfo" | "chooseLocal" | "deferImport"
+        | "importSelected" => {
             return database(
                 app,
                 &name,

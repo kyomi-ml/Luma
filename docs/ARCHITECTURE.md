@@ -1,11 +1,11 @@
-# Карта кода noctlume 3.2.0
+# Карта кода noctlume 3.2.1
 
 [Руководство](../README.md) · [Сборка](DEVELOPMENT.md) · [Проверки](TESTING.md) · [Облако и друзья](CLOUD.md) · [Устройство сервера](../cloud/README.md)
 
 ## Как устроен запуск
 
 ```text
-noctlume-3.2.0-x64.msi       installer/noctlume.wxs + shortcuts.wxs
+noctlume-3.2.1-x64.msi       installer/noctlume.wxs + shortcuts.wxs
   noctlume.exe               native/src/bin/portable.rs
   └─ runtime/<версия>-<идентификатор>/noctlume.exe
       ├─ Rust → SQLite → device.sqlite3 + profile-N.sqlite3
@@ -68,7 +68,7 @@ noctlume-3.2.0-x64.msi       installer/noctlume.wxs + shortcuts.wxs
 | Текст поверх окон | [lyrics.html](../public/lyrics.html) и [caption.js](../public/caption.js) получают строки из основного окна через Tauri |
 | Оформление | [style.css](../src/style.css), [collection.css](../src/collection.css), [finish.css](../src/finish.css) задают основные и дополнительные стили. [ambience.jsx](../src/ambience.jsx) вычисляет оттенок по доступной обложке |
 
-## Модули и границы данных в 3.2.0
+## Модули и границы данных в 3.2.1
 
 ### Каталог, плеер и профиль
 

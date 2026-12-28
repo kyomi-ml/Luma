@@ -13,9 +13,17 @@ const errors = {
   metadata: 'Не удалось подтвердить версию установщика.',
   integrity: 'Проверка SHA-256 не пройдена. Установка отменена.',
   storage: 'Не удалось записать MSI. Проверьте свободное место.',
-  installer: 'Не удалось установить обновление. Закройте другие окна плеера и повторите попытку.',
-  restart: 'Чтобы завершить обновление, перезагрузите компьютер.',
+  handoff: 'Не удалось установить обновление. Закройте другие окна плеера и повторите попытку.',
+  previous: 'Обновление не завершилось. Прежняя версия осталась на компьютере.',
+  cancelledPrevious: 'Установка отменена. Прежняя версия осталась на компьютере.',
+  installer: 'Не удалось проверить, какая версия осталась после установки.',
+  installCancelled: 'Установка отменена. Прежнюю версию не удалось проверить.',
+  reboot: 'Чтобы завершить обновление, перезагрузите компьютер.',
+  // Older helpers also used "restart" for a failed player launch.
+  restart: 'Перезапуск после обновления не подтверждён. Если Windows запросила перезагрузку, перезагрузите компьютер.',
 }
+const needsRepair = (error) => error === 'installer' || error === 'installCancelled'
+const repairHint = 'Закройте плеер, откройте MSI установленной версии и выберите «Восстановить».'
 const busy = (phase) => ['checking', 'downloading', 'verifying'].includes(phase)
 
 // Only status reads are idempotent. Never replay a download, cancellation or
@@ -168,17 +176,24 @@ export function useUpdates(settings, notice, closePlayer) {
 }
 
 export function RecoveryAfterUpdate() {
-  const [version,set]=useState('')
+  const [status,set]=useState(null)
   const [failed,warn]=useState(false)
   const english=uiLocale()==='en-US'
   useEffect(()=>{
     const request = new AbortController()
     readStatus(request.signal, ['recovery']).then(result=>{
-      if(!request.signal.aborted && result?.phase==='confirming') set(result.version)
+      if(!request.signal.aborted) set(result)
     }).catch(()=>{})
     return () => request.abort()
   },[])
-  if(!version) return null
+  if(status?.phase === 'error' && ['previous', 'cancelledPrevious', 'installer', 'installCancelled', 'restart', 'reboot'].includes(status.error)) {
+    return <section>
+      <p>{tr(errors[status.error])}</p>
+      {needsRepair(status.error) && <p>{tr(repairHint)}</p>}
+    </section>
+  }
+  if(status?.phase!=='confirming' || !status.version) return null
+  const { version } = status
   return <section>
     <p>{english
       ? 'Installed '+version+'. The profile has not opened yet. Back up your profile before trying a repair. Open the same MSI and select Repair to replace program files only.'
@@ -214,7 +229,7 @@ export function ReleaseUpdates({ updates, change }) {
           onChange={(autoInstall) => change({ autoInstall, updates: true, repo: releaseRepo })}
         />
       )}
-      {status && <p>{tr(native ? 'Новые версии скачиваются с GitHub. Перед установкой плеер сверит SHA-256 и сохранит вашу очередь.' : errors.unsupported)}</p>}
+      {status && (native || !status.error) && <p>{tr(native ? 'Новые версии скачиваются с GitHub. Перед установкой плеер сверит SHA-256 и сохранит вашу очередь.' : errors.unsupported)}</p>}
       <div className="hrow actions">
         {retryStatus
           ? <Button onClick={retryStatus}>{tr('Повторить')}</Button>
@@ -222,9 +237,12 @@ export function ReleaseUpdates({ updates, change }) {
         <Button onClick={() => open('releases')}>{tr('Релиз на GitHub')}</Button>
       </div>
       {(error || status?.error) && <p role="alert">{trStatus(error || errors[status.error] || errors.busy)}</p>}
+      {needsRepair(status?.error) && <p>{tr(repairHint)}</p>}
       <div role="status" aria-live="polite">
         {checking && <p>{tr('Проверяю обновления…')}</p>}
         {phase === 'updated' && !release && <p>{tr('Установлена версия ')}{status.version}</p>}
+        {phase === 'updated' && status.restartFailed &&
+          <p>{tr('После установки плеер не смог запуститься автоматически.')}</p>}
         {phase === 'updated' && status.profileVerified &&
           <p>{uiLocale()==='en-US'?'Your profile and library opened successfully.':'Профиль и медиатека открылись успешно.'}</p>}
         {phase === 'cancelled' && !checking && <p>{tr('Загрузка отменена')}</p>}

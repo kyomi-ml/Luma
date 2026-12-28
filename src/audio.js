@@ -5,6 +5,7 @@ import { correction, crossfade, eqPlan, loudnessCorrection } from './dsp.mjs'
 import { equalizerStage } from './peq.mjs'
 import { scheduleSleep } from './sleepFade.mjs'
 import { soundStage } from './soundStage.mjs'
+import { AlbumPcm } from './albumPcm.mjs'
 export const presets = {
   Ровный: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   Бас: [6, 5, 4, 3, 1, 0, -1, -1, 0, 1, 1, 0],
@@ -32,9 +33,11 @@ export const defaultEQ = {
   effect: effects[0],
   preamp: 0,
 }
+const media = slot => slot.pcm.src ? slot.pcm : slot.audio
+
 // Keep stable audio elements for transport events. Open the device only on demand.
 export function audioEngine() {
-  const tracks = [{ audio: new Audio() }, { audio: new Audio() }]
+  const tracks = Array.from({ length: 2 }, () => ({ audio: new Audio(), pcm: new AlbumPcm() }))
   let graph,
     eq = defaultEQ,
     volume = 0.7,
@@ -55,6 +58,9 @@ export function audioEngine() {
     },
     get current() {
       return graph?.current ?? tracks[0].audio
+    },
+    get album() {
+      return graph?.current instanceof AlbumPcm
     },
     get spectrum() {
       return ready().spectrum
@@ -82,8 +88,11 @@ export function audioEngine() {
     measurement(audio, info, target) {
       if (graph?.current === audio) graph.measurement(info, target)
     },
-    prepare(url) {
-      graph?.prepare(url)
+    prepare(...args) {
+      graph?.prepare(...args)
+    },
+    cancelAlbum() {
+      graph?.cancelAlbum()
     },
     normalize(mode) {
       normalization = mode === true ? 'adaptive' : mode || 'off'
@@ -125,6 +134,7 @@ function createGraph(tracks) {
   const exclusive = output(ctx, master)
   let route = null
   async function setExclusive(enable, lost, requested) {
+    cancelAlbum()
     const request = enable ? { requested, fallback: false } : null
     route = request
     try {
@@ -282,7 +292,8 @@ function createGraph(tracks) {
         slot.levelSource = 'adaptive'
         slot.level.gain.setTargetAtTime(1, ctx.currentTime, 0.1)
       }
-      if (slot.audio.paused || slot.audio.seeking || slot.audio.readyState < 3) continue
+      const source = media(slot)
+      if (slot.pcm.armed || source.paused || source.seeking || source.readyState < 3) continue
       if (!slot.splitter) {
         slot.splitter = ctx.createChannelSplitter(2)
         slot.dry.connect(slot.splitter)
@@ -305,6 +316,7 @@ function createGraph(tracks) {
   let timer
   function stop(slot) {
     slot.prepared = false
+    slot.pcm.release()
     if (slot.resumeGuard) slot.audio.removeEventListener('loadedmetadata', slot.resumeGuard)
     slot.resumeGuard = null
     slot.audio.pause()
@@ -317,6 +329,19 @@ function createGraph(tracks) {
     slot.fixedGain = undefined
     slot.level.gain.cancelScheduledValues(ctx.currentTime)
     slot.level.gain.value = 1
+  }
+  function cancelAlbum() {
+    const other = tracks[1 - index]
+    if (other.pcm.armed) stop(other)
+  }
+  function setTags(slot, tags) {
+    slot.info = null
+    slot.tags = tags
+    const fixed = correction(tags, normalization)
+    slot.levelSource = fixed?.source ?? (normalization === 'off' ? 'off' : 'adaptive')
+    slot.fixedGain = fixed?.gain
+    slot.level.gain.cancelScheduledValues(ctx.currentTime)
+    slot.level.gain.value = fixed?.gain ?? 1
   }
   return {
     ctx,
@@ -342,7 +367,7 @@ function createGraph(tracks) {
       return {
         rate: ctx.sampleRate,
         state: ctx.state,
-        rateFactor: slot.audio.playbackRate,
+        rateFactor: media(slot).playbackRate,
         output: exclusive.status(),
         route,
         mutedSink: ctx.sinkId?.type === 'none',
@@ -357,9 +382,17 @@ function createGraph(tracks) {
     },
     configure,
     pitch,
-    prepare(url) {
+    cancelAlbum,
+    prepare(url, album, tags) {
       const other = tracks[1 - index]
-      if (other.audio.paused && (!other.prepared || other.audio.src !== url || other.audio.error)) {
+      cancelAlbum()
+      if (!media(other).paused) return
+      const boundary = tracks[index].pcm.endFrame
+      if (album && boundary != null && !route && !exclusive.status()) {
+        stop(other)
+        setTags(other, tags)
+        void other.pcm.open(ctx, other.dry, url, { startFrame: boundary })
+      } else if (!other.prepared || other.audio.src !== url || other.audio.error) {
         stop(other)
         other.audio.preload = 'auto'
         other.audio.src = url
@@ -368,13 +401,17 @@ function createGraph(tracks) {
     },
     exclusive: setExclusive,
     get current() {
-      return tracks[index].audio
+      return media(tracks[index])
     },
     volume(v) {
       master.gain.setTargetAtTime(v, ctx.currentTime, 0.015)
     },
     pause() {
-      tracks.forEach((slot) => slot.audio.pause())
+      cancelAlbum()
+      tracks.forEach((slot) => {
+        slot.pcm.pause()
+        slot.audio.pause()
+      })
     },
     release() {
       // Profile changes may stop on a recoverable save error. Do not retain
@@ -384,28 +421,45 @@ function createGraph(tracks) {
       if (route || exclusive.status()) void setExclusive(false).catch(() => {})
       if (ctx.state === 'running') void ctx.suspend().catch(() => {})
     },
-    async load(url, fadeSeconds, rate, slowed = false, dj = false, tags = null, signal, startAt = 0) {
+    async load(url, fadeSeconds, rate, slowed = false, dj = false, tags = null, signal, startAt = 0, options = {}) {
       await ctx.resume()
       signal?.throwIfAborted()
       clearTimeout(timer)
       const prior = tracks[index]
       index = 1 - index
       const next = tracks[index]
+      const pcm = options.album && !route && !exclusive.status() && !fadeSeconds && rate === 1 && !slowed
+      const margin = options.precise ? 0 : 1
+      // On an automatic handover the first block is already running on the
+      // same graph. Transfer the clock without re-opening or replaying it.
+      if (pcm && prior.pcm.ended && !startAt && next.pcm.armed && next.pcm.src === url &&
+        next.pcm.readyState === 4 && !next.pcm.paused) {
+        stop(prior)
+        next.pcm.activate()
+        return
+      }
       // The outgoing half of a paused crossfade can still point at this
       // exact URL. Only a slot explicitly prepared for playback is fresh.
       const warm = next.prepared && next.audio.src === url && next.audio.paused && !next.audio.error
       next.prepared = false
       if (!warm) stop(next)
-      const duration = prior.audio.paused ? 0 : fadeSeconds
+      const duration = media(prior).paused ? 0 : fadeSeconds
       if (!duration) stop(prior)
+      setTags(next, tags)
+      if (pcm && !warm) {
+        const opened = await next.pcm.open(ctx, next.dry, url, { at: startAt, signal, margin })
+        signal?.throwIfAborted()
+        if (opened == null) throw new DOMException('Aborted', 'AbortError')
+        if (opened) return
+      }
       if (!warm) next.audio.src = url
       // HTML media retains a pending seek before metadata is available.
       // Apply only a valid position before play to avoid a burst from 0:00.
       const length = next.audio.duration
-      if (Number.isFinite(startAt) && startAt > 0 && (!Number.isFinite(length) || startAt < length - 1)) {
+      if (Number.isFinite(startAt) && startAt > 0 && (!Number.isFinite(length) || startAt < length - margin)) {
         if (!Number.isFinite(length)) {
           next.resumeGuard = () => {
-            if (Number.isFinite(next.audio.duration) && startAt >= next.audio.duration - 1)
+            if (Number.isFinite(next.audio.duration) && startAt >= next.audio.duration - margin)
               next.audio.currentTime = 0
             next.resumeGuard = null
           }
@@ -413,14 +467,6 @@ function createGraph(tracks) {
         }
         next.audio.currentTime = startAt
       }
-      // Apply tags before playback. The other crossfade slot keeps its own gain.
-      next.info = null
-      next.tags = tags
-      const fixed = correction(tags, normalization)
-      next.levelSource = fixed?.source ?? (normalization === 'off' ? 'off' : 'adaptive')
-      next.fixedGain = fixed?.gain
-      next.level.gain.cancelScheduledValues(ctx.currentTime)
-      next.level.gain.value = fixed?.gain ?? 1
       next.audio.playbackRate = rate
       next.audio.preservesPitch = !slowed
       if (duration) {

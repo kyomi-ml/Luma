@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { MAX_BYTES, MAX_ROWS, parsePlaylist, cleanPlaylistLabel } from '../src/playlistImport.mjs'
+import { documentSource } from '../src/playlistWorker.mjs'
+import { portableDocument, publicPlaylist } from '../src/playlistDocuments.mjs'
 
 const expectError = (code, ...args) => assert.throws(() => parsePlaylist(...args), { code })
 
@@ -236,6 +238,38 @@ assert.deepEqual(parsePlaylist(JSON.stringify(versioned), 'Set.json'), {
 assert.deepEqual(parsePlaylist('Title,Artist,Version\nLight,Signal,Live\nLight [Live],Signal,Live', 'Set.csv').rows, [
   { title: 'Light (Live)', artist: 'Signal' }, { title: 'Light [Live]', artist: 'Signal' },
 ])
+const song = { title: 'Sky', artist: 'Signal' }
+const marked = [{ ...song, explicit: true, live: false }, { ...song, explicit: false, live: true }, song]
+const invalidFlags = { ...song, explicit: 'private-value', live: { token: 'private-value' } }
+const source = documentSource({ title: 'Versions', tracks: [marked[0], marked[1], invalidFlags] })
+assert.doesNotMatch(JSON.stringify(source), /private-value/)
+assert.deepEqual(publicPlaylist(source).rows,
+  marked.map((row, position) => ({ ...row, position, album: '' })))
+for (const format of ['json', 'csv']) {
+  const { text, bytes, count } = portableDocument(source, 'playlist-' + format)
+  assert.equal(bytes, Buffer.byteLength(text))
+  assert.equal(count, marked.length)
+  assert.deepEqual(parsePlaylist(text, 'Versions.' + format).rows, marked)
+}
+assert.deepEqual(parsePlaylist(JSON.stringify({ tracks: [
+  { track: { ...song, contentWarning: 'explicit', live: false } },
+  { attributes: { ...song, contentRating: 'clean', isLive: true } },
+  invalidFlags,
+] }), 'versions.json').rows, marked)
+assert.deepEqual(parsePlaylist(
+  'Title,Artist,Explicit,Live\nSky,Signal,TRUE,0\nSky,Signal,false,1\nSky,Signal,unknown,',
+  'versions.csv',
+).rows, marked)
+assert.deepEqual(parsePlaylist('Title,Artist,Clean\nSky,Signal,Yes', 'clean.csv').rows,
+  [{ ...song, explicit: false }])
+const conflict = { ...song, editionConflict: true }
+assert.deepEqual(parsePlaylist(
+  'Title,Artist,Explicit,Clean\nSky,Signal,true,true\nSky,Signal,false,true', 'versions.csv',
+).rows, [conflict, { ...song, explicit: false }])
+assert.deepEqual(parsePlaylist(JSON.stringify({ tracks: [
+  { ...song, explicit: false, contentWarning: 'explicit' },
+  { ...song, studio: true, live: true },
+] }), 'versions.json').rows, [conflict, conflict])
 const emptyFirst = [{ name: 'A', tracks: [] }, { title: 'B', tracks: ['Band – Song'] }]
 assert.deepEqual(parsePlaylist(JSON.stringify(emptyFirst), 'lists.json').rows, [])
 assert.deepEqual(parsePlaylist(JSON.stringify(emptyFirst), 'lists.json', 1).rows, [{ title: 'Song', artist: 'Band' }])
