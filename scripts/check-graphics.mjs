@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
-import { graphicsTestArgs } from './graphics-test-options.mjs'
+import { graphicsTestArgs, holdWindowFrames } from './graphics-test-options.mjs'
 
 // Exercise the actual components, GLSL and glass snapshot code in isolation. No player or audio device.
 const fixture = `
@@ -210,29 +210,16 @@ async function slowDrag(page) {
   // unthrottled. The old 70 ms worker timeout cleared both buffers almost
   // every step, even though a drag was still in progress on the main thread.
   const before = await stats(page)
+  await page.evaluate(holdWindowFrames)
   await page.evaluate(async () => {
-    const request = window.requestAnimationFrame.bind(window)
-    const cancel = window.cancelAnimationFrame.bind(window)
-    const pending = new Map()
-    let id = 0
-    window.requestAnimationFrame = (cb) => {
-      pending.set(--id, cb)
-      return id
-    }
-    window.cancelAnimationFrame = (id) => (id < 0 ? pending.delete(id) : cancel(id))
     try {
       for (let i = 1; i <= 17; i++) {
         document.querySelector('.shell').style.width = 686 + i * 2 + 'px'
         await new Promise((resolve) => setTimeout(resolve, 120))
-        const now = await new Promise(request)
-        const callbacks = [...pending.values()]
-        pending.clear()
-        for (const cb of callbacks) cb(now)
+        await window.testFrames.tick()
       }
     } finally {
-      window.requestAnimationFrame = request
-      window.cancelAnimationFrame = cancel
-      for (const cb of pending.values()) request(cb)
+      window.testFrames.restore()
     }
   })
   await checkSize(page, 720)

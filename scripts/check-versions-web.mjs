@@ -4,6 +4,9 @@ import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function bridge(mode) {
+  // The fake host is the only output and media-control provider in this test.
+  Object.defineProperty(navigator, 'mediaDevices', { value: new EventTarget() })
+  Object.defineProperty(navigator, 'mediaSession', { value: undefined })
   const catalog = { id: '42', title: 'Catalog', artist: 'Synthetic', seconds: 33 }
   const restored = { ...catalog, title: 'Restored', audio: true }
   const local = { ...catalog, id: 'local-unit', file: 'unit', title: 'Local' }
@@ -72,10 +75,35 @@ function bridge(mode) {
   }
 }
 
+async function waitForPlaybackRecord(page, mode, errors) {
+  // bounded() allows 15 s to open media. History is committed only after
+  // playback starts or fails, and that write is independent of animation frames.
+  try {
+    await page.waitForFunction(() => window.fixture.counts && window.fixture.history?.length, undefined, {
+      polling: 100,
+      timeout: 20000,
+    })
+  } catch (error) {
+    const progress = await page.evaluate(() => ({
+      originals: window.streams.map((call) => call[1]),
+      transport: document.querySelector('footer [data-transport]')?.dataset.transport,
+      play: document.querySelector('footer .mainPlay')?.ariaLabel,
+      counts: window.fixture.counts ?? null,
+      historyRows: window.fixture.history?.length ?? 0,
+    })).catch(() => null)
+    throw new Error(`Missing playback record in ${mode}: ${JSON.stringify({ progress, errors })}`, { cause: error })
+  }
+}
+
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
-  args: ['--mute-audio', '--disable-background-networking'],
+  args: [
+    '--mute-audio',
+    '--disable-background-networking',
+    '--disable-software-rasterizer',
+    '--disable-features=HardwareMediaKeyHandling,GlobalMediaControls',
+  ],
 })
 try {
   // Track the exact sequence of original flags sent to the service.
@@ -103,7 +131,7 @@ try {
       await footer.locator('.title').getByText('Restored').waitFor()
     }
     await footer.locator('.mainPlay').click()
-    await page.waitForFunction(() => window.fixture.counts && window.fixture.history?.length)
+    await waitForPlaybackRecord(page, mode, errors)
     const { streams, counts, history } = await page.evaluate(() => ({
       streams: window.streams,
       counts: window.fixture.counts,
@@ -120,6 +148,8 @@ try {
         ['best', 320],
       )
     assert.equal(history.length, 1, mode)
+    assert.equal(history[0].failed, mode === 'broken', mode)
+    assert.equal(counts.played, Number(mode !== 'broken'), mode)
     assert.equal(counts.failed, Number(mode === 'broken'), mode)
     assert.equal(counts.replaced, Number(mode === 'original'), mode)
     if (mode !== 'broken') {

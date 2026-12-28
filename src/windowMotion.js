@@ -1,42 +1,42 @@
 // Windows animates the actual window in DWM. Don't scale the WebView a second
 // time. Hold the last glass frame until the WebView has presented its new size.
 let frame,
-  fallback,
   pending,
   suspended = false
 const root = document.documentElement
 
 function reset() {
   cancelAnimationFrame(frame)
-  clearTimeout(fallback)
-  frame = fallback = undefined
+  frame = undefined
 }
 
 function suspend() {
   reset()
   if (root.hasAttribute('data-window-zoom')) return
   window.addEventListener('resize', afterPaint)
+  document.addEventListener('visibilitychange', afterPaint)
   root.dataset.windowZoom = ''
   window.dispatchEvent(new Event('window-zoom-start'))
 }
 
 function resume() {
   reset()
-  if (pending || suspended || !root.hasAttribute('data-window-zoom')) return
+  if (pending || windowHidden() || !root.hasAttribute('data-window-zoom')) return
   window.removeEventListener('resize', afterPaint)
+  document.removeEventListener('visibilitychange', afterPaint)
   delete root.dataset.windowZoom
   window.dispatchEvent(new Event('window-zoom-end'))
 }
 
 function afterPaint() {
-  if (pending || suspended || !root.hasAttribute('data-window-zoom')) return
   reset()
+  if (pending || windowHidden() || !root.hasAttribute('data-window-zoom')) return
   // The host acknowledgement and the final resize can arrive in either order.
-  // Wait for a paint at stable bounds. Background WebViews may suspend rAF.
+  // A timer can fire before even one paint on a slow GPU. Wait for a full
+  // frame at stable bounds, restarting when a hidden WebView becomes visible.
   frame = requestAnimationFrame(() => {
     frame = requestAnimationFrame(resume)
   })
-  fallback = setTimeout(resume, 240)
 }
 
 export function windowSuspended(value) {

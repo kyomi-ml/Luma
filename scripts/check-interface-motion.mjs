@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { graphicsTestArgs } from './graphics-test-options.mjs'
+import { graphicsTestArgs, holdWindowFrames } from './graphics-test-options.mjs'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 // A silent profile. Run against the same production styles as WebView2.
@@ -173,11 +173,36 @@ try {
     await page.evaluate(() => window.calls.length === 10 && window.calls.every((c) => c.frozen && c.animate)),
   )
   assert.equal(await page.locator('.shell').evaluate((n) => getComputedStyle(n).transform), 'none')
+  await page.evaluate(holdWindowFrames)
   const heldThroughPaint = await page.evaluate(async () => {
-    const request = (op) => window.music.call('window', op)
-    await Promise.all([request('toggleFullscreen'), request('exitFullscreen'), request('exitFullscreen')])
-    await new Promise(requestAnimationFrame)
-    return document.documentElement.hasAttribute('data-window-zoom')
+    try {
+      const request = (op) => window.music.call('window', op)
+      await Promise.all([request('toggleFullscreen'), request('exitFullscreen'), request('exitFullscreen')])
+      // A software-accelerated window can take more than 240 ms to present.
+      await new Promise((resolve) => setTimeout(resolve, 320))
+      const held = () => document.documentElement.hasAttribute('data-window-zoom')
+      if (!held()) return false
+      await window.testFrames.tick()
+      if (!held()) return false
+      // Restart the paint barrier after a late resize or a hidden WebView.
+      window.dispatchEvent(new Event('resize'))
+      await window.testFrames.tick()
+      if (!held()) return false
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+      try {
+        document.dispatchEvent(new Event('visibilitychange'))
+        await window.testFrames.tick()
+        await window.testFrames.tick()
+        if (!held()) return false
+      } finally {
+        delete document.hidden
+        document.dispatchEvent(new Event('visibilitychange'))
+      }
+      await window.testFrames.tick()
+      return held()
+    } finally {
+      window.testFrames.restore()
+    }
   })
   assert(heldThroughPaint, 'A repeated Escape resumed the glass before the new size was painted')
   await settled()

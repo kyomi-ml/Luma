@@ -150,15 +150,26 @@ console.log('PASS repeated plays, likes, latest known start, one per artist and 
 
 const many = Array.from({ length: 100000 }, (_, i) => ({ ...file(i), seconds: 300 }))
 const large = deck({ files: many, options: { source: 'files', minutes: 3 } })
+// The Node scanner yields through setImmediate. A zero-delay timer may
+// still be waiting for its first millisecond after the entire scan.
 let yielded = false
-setTimeout(() => {
+setImmediate(() => {
   yielded = true
-}, 0)
+})
 const start = performance.now()
 await large.more(() => assert.fail(), new AbortController().signal)
-assert(large.complete && !large.items.length && yielded)
+assert(large.complete)
+assert.equal(large.items.length, 0)
+assert(yielded, 'The scan did not yield to pending input')
 console.log(
   'PASS bounded local scan of 100,000 rows, yielding to input,',
   Math.round(performance.now() - start),
   'ms',
 )
+
+const cancel = new AbortController()
+const partial = deck({ files: many, options: { source: 'files', minutes: 3 } })
+setImmediate(() => cancel.abort())
+await assert.rejects(partial.more(() => assert.fail(), cancel.signal), { name: 'AbortError' })
+assert(!partial.busy && !partial.complete && !partial.items.length)
+console.log('PASS cancellation during a large local scan')
