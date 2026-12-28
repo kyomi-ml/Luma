@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
+import { graphicsTestArgs } from './graphics-test-options.mjs'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function bridge(language) {
@@ -109,7 +110,7 @@ async function check(browser, language) {
 
   assert.equal(covers[0], 'player.svg')
   assert.ok(covers.length > 1 && covers.length < 25)
-  assert.ok(activity.posts <= 12, 'at most one decorative message per refresh')
+  assert.ok(activity.posts > 0 && activity.posts <= 12, 'visible worker should receive up to one pointer update per refresh')
   assert.deepEqual(await page.evaluate(() => [window.fixture.hintCount, window.fixture.memoryCount]), [0, 0])
   const say = (ru, en) => language === 'ru' ? ru : en
   const side = (ru, en) => page.locator('aside').getByRole('button', { name: say(ru, en), exact: true })
@@ -248,7 +249,7 @@ async function check(browser, language) {
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
-  args: ['--mute-audio', '--disable-background-networking'],
+  args: graphicsTestArgs,
 })
 try {
   for (const language of ['ru', 'en']) await check(browser, language)

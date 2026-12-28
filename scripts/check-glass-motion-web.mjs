@@ -1,6 +1,7 @@
 // Run after npm run build. A fresh, muted Chrome profile and synthetic bridge only.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
+import { graphicsTestArgs } from './graphics-test-options.mjs'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function bridge() {
@@ -49,7 +50,7 @@ function bridge() {
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
-  args: ['--mute-audio', '--disable-background-networking'],
+  args: graphicsTestArgs,
 })
 
 try {

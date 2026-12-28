@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
+import { graphicsTestArgs } from './graphics-test-options.mjs'
 
 // Exercise the actual components, GLSL and glass snapshot code in isolation. No player or audio device.
 const fixture = `
@@ -308,7 +309,7 @@ async function check(browser, mode) {
     await page.close()
   }
 }
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: graphicsTestArgs })
 try {
   for (const mode of ['fallback', 'worker', 'blocked', 'no-gl']) await check(browser, mode)
 } finally {

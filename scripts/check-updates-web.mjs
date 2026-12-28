@@ -107,6 +107,17 @@ function bridge() {
             }
             if (!args.length && test.pollFailures > 0) {
               test.pollFailures--
+              // Keep the first rejection under the test's control. Start the
+              // cancellation in the first task after the retry has been armed.
+              if (mode === 'leave' && test.holdPoll) {
+                test.holdPoll = false
+                await new Promise(resolve => {
+                  test.failPoll = () => {
+                    test.failPoll = null
+                    resolve()
+                  }
+                })
+              }
               throw Error('Synthetic transient')
             }
             if (restarted && args[0] === 'profileReady') {
@@ -221,18 +232,29 @@ try {
   await toStorage()
   await button('Проверить обновления').click()
   await page.evaluate(() => { window.test.pollFailures = 6 })
-  await button('Скачать обновление').click()
-  await page.waitForFunction(() => window.test.statusReads.includes('poll'))
-  await button('Отменить загрузку').click()
+  async function interruptRetry(detach) {
+    await page.evaluate(() => { window.test.holdPoll = true })
+    await button('Скачать обновление').click()
+    const cancel = button('Отменить загрузку')
+    await cancel.waitFor()
+    await page.waitForFunction(() => !!window.test.failPoll)
+    // A round trip to the driver can exceed the 500 ms retry on a busy VM.
+    // Reject and interrupt within the page, keeping the real retry deadlines.
+    await cancel.evaluate((el, detach) => {
+      window.test.failPoll()
+      setTimeout(() => {
+        if (detach) {
+          window.test.failSave = true
+          window.test.detach()
+        } else el.click()
+      }, 0)
+    }, detach)
+  }
+  await interruptRetry(false)
   await body.getByText('Загрузка отменена').waitFor()
   await page.waitForTimeout(850)
   assert.deepEqual(await statusReads(), ['profileReady', 'poll'])
-  await button('Скачать обновление').click()
-  await page.waitForFunction(() => window.test.statusReads.length === 3)
-  await page.evaluate(() => {
-    window.test.failSave = true
-    window.test.detach()
-  })
+  await interruptRetry(true)
   await page.getByText('Не удалось сохранить изменения профиля').waitFor()
   await page.waitForTimeout(850)
   assert.deepEqual(await statusReads(), ['profileReady', 'poll', 'poll'])

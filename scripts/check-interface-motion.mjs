@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
+import { graphicsTestArgs } from './graphics-test-options.mjs'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 // A silent profile. Run against the same production styles as WebView2.
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: graphicsTestArgs })
 try {
   const page = await browser.newPage({ viewport: { width: 1160, height: 780 } })
   const errors = []
