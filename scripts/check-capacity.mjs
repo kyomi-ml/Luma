@@ -1,4 +1,4 @@
-import { launch, waitForHost } from './host-test.mjs'
+import { launch } from './host-test.mjs'
 import assert from 'node:assert/strict'
 
 const count = process.argv.includes('--large') ? 200000 : 100000
@@ -15,7 +15,7 @@ await launch(
         seconds: 120,
       }))
       const start = performance.now()
-      await window.music.call('storageWrite', { files, settings: { originals: false, updates: false, searchSource: 'На устройстве' } })
+      await window.music.call('storageWrite', { files, settings: { originals: false, updates: false, privateMode: true } })
       return performance.now() - start
     }, count)
     const start = Date.now()
@@ -50,13 +50,8 @@ await launch(
       }
       return ms
     }, last)
-    // Select the source through the live UI. A direct fixture write to settings can
-    // race the player's initial sound-output preference on a brand new profile.
     await p.locator('aside').getByRole('radio', { name: 'Поиск', exact: true }).click()
-    const source = p.getByRole('radio', { name: 'На устройстве', exact: true })
-    await source.click()
-    assert.equal(await source.getAttribute('aria-checked'), 'true')
-    await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве')
+    await p.getByText('Поисковый запрос остаётся на этом компьютере.', { exact: true }).waitFor()
     await p.locator('form.search input').fill(last + ' трек')
     await p.locator('form.search input').press('Enter')
     await p.locator('main .searchOptions').waitFor()

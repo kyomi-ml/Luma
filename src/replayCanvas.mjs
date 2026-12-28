@@ -1,3 +1,4 @@
+import { drawSignal } from './brandMark.mjs'
 import { tr } from './uiText.mjs'
 
 export const posterWidth = 1080
@@ -104,28 +105,12 @@ export function drawReplay(c, card) {
   ])
   c.fillRect(570, 0, 295, 665)
 
-  // The crescent and five levels of the noctlume mark.
   c.save()
   c.translate(51, 40)
   c.scale(0.39, 0.39)
   c.beginPath()
-  // The two SVG arcs from public/noctlume.svg in canvas centre coordinates.
-  c.arc(131.49, 126.76, 86, -1.342, 0.286, true)
-  c.arc(143.67, 119.65, 77, 0.419, -1.475)
+  drawSignal(c)
   shape('#fafafa')
-  c.lineCap = 'round'
-  for (const [x, top, bottom] of [
-    [103, 118, 136],
-    [125, 92, 162],
-    [147, 70, 184],
-    [169, 104, 150],
-    [191, 116, 138],
-  ]) {
-    c.beginPath()
-    c.moveTo(x, top)
-    c.lineTo(x, bottom)
-    shape(null, '#fafafa', 13)
-  }
   c.restore()
   text('noctlume', 158, 105, 47, 650)
   rect(396, 58, 158, 58, 29, '#ffffff0e', '#ffffff42')

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import {analyse,marker,note,sequence} from '../src/analysis.mjs'
-import {preferences} from '../src/preferences.mjs'
+import {analyse,marker,note} from '../src/analysis.mjs'
+import {activeKeys,defaultKeys,preferences} from '../src/preferences.mjs'
 import {newest,phone,checkVersion} from '../desktop/phone.mjs'
 import {Dpapi} from '@primno/dpapi'
 const data=new Float32Array(10000*6)
@@ -13,9 +13,14 @@ const silence=analyse(new Float32Array(3000),10000)
 assert.equal(silence.key,null)
 assert.equal(silence.bpm,0)
 assert.equal(note(21),'Am')
-const a=[{id:'one'},{id:'two'},{id:'three'}]
-assert.deepEqual(sequence(a,Object.fromEntries(a.map((t,i)=>[marker(t),{key:[0,6,7][i],bpm:100}]))),[a[0],a[2],a[1]])
+assert.notEqual(marker({id:'one'}),marker({id:'two'}))
+assert.deepEqual(preferences({autoDJ:true,voice:true},{bands:12,gains:Array(12).fill(0)}).settings,{})
 assert(!('center' in preferences({ waveform: true, stage: 'Караоке' }, { bands: 12, gains: Array(12).fill(0) }, 100)))
+const oldKeys=activeKeys({toggle:'Ctrl+Alt+T',loop:'Ctrl+Alt+T'})
+assert.equal(oldKeys.toggle,'Ctrl+Alt+T')
+assert.equal(oldKeys.prev,'')
+assert(!('loop' in oldKeys))
+assert.deepEqual(activeKeys(),defaultKeys)
 const safe=preferences({account:'test',secret:'test',outputs:{id:'test'},repo:'test',quality:'best',rate:1},{gains:Array(12).fill(0),bands:12,pitch:2,private:'test'},0)
 assert(!JSON.stringify(safe).includes('test'))
 assert.throws(()=>preferences({}, {bands:6,gains:[99]},0))
@@ -40,4 +45,4 @@ try{
  await remote.actions.remote(null)
  assert.equal(remote.actions.remoteStatus().current,null)
 }finally{remote.close()}
-console.log('PASS analysis, ordering, retired controls, portable preferences, updates, DPAPI, local controller')
+console.log('PASS analysis, active shortcuts, retired controls, portable preferences, updates, DPAPI, local controller')

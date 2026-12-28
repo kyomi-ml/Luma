@@ -9,7 +9,6 @@ import {
   ListStart,
   Hand,
   Copy,
-  AudioLines,
   SlidersHorizontal,
   Maximize2,
 } from 'lucide-react'
@@ -187,7 +186,6 @@ export function Inspector({
   change,
   experience,
   configure,
-  show,
   custom,
   focus,
 }) {
@@ -232,7 +230,6 @@ export function Inspector({
             <label>{tr("Выход ")}<strong>{p.device?.name || tr("Системный")}</strong>
             </label>
             <TimelineButton key={now.id} />
-            <Button icon={AudioLines} onClick={() => show({ kind: 'listen' })}>{tr("Инструменты трека")}</Button>
             {p.active && <Button icon={Copy} onClick={p.copyMoment}>{say('copy')}</Button>}
             <Button icon={SlidersHorizontal} onClick={() => configure('audio')}>{tr("Качество звука")}</Button>
             <Button icon={Maximize2} onClick={focus}>{tr("Открыть трек")}</Button>

@@ -1,7 +1,7 @@
 import { tr, selectLanguage, trStatus, uiLocale } from './uiText.mjs'
 import { Cover, useCoverVisibility } from './Cover'
 import { useWindowsMedia } from './useWindowsMedia'
-import { lazy, Suspense, useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
+import { useMemo, useEffect, useRef, useState, useLayoutEffect } from 'react'
 import { filterTracks, matchesFilter } from './filterTracks.mjs'
 import { useListView } from './views'
 import { canIndex, indexedSearch, otherLayout } from './librarySearch.mjs'
@@ -64,7 +64,6 @@ import {
   Button,
   IconButton as Icon,
   Tabs,
-  Switch,
   Equalizer,
   Lyrics,
   Editor,
@@ -99,15 +98,15 @@ import { CatalogReport } from './CatalogReport'
 import { CacheCare } from './CacheCare'
 import { useFavorites } from './useFavorites'
 import { QuickSearch, quickProfiles } from './QuickSearch.jsx'
-import { createSearchPreview, parseMusicLink, sensitiveText } from './quickSearch.mjs'
+import { createSearchPreview, mergeSearch, parseMusicLink, sensitiveText } from './quickSearch.mjs'
 import { Inspector } from './Inspector'
 import { Profiles, Sharing, Transfer, pending, transition } from './Profiles'
 import { LibraryHealth } from './LibraryHealth'
 import { personalLibrary } from './fileTags.mjs'
+import { fileMatchProfile } from './fileMatches.mjs'
+import { useFileMatches } from './useFileMatches.js'
 import { PlaylistFiles } from './PlaylistFiles'
 import { canExportRecording, RecordingExport } from './RecordingExport'
-const SoundCloud = lazy(() => import('./SoundCloud.jsx').then(module => ({ default:module.SoundCloud })))
-import { soundCloudIntent, soundCloudLink, soundCloudQuery } from './soundcloud.mjs'
 import { playlistFileSource } from './playlistSources.mjs'
 import { parseYandexPlaylistLink } from './yandexPlaylistLink.mjs'
 import { TransportStatus } from './TransportStatus'
@@ -118,7 +117,7 @@ import { Backups, FolderTools, ReindexTags, useLibraryScan, ServiceStatus } from
 import { WindowButtons } from './WindowButtons'
 import { SeekWave } from './SeekWave'
 import { FooterTools } from './FooterTools'
-import { Preferences, SettingsRail, Tools } from './settings'
+import { Preferences, SettingsRail } from './settings'
 import { RecoveryAfterUpdate, useUpdates } from './Updates'
 import { useTrayStatus } from './WindowsIntegration'
 import { releaseRepo, useExperience } from './events'
@@ -324,7 +323,12 @@ function App({ warning }) {
   const [fileRules, replaceRules] = useState(() => storedValue('fileRules', []))
   const libraryScan = useLibraryScan({ setFiles: replaceFiles, notice })
   const [fileTags, setFileTags] = useState(() => storedValue('fileTags', {}))
-  const tagged = useMemo(() => personalLibrary(files, fileTags), [files, fileTags])
+  const [fileMatches, saveFileMatches] = saved('fileMatches', {})
+  const matchUid = fileMatchProfile(account, settings)
+  const matches = matchUid && fileMatches.uid === matchUid ? fileMatches.entries : null
+  // Keep the tag editor independent of inferred values and background updates.
+  const manual = useMemo(() => personalLibrary(files, fileTags), [files, fileTags])
+  const tagged = useMemo(() => matches ? personalLibrary(files, fileTags, matches) : manual, [manual, matches])
   const localIndex = useMemo(() => new Map(tagged.files.map((t) => [t.id, t])), [tagged])
   const localCatalog = useMemo(() => createLocalCatalog(tagged.files), [tagged])
   const savingTags = useRef(false)
@@ -358,13 +362,10 @@ function App({ warning }) {
   const [future, setFuture] = useState([])
   const route = stack.at(-1),
     page = route.kind
-  // A local query must stay local when history is revisited after a source change.
-  const defaultSource = ['Яндекс', 'На устройстве'].includes(settings.searchSource) ? settings.searchSource : 'Все'
-  const soundCloud = page === 'browse' && route.soundCloud
-  const source = soundCloud ? 'SoundCloud' : page === 'search' ? route.searchSource : defaultSource
-  const localOnly = source === 'На устройстве'
+  // Never send a private query on Back/Forward, even after leaving private mode.
+  const localOnly = !!(settings.privateMode || route.keepLocal)
   const searchPreview = useMemo(() => createSearchPreview((text, number) => call('search', text, number)),
-    [account?.uid, settings.privateMode, source])
+    [account?.uid, settings.privateMode])
   const localPage = isLocalPage(page)
   const localDetails = useMemo(() => {
     const details = localCatalog.page(route)
@@ -414,7 +415,12 @@ function App({ warning }) {
   useTrayStatus({ p, settings, liked, like, profile })
   useWindowsMedia(p, settings, profile.epoch)
   const now = p.selected
-  const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile })
+  useFileMatches({
+    uid: p.privateTrack ? '' : matchUid, files: manual.files, selected: now?.file, matches, save: saveFileMatches,
+    favorites, chart,
+  })
+  const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile,
+    refreshCatalog: () => setRetry((n) => n + 1) })
   const integration = useIntegrations(p, settings, notice)
   const experience = useExperience(settings, p, notice, change)
   const updates = useUpdates(settings, notice, closePlayer)
@@ -422,11 +428,10 @@ function App({ warning }) {
     installOnExit = updates.onExit
     return () => { installOnExit = null }
   }, [updates.onExit])
-  const analysis = useAnalysis(p, settings, notice, resolve)
+  const analysis = useAnalysis(p, settings, notice)
   p.analysis.current = analysis.info
   const motion = movement && !experience.hidden
   const [folder, chooseFolder] = useState('')
-  const [bookmarks, setBookmarks] = saved('soundCloudLinks', [])
   const [folders, storeFolders] = saved('folders', [])
   const section = route.tab || 'account'
   const configure = (tab) => go({ kind: 'settings', tab })
@@ -507,26 +512,8 @@ function App({ warning }) {
     setStack([...stack, future[0]])
     setFuture(future.slice(1))
   }
-  function chooseSource(value) {
-    if (value === source) return
-    // Opening the widget is temporary. Never send the previous query to a
-    // different provider, or restore a player on navigation through history.
-    if (value === 'SoundCloud') return go({ kind: 'browse', soundCloud: {} })
-    change({ searchSource: value })
-    if (soundCloud) return go('browse')
-    if (page === 'search') {
-      const searchTab = value === 'На устройстве' && !localSearchTabs.includes(tab) ? 'Треки' : tab
-      go({ ...route, searchTab, searchSource: value, number: 0 })
-    }
-  }
-  function runSearch(text = query) {
+  function runSearch(text = query, privateHistory = false) {
     if (!text.trim()) return
-    if (soundCloud || soundCloudIntent(text)) {
-      const url = soundCloudLink(text)?.url
-      const safe = url || soundCloudQuery(text)
-      setQuery('')
-      return go({ kind: 'browse', soundCloud: { text: safe, error: !safe } })
-    }
     const playlist = parseYandexPlaylistLink(text)
     if (playlist) {
       setQuery('')
@@ -549,9 +536,10 @@ function App({ warning }) {
       notice(tr('Нужна публичная ссылка на музыку. Личные адреса в поиск не отправляются.'))
       return
     }
-    search.current?.remember(text, source)
+    const keepLocal = !!(settings.privateMode || privateHistory || (route.keepLocal && route.text === text.trim()))
+    if (!keepLocal) search.current?.remember(text)
     setQuery(text)
-    go({ kind: 'search', searchTab: 'Треки', searchSource: source, text: text.trim(), number: 0 })
+    go({ kind: 'search', searchTab: 'Треки', keepLocal, text: text.trim(), number: 0 })
   }
   const login = () => {
     setCode(null)
@@ -668,12 +656,6 @@ function App({ warning }) {
             notice(profile.title)
           }
         }
-        if (data === 'loop' && p.duration && !p.direct) {
-          if (p.loop.b) p.setLoop({})
-          else if (p.loop.a == null) p.setLoop({ a: p.elapsed })
-          else if (p.elapsed - p.loop.a >= 0.3) p.setLoop({ ...p.loop, b: p.elapsed })
-          else p.setLoop({})
-        }
         if ((data === 'back10' || data === 'forward10') && p.active && p.duration)
           p.seek(Math.max(0, Math.min(p.duration, p.elapsed + (data === 'back10' ? -10 : 10))))
       }
@@ -739,7 +721,7 @@ function App({ warning }) {
     setBusy(false)
     if (page === 'browse') {
       setQuery('')
-      if (!route.soundCloud) search.current?.focus()
+      search.current?.focus()
     }
     let request
     if (page === 'search') {
@@ -757,7 +739,7 @@ function App({ warning }) {
           if (live) setContent(result)
         })
         .catch((e) => {
-          if (live) setError(e.message.split('Error: ').at(-1))
+          if (live) setError(String(e?.message || e).split('Error: ').at(-1))
         })
         .finally(() => {
           if (live) setBusy(false)
@@ -766,7 +748,7 @@ function App({ warning }) {
     return () => {
       live = false
     }
-  }, [route, retry, searchRetry, localOnly])
+  }, [route, retry, searchRetry, localOnly, searchPreview])
   const library = useMemo(
     () => unique([...favorites, ...files, ...lists.flatMap((l) => l.tracks)]),
     [favorites, files, lists],
@@ -899,7 +881,7 @@ function App({ warning }) {
   const searchTab = localOnly && !localSearchTabs.includes(tab) ? 'Треки' : tab
   const category = searchKeys[searchTab]
   const found = useMemo(() => content?.[category] || [], [content, category])
-  const localQuery = page === 'search' && source !== 'Яндекс' && (!route.number || localOnly)
+  const localQuery = page === 'search' && (!route.number || localOnly)
     ? route.text || '' : null
   const indexed = category === 'tracks' && localQuery !== null && canIndex(files, localQuery)
   const [hit, setHit] = useState(null)
@@ -929,8 +911,9 @@ function App({ warning }) {
   const indexPending = indexed && (hit?.tagged !== tagged || hit.text !== localQuery)
   const localMatches = useMemo(() => {
     if (localQuery === null || indexPending) return []
+    if (category === 'playlists') return lists.filter((list) => match(list, localQuery))
     return indexed ? hit.items : localCatalog.search(category, localQuery, true).map(tagged.source)
-  }, [localCatalog, tagged, localQuery, category, indexPending, indexed, hit])
+  }, [localCatalog, tagged, lists, localQuery, category, indexPending, indexed, hit])
   const suggestion = useMemo(() => {
     if (!localOnly || !localQuery || indexPending || localMatches.length) return ''
     const alternative = otherLayout(localQuery)
@@ -939,7 +922,6 @@ function App({ warning }) {
   // Playback ticks must not repeatedly merge or refilter a large search result.
   const results = useMemo(() => {
     if (page !== 'search' || localOnly) return localMatches
-    if (source === 'Яндекс') return found
     const extras =
       !route.number
         ? (category === 'albums'
@@ -949,8 +931,8 @@ function App({ warning }) {
               : []
           ).filter((t) => match(t, route.text))
         : []
-    return unique([...localMatches, ...extras, ...found])
-  }, [route, source, category, localMatches, found, restored, db.tracks])
+    return mergeSearch(localMatches, found, extras)
+  }, [route, localOnly, category, localMatches, found, restored, db.tracks])
   const gridSearch = page === 'search' && !['tracks', 'episodes'].includes(category)
   const rows =
     {
@@ -1452,22 +1434,16 @@ function App({ warning }) {
         <>
           <div className="section">
             <h1>{tr("Поиск")}</h1>
-            {!soundCloud && <Button onClick={() => search.current.focus()} icon={Search}>{tr("Ввести запрос")}</Button>}
+            <Button onClick={() => search.current.focus()} icon={Search}>{tr("Ввести запрос")}</Button>
           </div>
-          <div className="searchOptions">
-            <Tabs label={tr("Источник")} values={['Все', 'На устройстве', 'Яндекс', 'SoundCloud']} value={source} onChange={chooseSource} />
-          </div>
-          {soundCloud && <Suspense fallback={<p role="status">{tr('Загрузка…')}</p>}>
-            <SoundCloud draft={soundCloud} {...{p, integration, settings, change, bookmarks, setBookmarks}} />
-          </Suspense>}
           {localOnly && <p className="muted">{tr("Поисковый запрос остаётся на этом компьютере.")}</p>}
-          {!soundCloud && source !== 'Яндекс' && files.length > 0 && (
+          {files.length > 0 && (
             <>
-              <h2>{tr("На устройстве")}</h2>
+              <h2>{tr("Медиатека")}</h2>
               {TrackRows({ items: files.slice(0, 5), context: files })}
             </>
           )}
-          {!soundCloud && !localOnly && <>
+          {!localOnly && <>
           <h2>{tr("Альбомы из чарта")}</h2>
           {homeAlbums.length ? (
             Grid({ items: homeAlbums.slice(0, 10) })
@@ -1707,14 +1683,9 @@ function App({ warning }) {
         )}
         {page === 'search' && (
           <div className="searchOptions">
-            <Tabs
-              label={tr("Источник")}
-              values={['Все', 'На устройстве', 'Яндекс', 'SoundCloud']}
-              value={source}
-              onChange={chooseSource}
-            />
-            {busy && source !== 'На устройстве' && <span role="status">{tr("Ищу в каталоге…")}</span>}
-            {error && source !== 'На устройстве' && (
+            {localOnly && <span className="muted">{tr("Поисковый запрос остаётся на этом компьютере.")}</span>}
+            {busy && !localOnly && <span role="status">{tr("Ищу в каталоге…")}</span>}
+            {error && !localOnly && (
               <div role="alert" className="hrow">{tr("Каталог недоступен. Локальные файлы доступны без сети.")}<Button onClick={() => retrySearch((v) => v + 1)}>{tr("Повторить")}</Button>
               </div>
             )}
@@ -1722,9 +1693,12 @@ function App({ warning }) {
               label={tr("Что искать")}
               values={localOnly ? localSearchTabs : Object.keys(searchKeys)}
               value={searchTab}
-              onChange={setTab}
+              onChange={(next) => {
+                if (route.number) go({ ...route, searchTab: next, number: 0 })
+                else setTab(next)
+              }}
             />
-            {source !== 'На устройстве' && (
+            {!localOnly && (route.number > 0 || found.length > 0) && (
               <div className="hrow">
                 <Icon
                   title={tr("Предыдущая страница")}
@@ -1742,7 +1716,7 @@ function App({ warning }) {
               </div>
             )}
             {suggestion && (
-              <Button onClick={() => runSearch(suggestion)}>{tr("Искать «")}{suggestion}{tr("» на устройстве")}</Button>
+              <Button onClick={() => runSearch(suggestion, localOnly)}>{tr("Искать «")}{suggestion}{tr("»")}</Button>
             )}
             {!visible.length &&
               !busy &&
@@ -1761,7 +1735,7 @@ function App({ warning }) {
           results.length ? (
             Grid({ items: results.slice(0, pageSize) })
           ) : (
-            <div className="empty">{tr("Ничего не найдено")}</div>
+            <div className="empty">{busy ? tr("Ищу музыку…") : tr("Ничего не найдено")}</div>
           )
         ) : (
           <>
@@ -1828,7 +1802,7 @@ function App({ warning }) {
                 {libraryBusy && page === 'likes'
                   ? tr("Загрузка…")
                   : page === 'search' || filter
-                    ? filtering || indexPending || (busy && source !== 'На устройстве')
+                    ? filtering || indexPending || busy
                       ? tr("Ищу музыку…")
                       : tr("Ничего не найдено")
                     : page === 'files'
@@ -1892,11 +1866,11 @@ function App({ warning }) {
         tr("Проверка медиатеки"),
         <LibraryHealth
           personal={personal} lists={lists} scan={libraryScan}
-          files={tagged.files}
-          source={tagged.source}
+          files={manual.files}
+          source={manual.source}
           close={close}
           saveTags={async (preview) => {
-            await commitTags(tagged.save(preview))
+            await commitTags(manual.save(preview))
             return () => commitTags(fileTags)
           }}
           rules={fileRules}
@@ -1909,7 +1883,7 @@ function App({ warning }) {
             setFiles((all) => all.map((t) => (t.id === id ? { ...t, ...patch } : t)))
             await writer.flush()
           }}
-          play={(track, rows) => p.play(rows.map(tagged.source), rows.indexOf(track))}
+          play={(track, rows) => p.play(rows.map(manual.source), rows.indexOf(track))}
         />,
         true,
       )
@@ -1966,20 +1940,6 @@ function App({ warning }) {
           />
           <Button primary type="submit">{tr("Создать")}</Button>
         </form>,
-      )
-    if (kind === 'listen')
-      return wrap(
-        tr("Управление треком"),
-        <>
-          <Tools {...{ p, analysis }} />
-          <div className="actions hrow">
-            <Button onClick={() => configure('fx')}>{tr("Эффекты")}</Button>
-            <Button onClick={experience.toggleOverlay}>
-              {experience.overlay ? tr("Убрать текст") : tr("Текст поверх окон")}
-            </Button>
-          </div>
-        </>,
-        true,
       )
     if (kind === 'versions')
       return wrap(
@@ -2170,66 +2130,6 @@ function App({ warning }) {
           <p role="status">{tr("Запрашиваю код…")}</p>
         ),
       )
-    if (kind === 'dj')
-      return wrap(
-        tr("Диджей"),
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (!modalText.trim()) return
-            try {
-              const result = { tracks: await discover(call, modalText, p.journal, settings.noRepeat) }
-              if (!result.tracks.length) return notice(tr("Попробуйте другой запрос"))
-              const mix = shuffleRows(result.tracks)
-              close()
-              if (settings.voice && window.speechSynthesis) {
-                const speech = new SpeechSynthesisUtterance(
-                  tr('Начнём с ') + mix[0].artist + ' — ' + mix[0].title,
-                )
-                speech.lang = uiLocale()
-                speechSynthesis.cancel()
-                speechSynthesis.speak(speech)
-              }
-              p.play(mix, 0, true)
-            } catch (e) {
-              failed(e)
-            }
-          }}
-        >
-          <input
-            placeholder={tr("Жанр, артист или настроение")}
-            required
-            autoFocus
-            value={modalText}
-            onChange={(e) => setModalText(e.target.value)}
-          />
-          <div className="hrow">
-            {['Джаз', 'Инди', 'Хип-хоп', 'Электроника'].map((v) => (
-              <button type="button" key={v} onClick={() => setModalText(tr(v))}>
-                {tr(v)}
-              </button>
-            ))}
-          </div>
-          <Switch
-            label={tr("Автосведение по ритму")}
-            value={settings.autoDJ}
-            onChange={(autoDJ) => change({ autoDJ })}
-          />
-          <Switch
-            label={tr("Голосовое вступление")}
-            value={settings.voice}
-            onChange={(voice) => change({ voice })}
-          />
-          <Button primary type="submit" icon={Play}>{tr("Включить подборку")}</Button>
-          <button
-            type="button"
-            onClick={() => {
-              close()
-              startWave()
-            }}
-          >{tr("Выбрать за меня")}</button>
-        </form>,
-      )
     if (kind === 'create')
       return wrap(
         tr("Новый плейлист"),
@@ -2406,7 +2306,7 @@ function App({ warning }) {
       </div>
       <QuickSearch ref={search} Lens={Lens} files={tagged.files} original={tagged.source}
         signedIn={!!account?.uid} preview={searchPreview}
-        {...{ route, query, setQuery, source, runSearch, localIndex, lists, p, go, configure, notice }}
+        {...{ route, query, setQuery, runSearch, localIndex, lists, p, go, configure, notice }}
         privateMode={settings.privateMode}
         openPanel={(view) => {
           setDraft(null)
@@ -2524,9 +2424,6 @@ function App({ warning }) {
           )}
         </div>
         {now && (
-          <Icon icon={AudioLines} title={tr("Инструменты трека")} onClick={() => show({ kind: 'listen' })} />
-        )}
-        {now && (
           <Icon
             title={tr("Лайк")}
             icon={Heart}
@@ -2570,9 +2467,7 @@ function App({ warning }) {
           />
         </div>
         <div className="progress hrow">
-          <button title={tr("Управление треком")} onClick={() => show({ kind: 'listen' })}>
-            {p.loop.b ? 'A–B' : clock(p.elapsed)}
-          </button>
+          <small>{clock(p.elapsed)}</small>
           <SeekWave p={p} duration={p.duration || now?.seconds} motion={motion}>
             <input
               type="range"
@@ -2634,7 +2529,7 @@ function App({ warning }) {
             setFocus(true)
             setDrawer('')
           }}
-          {...{ p, resolve, Cover, settings, change, experience, configure, show }}
+          {...{ p, resolve, Cover, settings, change, experience, configure }}
           custom={
             <Customize
               value={surface}

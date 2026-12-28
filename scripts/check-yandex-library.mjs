@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { createPersonalCloud } from '../desktop/cloud-client.mjs'
+import { yandexLibrary } from '../desktop/yandex-library.mjs'
+import { cloudTracks, planPlaylists } from '../desktop/playlist-sync.mjs'
+
+const root = resolve(import.meta.dirname, '../.cache/queue-test')
+await mkdir(root, { recursive: true })
+const parent = await realpath(root)
+const dir = await mkdtemp(join(parent, 'yandex-'))
+const originalFetch = globalThis.fetch
+const uid = '321'
+let creates = 0,
+  posts = 0,
+  uploads = 0,
+  external = 0
+const files = { mine: join(dir, 'private-name.wav') }
+const destination = { kind: 1200, uid: 321, visibility: 'private', trackCount: 0 }
+let host = 'loader.music.yandex.net'
+let fail = false,
+  changeProfile = false
+const client = {
+  accountUid: Number(uid),
+  baseUrl: 'https://api.music.yandex.net',
+  withOptions({ signal }) {
+    signal.throwIfAborted()
+    return this
+  },
+  async usersPlaylistsCreate(title, visibility) {
+    assert.equal(title, 'noctlume · Мои файлы')
+    assert.equal(visibility, 'private')
+    creates++
+    return destination
+  },
+  async usersPlaylistsList() {
+    return [{ ...destination, kind: 1111, visibility: 'public' }, destination]
+  },
+  request: {
+    async post(value) {
+      const url = new URL(value)
+      if (url.pathname.endsWith('/change')) return {}
+      assert.equal(url.pathname, '/loader/upload-url')
+      assert.equal(url.searchParams.get('playlist-id'), '321:1200')
+      assert.equal(url.searchParams.get('path'), 'A - B.wav')
+      if (changeProfile) active = null
+      return { 'ugc-track-id': String(++posts), 'post-target': 'https://' + host + '/post' }
+    },
+  },
+}
+let active = client
+const create = () =>
+  createPersonalCloud({
+    data: dir,
+    files,
+    account: () => ({ uid }),
+    library: yandexLibrary(dir, () => active, files),
+    fetchImpl: async () => {
+      external++
+      throw Error('Unexpected request to noctlume')
+    },
+  })
+let cloud = create()
+const inventory = (automatic = false) =>
+  cloud.request({ uid }, { op: 'files', destination: 'yandex', automatic })
+const contents = async (text) => {
+  const data = Buffer.from(text)
+  await writeFile(files.mine, data)
+  const digest = createHash('sha256').update(data).digest('hex')
+  const source = { key: 'mine', path: files.mine, digest }
+  const request = {
+    key: 'mine',
+    op: 'upload',
+    title: 'B',
+    artist: 'A',
+    digest,
+    expectedSize: data.length,
+    destination: 'yandex',
+    automatic: true,
+  }
+  return (options = {}) => cloud.request({ uid, source }, { ...request, ...options })
+}
+try {
+  globalThis.fetch = async (url, opts) => {
+    assert.equal(url.hostname, 'loader.music.yandex.net')
+    assert.equal(opts.redirect, 'error')
+    assert.equal(opts.body.get('file').name, 'A - B.wav')
+    assert.deepEqual(Buffer.from(await opts.body.get('file').arrayBuffer()), await readFile(files.mine))
+    uploads++
+    if (fail) throw Error('connection lost')
+    return new Response(null, { status: 201 })
+  }
+  const first = await contents('synthetic file one')
+  await assert.rejects(first({ key: 'other' }))
+  await assert.rejects(first({ digest: '0'.repeat(64) }))
+  await assert.rejects(first({ destination: undefined }))
+  assert.equal(creates, 0)
+  const { id } = await first()
+  assert.equal(uploads, 1)
+  const receipts = yandexLibrary(dir, () => active, files)
+  const owned = new Map([['mine', id]])
+  const yandex = receipts.links(uid, new Set([id]))
+  const row = { id: 'local-a', file: 'mine', digest: id, title: 'B', artist: 'A', seconds: 4 }
+  assert.equal(receipts.links('99', new Set([id])).size, 0)
+  assert.equal(cloudTracks([row], new Map(), new Set(), yandex), undefined)
+  const queue = cloudTracks([row], owned, new Set(), yandex)
+  assert.deepEqual(queue, [{ id: '1', title: 'B', artist: 'A', seconds: 4 }])
+  const result = planPlaylists({
+    state: { revision: 1, data: { playlists: [], queue: [] } },
+    playlists: [{ id: '1', title: 'Test', tracks: [row] }],
+    owned,
+    available: new Set(),
+    seen: new Set(),
+    yandex,
+  })
+  assert.deepEqual(result.data.playlists[0].tracks, queue)
+  cloud = create()
+  assert.deepEqual(
+    (await inventory()).files.map((row) => row.id),
+    [id],
+  )
+  assert.equal((await first()).existing, true)
+  const second = await contents('synthetic file two')
+  destination.visibility = 'public'
+  await assert.rejects(second(), /приватность/)
+  destination.visibility = 'private'
+  host = 'untrusted.invalid'
+  await assert.rejects(second())
+  host = 'loader.music.yandex.net'
+  changeProfile = true
+  await assert.rejects(second())
+  active = client
+  changeProfile = false
+  assert.equal(uploads, 1)
+  fail = true
+  await assert.rejects(second())
+  fail = false
+  cloud = create()
+  assert.equal((await inventory()).uncertain, 1)
+  assert.equal(receipts.links(uid, new Set((await inventory(true)).files.map((t) => t.id))).size, 1)
+  assert.equal((await inventory(true)).files.length, 2)
+  await assert.rejects(second(), /незавершённую/)
+  assert.equal(uploads, 2)
+  await second({ automatic: false, retryUnconfirmed: true })
+  assert.equal((await inventory()).uncertain, 0)
+  assert.equal((await inventory()).files.length, 2)
+  assert.equal(uploads, 3)
+  assert.equal(creates, 1)
+  assert.equal(external, 0)
+  console.log(
+    'PASS private Yandex destination, owner, session, changed file, interrupted reply, durable receipts, no noctlume requests',
+  )
+} finally {
+  globalThis.fetch = originalFetch
+  assert.equal(dirname(await realpath(dir)), parent)
+  await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })
+}

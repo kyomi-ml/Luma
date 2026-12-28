@@ -1,5 +1,6 @@
 import { albumCard, createLocalCatalog, rankedTrackIndices } from './localCatalog.mjs'
 import { labels } from './reindexTags.mjs'
+import { displayMatch } from './fileMatches.mjs'
 
 export const bulkFields = {
   album: 'Альбом',
@@ -51,21 +52,24 @@ export function planTags(selected, draft) {
 
 // Device files remain the source for playback queues, sharing, rescanning and export.
 // Only display and catalog navigation see the personal tags.
-export function personalLibrary(base, tags) {
+export function personalLibrary(base, tags, matches) {
   const original = new WeakMap()
   const edits = new Map()
   const files =
-    !tags || !Object.keys(tags).length
+    !matches && (!tags || !Object.keys(tags).length)
       ? base
       : base.map((track, i) => {
-          const entry = track.file && Object.hasOwn(tags, track.file) && tags[track.file]
-          if (!entry?.patch || entry.digest !== track.digest) return track
-          const changes = {}
-          for (const key of keys) {
-            const value = entry.patch[key]
-            if (valid(key, value)) changes[key] = value
+          const entry = track.file && tags && Object.hasOwn(tags, track.file) && tags[track.file]
+          let row = track
+          if (entry?.patch && entry.digest === track.digest) {
+            row = { ...track }
+            for (const key of keys) {
+              const value = entry.patch[key]
+              if (valid(key, value)) row[key] = value
+            }
           }
-          const row = { ...track, ...changes }
+          if (matches) row = displayMatch(row, matches[track.file])
+          if (row === track) return track
           edits.set(i, row)
           original.set(row, track)
           return row

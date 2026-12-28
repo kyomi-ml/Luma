@@ -4,7 +4,7 @@ import { extendedSizes, hasGrid } from './equalizerGrid.mjs'
 import { soundOptions } from './soundStage.mjs'
 import { finishes } from './turntable.mjs'
 const flags =
-  'autoplay motion backgroundMotion solid tray slowed normalize adaptiveTransition autoDJ gapless skipSilence trimLong resume privateMode artMotion tint eco fullscreenSaver batterySaver sounds pauseDisconnect skipUnavailable'.split(
+  'autoplay motion backgroundMotion solid tray slowed normalize adaptiveTransition gapless skipSilence trimLong resume privateMode artMotion tint eco fullscreenSaver batterySaver sounds pauseDisconnect skipUnavailable'.split(
     ' ',
   )
 const range = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
@@ -23,8 +23,6 @@ export function preferences(settings, eq) {
   if (['linear', 'equalPower'].includes(settings.fadeCurve)) out.fadeCurve = settings.fadeCurve
   if (['stop', 'library', 'catalog'].includes(settings.localContinuation))
     out.localContinuation = settings.localContinuation
-  if (['Все', 'На устройстве', 'Яндекс'].includes(settings.searchSource))
-    out.searchSource = settings.searchSource
   for (const [k, min, max] of [
     ['fade', 0, 8],
     ['sleepFade', 0, 12],
@@ -68,7 +66,6 @@ export const bindNames = {
   mute: 'Выключить звук',
   like: 'Поставить или убрать лайк',
   sound: 'Следующий профиль звука',
-  loop: 'Отметить A, B или сбросить',
   back10: 'На 10 секунд назад',
   forward10: 'На 10 секунд вперёд',
 }
@@ -79,7 +76,15 @@ export const defaultKeys = {
   mute: 'Ctrl+Alt+M',
   like: '',
   sound: '',
-  loop: '',
   back10: '',
   forward10: '',
+}
+
+// Ignore removed commands before checking conflicts or registering global shortcuts.
+// A saved partial mapping must not enable an unassigned shortcut on upgrade.
+export function activeKeys(saved) {
+  if (!saved) return defaultKeys
+  return Object.fromEntries(
+    Object.keys(bindNames).map(key => [key, typeof saved[key] === 'string' ? saved[key] : '']),
+  )
 }

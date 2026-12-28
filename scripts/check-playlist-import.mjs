@@ -42,7 +42,7 @@ expectError('IMPORT_TOO_MANY_ROWS', 'track\n'.repeat(MAX_ROWS + 1))
 assert.equal(parsePlaylist('x\n'.repeat(MAX_ROWS)).rows.length, MAX_ROWS)
 
 // Public references are hints only. Never pass filesystem locations or credentials to a search.
-const privateLink = new URL('https://soundcloud.com/a/b')
+const privateLink = new URL('https://music.yandex.ru/track/1')
 privateLink.username = 'test'
 privateLink.password = 'example'
 const privateRows = [
@@ -50,11 +50,11 @@ const privateRows = [
   'file:///home/test/private.aiff', 'https://other.invalid/private.mp3?sig=example', 'Folder/Song.flac',
   '# comment', 'Cookie: session=example', 'Artist - Authorization: Bearer example', 'X-Api-Key: example',
   'user@example.test', 'C%3A%5CUsers%5CTester', privateLink.href,
-  'https://soundcloud.com/test/song/s-PrivateCode', 'A'.repeat(1024),
+  'https://example.invalid/test/song/private', 'A'.repeat(1024),
 ]
 const refs = [
   'spotify:track:0A1B2C3D4E5F6G7H8I9J0K',
-  'https://soundcloud.com/name/one?secret_token=example#stage',
+  'https://vk.com/audio-1_2?secret_token=example#stage',
   'https://music.youtube.com/watch?v=AbCDe_fg-12&token=example',
   'https://music.yandex.ru/album/123/track/456?utm_source=example',
   'AC/DC – На пути',
@@ -62,7 +62,7 @@ const refs = [
 const safe = parsePlaylist([...refs, ...privateRows].join('\n'), 'public.txt')
 assert.deepEqual(safe.rows, [
   { title: '', artist: '', reference: 'spotify:track:0A1B2C3D4E5F6G7H8I9J0K' },
-  { title: '', artist: '', reference: 'https://soundcloud.com/name/one' },
+  { title: '', artist: '', reference: 'https://vk.com/audio-1_2' },
   { title: '', artist: '', reference: 'youtube:AbCDe_fg-12' },
   { title: '', artist: '', reference: 'https://music.yandex.ru/album/123/track/456' },
   { title: 'На пути', artist: 'AC/DC' },
@@ -176,11 +176,6 @@ const formats = [
     { title: 'Свет', artist: 'Голос', duration: 240 },
   ],
   [
-    { collection: [{ track: { kind: 'track', title: 'Field', user: { username: 'Recorder' }, duration: 38000,
-      permalink_url: 'https://soundcloud.com/recorder/field?si=referral' } }] },
-    { title: 'Field', artist: 'Recorder', duration: 38, reference: 'https://soundcloud.com/recorder/field' },
-  ],
-  [
     { tracks: { data: [{ title: 'Dee', artist: { name: 'Band' }, album: { title: 'Mix' }, duration: 260 }] } },
     { title: 'Dee', artist: 'Band', album: 'Mix', duration: 260 },
   ],
@@ -212,18 +207,11 @@ const formats = [
 for (const [file, row] of formats) {
   assert.deepEqual(parsePlaylist(JSON.stringify(file), 'list.json').rows, [row])
 }
-// A Yandex library can contain references only. SoundCloud likes may wrap
-// tracks alongside sets, so never use a set or profile as a song.
+// A Yandex library can contain references only.
 assert.deepEqual(parsePlaylist(JSON.stringify({ result: { library: { tracks: [
   { id: '123', albumId: '4', timestamp: '2021' },
 ] } } }), 'likes.json').rows, [{ title: '', artist: '', reference: '123' }])
-assert.deepEqual(parsePlaylist(JSON.stringify({ likes: [
-  { track: { title: 'Light', user: { username: 'Signal' }, duration: 58000 } },
-  { playlist: { title: 'Set', id: 11 } },
-  { user: { username: 'Private' }, id: 33 },
-] }), 'SoundCloud.json'), {
-  title: 'SoundCloud', rows: [{ title: 'Light', artist: 'Signal', duration: 58 }], skipped: 2,
-})
+expectError('IMPORT_UNSUPPORTED', '{"likes":[{"track":{"title":"Personal"}}]}', 'account.json')
 expectError('IMPORT_UNSUPPORTED', '{"likes":[{"title":"Not a music list"}]}', 'account.json')
 // Preserve the recording version in Yandex exports, even when the studio
 // and live performances have exactly the same title, artist and duration.
@@ -342,11 +330,11 @@ assert.deepEqual(parsePlaylist('<plist><dict>' + trackTable + '</dict></plist>',
 // WPL may contain just paths. Use explicit labels or a safe public reference only.
 const wpl = '<?wpl version="1.0"?><smil><head><title>Studio &amp; Live</title></head><body><seq>' +
   '<media src="D:\\user\\1.mp3" Title="One" Artist="A &amp; B" Album="Sky" />' +
-  '<media src="https://soundcloud.com/one/two?si=referral" />' +
+  '<media src="https://open.spotify.com/track/ab123?si=referral" />' +
   '<media src="D:\\user\\2.mp3" tid="private" /></seq></body></smil>'
 assert.deepEqual(parsePlaylist(wpl, 'set.wpl'), {
   title: 'Studio & Live', skipped: 1,
-  rows: [{ title: 'One', artist: 'A & B', album: 'Sky' }, { title: '', artist: '', reference: 'https://soundcloud.com/one/two' }],
+  rows: [{ title: 'One', artist: 'A & B', album: 'Sky' }, { title: '', artist: '', reference: 'https://open.spotify.com/track/ab123' }],
 })
 for (const xml of [
   '<!DOCTYPE plist SYSTEM "file:///sensitive"><plist/>',
@@ -383,7 +371,7 @@ const sensitive = [
   'Artist - https://invalid.example/name?token=value', 'Title - private\\relative.mp3', 'file:/home/hidden',
   '.example.test\tTRUE\t/\tFALSE\t0\tSESSION\tEXAMPLE', 'Cookie: test=sample',
   'Artist - ／home／test／private', 'User - ====metadata==', 'refresh_token: x',
-  'content://documents/title', 'Bearer abc', 'Set-Cookie: SID=123', 'https://soundcloud.com/user/s-private',
+  'content://documents/title', 'Bearer abc', 'Set-Cookie: SID=123', 'https://example.invalid/user/private',
   'a%252fb%252fc', 'C:\\Users\\Tester\\private.wav',
 ]
 const onlyNames = parsePlaylist(['Band – Safe', ...sensitive].join('\n'))

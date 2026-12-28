@@ -19,6 +19,7 @@ const VALUES: &[&str] = &[
     "homeLayout",
     "fileRules",
     "fileTags",
+    "fileMatches",
     "settings",
     "choices",
     "edits",
@@ -43,7 +44,6 @@ const VALUES: &[&str] = &[
     "discovery",
     "soundProfiles",
     "soundAnalysis",
-    "soundCloudLinks",
 ];
 
 #[cfg(test)]
@@ -183,7 +183,11 @@ fn read_state(c: &Connection) -> Result<Value> {
     let mut stmt = c.prepare("SELECT key,value FROM profile_values")?;
     let mut rows = stmt.query([])?;
     while let Some(r) = rows.next()? {
-        result[r.get::<_, String>(0)?] = serde_json::from_slice(r.get_ref(1)?.as_bytes()?)?;
+        // Keep retired fields on disk for backups without returning them to the UI.
+        let key = r.get::<_, String>(0)?;
+        if VALUES.contains(&key.as_str()) {
+            result[key] = serde_json::from_slice(r.get_ref(1)?.as_bytes()?)?;
+        }
     }
     for name in COLLECTIONS {
         result[name] = get_rows(c, name)?;

@@ -308,6 +308,7 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
         }
         for key in [
             "personalAuto",
+            "yandexFilesAuto",
             "personalRemote",
             "personalList",
             "personalLists",
@@ -317,7 +318,6 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
             "discordArtist",
             "discordCover",
             "clientId",
-            "soundCloudAssist",
         ] {
             if let Some(value) = current.get(key) {
                 map.insert(key.into(), value.clone());
@@ -543,7 +543,7 @@ mod tests {
             "personalAuto":true,"personalRemote":true,"personalList":"p1",
             "personalLists":["p1","p2"],"personalQuotaMiB":1024,"privateMode":false,
             "discord":true,"clientId":"old","discordArtist":true,"discordCover":true,
-            "soundCloudAssist":true,"updates":true,"autoInstall":true,"keysOn":true,
+            "updates":true,"autoInstall":true,"keysOn":true,
             "motion":false
         }});
         hub.run(&dir, "storageWrite", req(&profile, old))?;
@@ -551,7 +551,7 @@ mod tests {
         let current = json!({"settings":{
             "personalAuto":false,"personalRemote":false,"personalList":"","privateMode":true,
             "discord":true,"clientId":"current","discordArtist":false,"discordCover":false,
-            "soundCloudAssist":false,"updates":false,"autoInstall":false,"keysOn":false,
+            "updates":false,"autoInstall":false,"keysOn":false,
             "motion":true
         }});
         hub.run(&dir, "storageWrite", req(&profile, current.clone()))?;
@@ -574,7 +574,7 @@ mod tests {
         let old = json!({"settings":{"discord":true,"clientId":"old","discordCover":true}});
         h.run(&dir, "storageWrite", req(&profile, old))?;
         let copy = h.run(&dir, "backupCreate", profile.clone())?;
-        let current = json!({"settings":{"discordArtist":false,"soundCloudAssist":false}});
+        let current = json!({"settings":{"discordArtist":false}});
         h.run(&dir, "storageWrite", req(&profile, current.clone()))?;
         h.run(
             &dir,

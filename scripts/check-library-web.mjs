@@ -23,7 +23,7 @@ function installBridge() {
     { owner: '123', by: 'Owner', id: 'two', title: 'Missing', tracks: [cloudTrack('b')] },
   ]
   const state = window.fixture = {
-    settings: { sounds: false, updates: false, autoplay: false, originals: false, motion: false, solid: true, searchSource: 'На устройстве' },
+    settings: { sounds: false, updates: false, autoplay: false, originals: false, motion: false, solid: true, privateMode: params.has('private') },
     homeLayout: { start: 'lists' }, volume: 0, files,
   }
   window.catalogQueries = []
@@ -92,23 +92,22 @@ try {
   await open()
   await search('Track 2')
   await rows.first().waitFor()
+  assert.deepEqual(await page.evaluate(() => window.catalogQueries), ['Track 2'])
   await button('Очистить').click()
-  await radio('Яндекс').click()
+  assert.equal(await radio('Яндекс').count(), 0)
   await button('Назад').click()
   await page.waitForFunction(() => document.querySelector('.search input')?.value === 'Track 2')
-  assert.deepEqual(await page.evaluate(() => window.catalogQueries), [])
-  assert.equal(await radio('На устройстве').getAttribute('aria-checked'), 'true')
+  assert.deepEqual(await page.evaluate(() => window.catalogQueries), ['Track 2', 'Track 2'])
+  assert.equal(await radio('На устройстве').count(), 0)
   await button('Вперёд').click()
   await page.waitForFunction(() => document.querySelector('.search input')?.value === '')
   await button('Назад').click()
   await rows.first().waitFor()
-  assert.deepEqual(await page.evaluate(() => window.catalogQueries), [])
-  await radio('Яндекс').click()
-  await page.waitForFunction(() => window.catalogQueries.length > 0)
-  assert.deepEqual(await page.evaluate(() => window.catalogQueries), ['Track 2'])
-  console.log('PASS local history, forward/back and deliberate online search')
+  await page.waitForFunction(() => window.catalogQueries.length === 3)
+  assert.deepEqual(await page.evaluate(() => window.catalogQueries), ['Track 2', 'Track 2', 'Track 2'])
+  console.log('PASS unified search, forward/back and original input')
   for (const n of [1499, 1500]) {
-    await open('n=' + n)
+    await open('private&n=' + n)
     await search('Track')
     await rows.first().waitFor()
     await input.press('ArrowDown')

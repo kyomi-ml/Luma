@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { call, saved } from './player'
 import { artistReleases, uniqueReleases } from './discoveryPlan.mjs'
 import { useLyricLibrary, useLyricOverlay } from './lyricLibrary'
-import { defaultKeys } from './preferences.mjs'
+import { activeKeys } from './preferences.mjs'
 import { windowHidden } from './windowMotion'
 export const releaseRepo = 'kyomi-ml/noctlume'
 // A blank repository used to mean local-only checks. Keep that opt-out on upgrade.
@@ -136,7 +136,7 @@ export function useExperience(settings, p, notice, change) {
   }, [])
   useEffect(() => {
     if (!settings.keysOn) return
-    call('hotkeys', settings.keys || defaultKeys).catch((e) => notice(e.message))
+    call('hotkeys', activeKeys(settings.keys)).catch((e) => notice(e.message))
     return () => {
       call('hotkeys', {}).catch(() => {})
     }

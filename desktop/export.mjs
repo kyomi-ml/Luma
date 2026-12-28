@@ -5,7 +5,7 @@ import { lstat } from 'node:fs/promises'
 
 const supported = /^\.(mp3|wav|flac|ogg|m4a|opus|aac|webm)$/i
 const numeric = /^\d{1,18}$/
-const stamp = (path, info) =>
+export const stamp = (path, info) =>
   createHash('sha256')
     .update(JSON.stringify([path, info.dev, info.ino, info.size, info.mtimeMs, info.ctimeMs]))
     .digest('hex')
@@ -54,7 +54,7 @@ export async function catalogPreview(client, items, files, context) {
   return { ready, local, bytes, excluded, stamps }
 }
 
-async function uploadAudio(client, kind, item, files, current) {
+export async function uploadAudio(client, kind, item, files, current, hooks = {}) {
   const path = files[item.file]
   const ext = extname(path)
   const info = await lstat(path)
@@ -84,14 +84,18 @@ async function uploadAudio(client, kind, item, files, current) {
     throw Error('Неподдерживаемый адрес загрузки')
   const body = new FormData()
   body.append('file', blob, name)
+  const id = String(target['ugc-track-id'])
+  hooks.sending?.(id)
+  const timeout = AbortSignal.timeout(120000)
   const res = await fetch(url, {
     method: 'POST',
     body,
-    signal: AbortSignal.timeout(120000),
+    signal: hooks.signal ? AbortSignal.any([hooks.signal, timeout]) : timeout,
     redirect: 'error',
   })
-  if (!current() || !res.ok) throw Error('Яндекс не принял аудиофайл')
-  const id = String(target['ugc-track-id'])
+  if (!res.ok) throw Error('Яндекс не принял аудиофайл')
+  hooks.accepted?.(id)
+  if (!current()) throw Error('Профиль изменился')
   await client.request
     .post(
       client.baseUrl + '/ugc/tracks/' + encodeURIComponent(id) + '/change',

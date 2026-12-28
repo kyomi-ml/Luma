@@ -1,6 +1,7 @@
 import { sensitiveText } from '../src/queryPrivacy.mjs'
 import { bestAudio } from './quality.mjs'
 import { catalogPreview, exportPlaylist } from './export.mjs'
+import { yandexLibrary } from './yandex-library.mjs'
 import { Client } from '@dvxch/yandex-music'
 import { readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -56,6 +57,7 @@ export function track(t, parent) {
     artistId: t.artists?.[0]?.id || a?.artists?.[0]?.id,
     album: a?.title,
     albumId: a?.id,
+    ...(Number.isInteger(a?.year) && { year: a.year }),
     cover: cover(t) || cover(a),
     seconds: (t.durationMs || 0) / 1000,
     explicit: t.contentWarning === 'explicit' || t.explicit,
@@ -543,5 +545,5 @@ export function setupCatalog(folder, safeStorage, send, files) {
       }
     },
   }
-  return { methods, restore }
+  return { methods, restore, library: yandexLibrary(folder, () => client, files) }
 }

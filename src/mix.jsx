@@ -94,7 +94,7 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
       ),
     [tracks, filters, analyses, fresh, history],
   )
-  const { rate, slowed, gapless, fade, autoDJ, adaptiveTransition, trimLong, skipSilence } = settings
+  const { rate, slowed, gapless, fade, adaptiveTransition, trimLong, skipSilence } = settings
   // Keep the preview stable while transport ticks arrive. Refill at most once per 15-second window.
   const windowKey = Math.floor(limit / 15)
   const mix = useMemo(() => {
@@ -112,7 +112,6 @@ export function Mix({ sources, history, play, save, settings = {}, analyses }) {
     slowed,
     gapless,
     fade,
-    autoDJ,
     adaptiveTransition,
     trimLong,
     skipSilence,

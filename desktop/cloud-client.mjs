@@ -45,6 +45,7 @@ const sourceAllowed = /^\.(mp3|wav|flac|m4a|ogg|opus|aac|webm)$/i
 export function createPersonalCloud({
   data,
   safeStorage,
+  library,
   account,
   files,
   base = 'https://music.yukihoshi.online/api/v1',
@@ -178,10 +179,19 @@ export function createPersonalCloud({
       throw Error('Обмен очередью недоступен в приватном режиме.')
     const me = await api('/me')
     requireValue(me.account?.id === uid && me.deviceId === deviceId, 'Сменился профиль облака.')
+    // Audio stays with Yandex. Only a verified ID can replace an owned local
+    // file in an opted-in personal playlist or queue.
+    const digests = new Set()
+    const collect = (tracks) => {
+      for (const t of tracks || []) if (t?.file && validId.test(t.digest)) digests.add(t.digest)
+    }
+    if (type === 'queue') collect(context.queue)
+    else for (const list of context.playlists) if (!list.shared) collect(list.tracks)
+    const yandex = library?.links?.(uid, digests)
     if (type === 'queue') {
       const selected = queueSelection?.uid === uid && queueSelection.deviceId === deviceId &&
         queueSelection.revision === adopt ? queueSelection : null
-      const { head, ...result } = await exchangeQueue(context, previous.head, adopt, api, selected?.head)
+      const { head, ...result } = await exchangeQueue(context, previous.head, adopt, api, selected?.head, yandex)
       check()
       if (selected === queueSelection) queueSelection = null
       if (head && previous.head !== head) writeConsent(uid, deviceId, true, head, type)
@@ -196,6 +206,7 @@ export function createPersonalCloud({
         playlists: context.playlists,
         owned: new Map(context.owned),
         available,
+        yandex,
         seen: new Set(previous.seen),
       })
       const { data, confirmed, ...result } = plan
@@ -263,34 +274,9 @@ export function createPersonalCloud({
       (!expected || expected === id) && (!q.digest || q.digest === id),
       'Запись изменилась. Пересканируйте папку.',
     )
-    const init = await send(
-      uid,
-      '/uploads',
-      'POST',
-      { id, size, title: q.title, artist: q.artist, seconds: q.seconds },
-      {},
-      signal,
-    )
-    if (!init.complete) {
-      let offset = init.offset
-      requireValue(Number.isSafeInteger(offset) && offset >= 0 && offset < size)
-      const input = createReadStream(path, { signal, start: offset, highWaterMark: 4 * MiB })
-      for await (const block of input) {
-        requireValue(block.length <= 4 * MiB && current() === uid)
-        const reply = await send(
-          uid,
-          '/uploads/' + id,
-          'PATCH',
-          block,
-          { 'Upload-Offset': String(offset) },
-          signal,
-        )
-        offset += block.length
-        requireValue(reply.offset === offset && (offset !== size || reply.complete))
-      }
-      requireValue(offset === size, 'Передача прервана. Нажмите «Продолжить».')
-    }
-    return { id }
+    signal.throwIfAborted()
+    requireValue(current() === uid && path === files[q.key])
+    return library.upload({ uid, path, id, size, info, q, signal, send, current })
   }
   async function download(uid, q, signal) {
     const { id, size, type } = q
@@ -487,7 +473,7 @@ export function createPersonalCloud({
         return
       case 'upload':
       case 'download': {
-        requireValue(saved(uid) && !transfer, 'Дождитесь окончания передачи или остановите её.')
+        requireValue((q.op === 'upload' ? library : saved(uid)) && !transfer, 'Дождитесь окончания передачи или остановите её.')
         const active = (transfer = new AbortController())
         uploadKey = q.op === 'upload' ? q.key : null
         try {
@@ -512,6 +498,7 @@ export function createPersonalCloud({
       case 'info':
         return api('/me')
       case 'files': {
+        if (q.destination === 'yandex') return library.inventory(uid, q.automatic === true)
         const result = await api('/files')
         const index = join(root(uid), 'index.json')
         writeFileSync(index + '.tmp', JSON.stringify(result.files))

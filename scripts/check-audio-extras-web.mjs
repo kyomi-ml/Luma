@@ -70,7 +70,6 @@ function bridge() {
     state.settings.replayGain = 'lufs'
     state.settings.privateMode = language === 'private'
   }
-  window.clips = []
   window.__TAURI__ = {
     window: { getCurrentWindow: () => ({ isFullscreen: async () => false, startDragging() {} }) },
     event: { listen() {} },
@@ -89,9 +88,6 @@ function bridge() {
           case 'device': return { id: 'mock', name: 'Synthetic stereo' }
           case 'cloud': return { connected: false, local: [], cached: [] }
           case 'exclusive': return null
-          case 'exportClip':
-            window.clips.push(args[0])
-            return { duration: args[0].value.end - args[0].value.start }
           default: return null
         }
       },
@@ -375,17 +371,10 @@ async function controls(page, lang) {
   await body.getByRole('switch', { name: t('Пропускать тишину по краям') }).check()
   await body.getByRole('switch', { name: /Audio Test/ }).check()
   await saved(() => window.fixtureState.settings.keepAlbumEdges?.length === 1)
-  await body.getByRole('button', { name: /^A ·/ }).click()
-  await body.getByRole('button', { name: /^B ·/ }).click()
-  await button(body, t('Сохранить A–B в WAV', 'Save A–B as WAV')).click()
-  await body.locator('.clipExport [role=status]').waitFor()
-  const clips = await page.evaluate(() => window.clips)
-  assert.equal(clips.length, 1)
-  assert.equal(clips[0].epoch, 14)
-  assert.equal(clips[0].value.file, 'local')
-  assert(clips[0].value.end - clips[0].value.start >= 0.3)
+  assert.equal(await body.getByRole('button', { name: /^[AB] ·/ }).count(), 0)
+  assert.equal(await body.getByRole('switch', { name: /Автосведение|beat matching/i }).count(), 0)
   await page.locator('.mainPlay').click()
-  console.log('PASS', lang, 'worker range reads, LUFS cache, fallback diagnostics, album exclusions and mock clip IPC')
+  console.log('PASS', lang, 'worker range reads, LUFS cache, fallback diagnostics, album exclusions and playback options')
 }
 
 const browser = await chromium.launch({

@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright-core'
-import { launch, waitForHost } from './host-test.mjs'
+import { launch } from './host-test.mjs'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 const { values: opts } = parseArgs({
@@ -59,7 +59,8 @@ function isolate() {
         ...api,
         async call(op, ...args) {
           if (op === 'chart') return []
-          if (op === 'presence') return
+          // Keep the host tray, media session and update/account checks inert in both fixtures.
+          if (['presence', 'trayUpdate', 'mediaSync', 'updateStatus', 'refresh'].includes(op)) return
           if (
             ![
               'profileOpen',
@@ -204,7 +205,6 @@ async function prepare(page) {
         discord: false,
         privateMode: true,
         motion: true,
-        searchSource: 'Яндекс',
       },
     })
     return true
@@ -218,13 +218,11 @@ async function prepare(page) {
   await page.locator('.libraryTabs').waitFor()
   watch(page)
   const tabs = page.locator('.libraryTabs').getByRole('radio')
-  assert.equal(await tabs.count(), 8)
+  assert.deepEqual(await tabs.evaluateAll((items) => items.map((item) => item.getAttribute('aria-label'))), [
+    'Главная', 'Поиск', 'Медиатека', 'Мне нравится', 'Плейлисты', 'История', 'Мои файлы',
+  ])
   await tabs.nth(1).click()
-  const local = page.getByRole('radio', { name: 'На устройстве', exact: true })
-  await local.click()
-  await waitForHost(
-    page, async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве',
-  )
+  await page.getByText('Поисковый запрос остаётся на этом компьютере.', { exact: true }).waitFor()
   await tabs.nth(0).click()
   await page.waitForTimeout(750)
   await clean(page)
@@ -349,7 +347,7 @@ async function run(page) {
       selection = [],
       input = []
     for (;;) {
-      for (const i of [1, 2, 3, 4, 5, 6, 7, 0]) {
+      for (const i of [1, 2, 3, 4, 5, 6, 0]) {
         stage = 'tab-' + i
         const sample = await visit(page, tabs, i)
         frames.push(...sample.deltas)
@@ -402,17 +400,14 @@ async function verifyRestart(page) {
     return [
       !!(await window.music.call('account')),
       s.files?.length,
-      s.settings?.searchSource,
       s.settings?.privateMode,
       s.settings?.sounds,
     ]
   })
-  assert.deepEqual(result, [false, count, 'На устройстве', true, false])
+  assert.deepEqual(result, [false, count, true, false])
   await page.locator('.libraryTabs').getByRole('radio').nth(1).click()
-  assert.equal(
-    await page.getByRole('radio', { name: 'На устройстве', exact: true }).getAttribute('aria-checked'),
-    'true',
-  )
+  await page.getByText('Поисковый запрос остаётся на этом компьютере.', { exact: true }).waitFor()
+  assert.equal(await page.getByRole('radio', { name: 'На устройстве', exact: true }).count(), 0)
   assert.deepEqual(errors, { page: 0, console: 0, network: 0, crashes: 0 })
   record('restored', { files: count, search: 'local', private: true, errors })
 }

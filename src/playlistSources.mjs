@@ -4,7 +4,6 @@ export const sources = {
   youtube: 'YouTube Music',
   vk: 'VK',
   yandex: '',
-  soundcloud: 'SoundCloud',
   generic: '',
 }
 
@@ -29,6 +28,4 @@ export function playlistFileSource(value) {
     /^\/(?:music\/playlist\/|audio_playlist)-?\d+_\d+(?:_[a-z0-9_-]+)?\/?$/i.test(path)) return 'vk'
   if (/^music\.yandex\.(?:ru|com|by|kz)$/.test(hostname) &&
     /^\/(?:users\/[^/]+\/playlists\/\d+|playlists\/[a-z0-9-]+)\/?$/i.test(path)) return 'yandex'
-  if (/^(?:(?:www|m)\.)?soundcloud\.com$/.test(hostname) &&
-    /^\/[a-z0-9_-]+\/sets\/[a-z0-9_-]+\/?$/i.test(path)) return 'soundcloud'
 }

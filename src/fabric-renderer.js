@@ -39,6 +39,12 @@ void main() {
   vec2 p = (uv - .5) * aspect;
   vec2 delta = (uv - cursor) * aspect;
   float proximity = presence * exp(-4.5 * dot(delta, delta));
+  // Keep the silver folds from sweeping across the profile on a fast pointer
+  // move. Fade the dampening outside the pane so the blur samples a smooth field.
+  if (rail.z > 0.) {
+    vec2 gap = abs(pixel - rail.xy) - rail.zw;
+    proximity *= mix(.18, 1., smoothstep(0., 80., max(gap.x, gap.y)));
+  }
   p -= proximity * (.19 * delta + vec2(.09, -.058));
 
   // The foreground kit samples the finished backdrop via dom-snapshot.

@@ -124,6 +124,10 @@ try {
     await more.waitFor()
   }
   await start('ru')
+  const progress = page.locator('footer .progress')
+  assert.equal(await progress.getByRole('button').count(), 0)
+  assert.equal(await progress.locator('small').count(), 2)
+  assert.equal(await progress.getByRole('slider').count(), 1)
   for (const w of [870, 980, 1050]) {
     await width(w)
     // On a cold Windows runner, layout and accessibility can settle on
@@ -163,7 +167,6 @@ try {
     'Текст песни',
     'О треке',
     'Таймер сна',
-    'Диджей',
     'Эквалайзер',
   ])
   await focus('[data-player-tool="lyrics"]')
@@ -191,7 +194,7 @@ try {
   await more.click()
   await key('End')
   await key('ArrowUp')
-  await focus('[data-player-tool="dj"]')
+  await focus('[data-player-tool="sleep"]')
   await key('Enter')
   await page.locator('dialog[open]').waitFor()
   await key('Escape')
@@ -206,7 +209,8 @@ try {
   await closed()
   await more.click()
   await key('Shift+Tab')
-  await focus('footer .progress :is(button,input)')
+  assert.equal(await progress.getByRole('slider').isEnabled(), false)
+  await focus('footer .controls button[aria-label="Повтор"]')
   await closed()
   await more.click()
   await key('Control+k')
@@ -221,6 +225,11 @@ try {
   await button('Звук').click()
   assert.equal(await volume.inputValue(), '0.69')
   await page.locator('footer .mainPlay').click()
+  await page.locator('footer .progress input:enabled').waitFor()
+  await more.click()
+  await key('Shift+Tab')
+  await focus('footer .progress input')
+  await closed()
   await page.locator('footer .sourceInfo').click()
   await page.locator('dialog[open]').waitFor()
   await key('Escape')
@@ -248,7 +257,6 @@ try {
       'Текст песни',
       'О треке',
       'Таймер сна',
-      'Диджей',
       'Очередь',
       'Эквалайзер',
       'Звук',
@@ -260,7 +268,7 @@ try {
   await action('eq').click()
   await page.locator('.prefsNav').waitFor()
   console.log(
-    'PASS footer at 870/980/1050/1051/1366, queue, info, lyrics, DJ, sleep, volume, source, track page, EQ and keyboard',
+    'PASS footer at 870/980/1050/1051/1366, queue, info, lyrics, sleep, volume, source, track page, EQ and keyboard',
   )
 
   // An unavailable output must pause playback without hiding mute. A new
@@ -302,7 +310,6 @@ try {
     'Lyrics',
     'About this track',
     'Sleep timer',
-    'DJ',
     'Equalizer',
   ])
   assert.equal(await action('eq').evaluate((b) => getComputedStyle(b).transitionDuration), '0s')
@@ -325,10 +332,11 @@ try {
   await focus('[data-player-tool="eq"]')
   await start('intro')
   await more.click()
-  await action('skip').click()
-  assert.deepEqual(await page.evaluate(() => window.commands), ['skip'])
+  // Active system speech must never inject a skip button or be cancelled by the player.
+  assert.equal(await action('skip').count(), 0)
+  assert.deepEqual(await page.evaluate(() => window.commands), [])
   assert.deepEqual(errors, [])
-  console.log('PASS English, reduced motion, touch controls, empty queue, skip intro, no page errors')
+  console.log('PASS English, reduced motion, touch controls, empty queue, system speech isolation, no page errors')
 } finally {
   await browser.close()
 }

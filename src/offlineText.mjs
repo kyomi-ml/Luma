@@ -2,6 +2,21 @@ import { uiLocale } from './uiText.mjs'
 
 const labels = {
   upload: ['Сохранить в Яндекс Музыке', 'Save to Yandex Music'],
+  yandexFiles: ['Мои файлы в Яндекс Музыке', 'My files in Yandex Music'],
+  yandexAuto: ['Автоматически загружать мои записи', 'Automatically upload my recordings'],
+  yandexDestination: [
+    'Ваши записи из «Моих файлов», включая новые, отправятся в приватный плейлист «noctlume · Мои файлы». Оригиналы останутся на компьютере.',
+    'Your current and future recordings in My files go directly to the private “noctlume · Мои файлы” playlist. Originals stay on your computer.',
+  ],
+  legacyCloud: [
+    'Здесь остались ранее загруженные файлы, обмен плейлистами и очередью. Новые аудиофайлы хранятся в Яндекс Музыке.',
+    'Previously uploaded files, playlist and queue sync remain here. New audio uploads go to Yandex Music.',
+  ],
+  uploadPaused: ['В приватном режиме и без сети загрузка приостановлена.', 'Uploads pause in private mode and offline.'],
+  checkYandex: [
+    'Перед повтором проверьте плейлист в Яндекс Музыке. Если ответ потерялся, повторная отправка может создать копию.',
+    'Check your playlist in Yandex Music before retrying. An interrupted response may lead to duplicate uploads.',
+  ],
   examining: ['Проверяем доступность…', 'Checking availability…'],
   catalog: ['Записи в каталоге', 'Catalog tracks'],
   files: ['Мои файлы', 'My files'],
@@ -107,7 +122,7 @@ const labels = {
   transferPreview: ['К отправке · {0} · {1}', 'Ready to upload · {0} · {1}'],
   uploadFiles: ['Отправить файлы', 'Upload files'],
   updateNow: ['Обновить копии сейчас', 'Refresh offline copies now'],
-  already: ['Уже есть в облаке или очереди', 'Already in the cloud or queue'],
+  already: ['Уже отправлено в Яндекс или стоит в очереди', 'Already sent to Yandex or queued'],
   duplicate: ['Повтор файла', 'Duplicate file'],
   reindex: ['Требуется пересканировать папку', 'Rescan the folder first'],
   changedFile: ['Убрано из медиатеки или изменено', 'Removed from the library or changed'],
@@ -118,8 +133,8 @@ const labels = {
   skipInfo: ['Пропущено · {0}', 'Skipped · {0}'],
   nextRows: ['Показать ещё', 'Show more'],
   filesKept: [
-    'Уже отправленные копии останутся в личном облаке.',
-    'Completed uploads will stay in your personal cloud.',
+    'Уже отправленные копии останутся в Яндекс Музыке.',
+    'Completed uploads will stay in Yandex Music.',
   ],
   checkOffline: ['Проверить офлайн', 'Check offline files'],
   issueKind: ['Какие файлы показать', 'Show files'],

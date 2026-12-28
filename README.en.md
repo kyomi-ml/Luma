@@ -6,7 +6,7 @@
 
 **A Windows music player that starts with your music folder.**
 
-[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-3.2.1-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/noctlume-3.2.1-x64.msi)
+[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-3.2.2-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/noctlume-3.2.2-x64.msi)
 [![Watch the video](https://img.shields.io/badge/Watch_the_tour-30_seconds-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-300.mp4)
 
 [Русский](README.md) · [Website](https://music.yukihoshi.online) · [What’s new](CHANGELOG.md) · [Guide](docs/GUIDE.md) · [All releases](https://github.com/kyomi-ml/noctlume/releases)
@@ -19,18 +19,19 @@ Add your recordings, choose your start screen and pick up at the exact second yo
 
 ## Install on Windows x64
 
-The [MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/noctlume-3.2.1-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+The [MSI](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/noctlume-3.2.2-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
 
 Close the player before upgrading. Install over the previous MSI to keep your library and settings. [First run, repair and removal](installer/README.md) · [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
-## Try noctlume 3.2.1
+## Things to try
 
-- **Press Ctrl+K.** Search across your library, even with a typo. Start with `>` to switch sound profiles or set a sleep timer.
-- **Bring your playlists.** Go to **Playlists → From other apps** and open an export from Spotify, Apple Music, YouTube Music, VK, Yandex Music or SoundCloud. Check which recordings are studio takes, live versions or remixes before saving.
-- **Open a SoundCloud link.** Paste a public track or playlist URL, then select **Open player**. Your main queue stays paused. Save the link to your profile for later.
+- **Search in one place.** Press **Ctrl+K** and enter an artist or track. Sign in to Yandex Music to see your files and catalog tracks in one list. Private mode keeps searches on your computer.
+- **Find artwork and lyrics.** After sign-in, the player uses tags from your own files to look for missing artwork. Open the lyrics view to look up words on Yandex Music. You can turn this off under **Settings → Account → Artwork and lyrics for my files**.
+- **Bring your playlists.** Go to **Playlists → From other apps** and open an export from Spotify, Apple Music, YouTube Music, VK or Yandex Music. Check which recordings are studio takes, live versions or remixes before saving.
+- **Listen on your other devices.** Open **Settings → Account → My files in Yandex Music** and upload your recordings to a private playlist. The original files stay on your computer.
 - **Tune your headphones.** Compare two sound profiles at the same point in a track. Assign your preferred profile to an output.
 
-[What's new and how to use it](docs/WHATS-NEW-320.en.md) · [Feature index and limitations in Russian](docs/FEATURES-320.md)
+[What changed in 3.2.2](docs/WHATS-NEW-322.en.md) · [Feature index and limitations in Russian](docs/FEATURES-320.md)
 
 ## Find music for what you’re doing
 
@@ -39,7 +40,7 @@ Open **Sense** on Home, choose an activity and set a duration. The player builds
 ## A closer look
 
 - **Put on a record.** Open the cover and choose Vinyl. Switch between black, graphite and silver, then use the album artwork as the center label.
-- **Resize the window.** In compact mode, select More next to the queue for lyrics, the sleep timer, DJ and EQ.
+- **Resize the window.** In compact mode, select More next to the queue for lyrics, the sleep timer and EQ.
 - **Return to your mix.** Home shows your latest Sense mix and seven days of Replay. Expand the list to play the available tracks, or select a day on the chart. Private mode hides both summaries.
 - **Organize an album.** Open the library check in My Files, select multiple tracks and preview the changes. The edits belong to your profile. The original audio files stay intact.
 - **Fine-tune a band.** The parametric equalizer plots the response as you edit frequency, gain and Q. Bypass individual bands or compare the entire curve with PEQ off.
@@ -70,7 +71,7 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 ## First launch
 
-1. **[Download noctlume-3.2.1-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/noctlume-3.2.1-x64.msi)**, run the installer and open **noctlume (MSI)** from Start if you kept that shortcut. You’ll need Microsoft Edge WebView2.
+1. **[Download noctlume-3.2.2-x64.msi](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/noctlume-3.2.2-x64.msi)**, run the installer and open **noctlume (MSI)** from Start if you kept that shortcut. You’ll need Microsoft Edge WebView2.
 2. The app starts in Russian. Choose **Настройки → Интерфейс → Язык интерфейса → English**. English is in beta. Some messages and system dialogs may still appear in Russian. Sense accepts English and Russian queries in either interface language. You can also use its preset buttons.
 3. Open **My files → Add folder**. Review the tracks the player found and confirm the import. A folder with one album is a good starting point.
 4. Click the cover in the list. Then click the track title at the bottom and select **Artwork**, **Vinyl** or **Lyrics**. Press `Esc` to return to the list.
@@ -78,10 +79,10 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 > Back up your profile in Storage before upgrading. Uninstalling leaves your data under `%LOCALAPPDATA%\nosociety-music`.
 
-The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
+The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
 
 ```powershell
-Get-FileHash .\noctlume-3.2.1-x64.msi -Algorithm SHA256
+Get-FileHash .\noctlume-3.2.2-x64.msi -Algorithm SHA256
 ```
 
 ## Things to try
@@ -92,7 +93,7 @@ Get-FileHash .\noctlume-3.2.1-x64.msi -Algorithm SHA256
 | Switch between headphones and speakers | Save your output and EQ settings. The player recalls the profile when you switch devices. You can enable normalization and adaptive transitions separately. |
 | Organize a large collection | In **My files**, find duplicates, missing covers and files that have moved. Smart playlists update according to your rules. |
 | Compare two masters | Open **More → Track version**. Choose a second file, adjust the start of the excerpt and switch between A and B. Your profile remembers your preference. |
-| Learn a song | Select a line in synced lyrics to jump to it. Use **A** and **B** in **Track tools** to loop a passage. |
+| Learn a song | Select a line in synced lyrics to jump to it. Save the moment in your notes. |
 | Share a playlist at home | Grant access to another profile on the same PC. The listener can play the playlist and save a copy. Only the owner can edit the original. |
 
 <table>
@@ -112,13 +113,13 @@ Get-FileHash .\noctlume-3.2.1-x64.msi -Algorithm SHA256
 
 ## What needs a connection
 
-**SoundCloud.** Public links use the [official widget](https://developers.soundcloud.com/docs/api/html5-widget). Embedding and preview length depend on the creator and the service. SoundCloud audio stays in its own player. It is unavailable for offline playback or mixed queues. Opening a public link does not link an account.
+**Your recordings in Yandex Music.** In **Settings → Account**, upload your files manually to the private **noctlume · Мои файлы** playlist or opt in to automatic uploads. Existing cloud permissions do not enable Yandex uploads. Private listening pauses automatic uploads. [Upload guide in Russian](docs/YANDEX-FILES.md).
 
 **Yandex Music.** Sign in with a code under **Settings → Account**. Catalog availability, audio quality and playback depend on your account and the service’s terms. noctlume is an independent client. Signing in to Yandex Music does not enable uploads of your collection.
 
-**noctlume Cloud.** This is a separate, invitation-only feature. Confirm the same Yandex account in your browser. You can upload your files, keep offline copies, transfer playlists and playback position to a second PC, control playback and revoke a device’s access. File uploads, playlist sync and queue sync each require a separate opt-in. On the second PC, review the track and playback position before you confirm. The cloud accepts only your own recordings. [How to connect and what limits apply](docs/CLOUD.md).
+**noctlume Cloud.** An invitation and a Yandex ID let you share playlists, the queue and playback position between PCs. Existing copies stay available. This client no longer sends new audio files to the noctlume server. [Cloud features and limits](docs/CLOUD.md).
 
-**Platforms.** Version 3.2.1 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
+**Platforms.** Version 3.2.2 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
 
 ## License
 
@@ -134,4 +135,4 @@ Starting with version 1.0.1, the project’s own code is licensed under the [GNU
 | [Data, permissions and removal](docs/PRIVACY.md) | [Tests](docs/TESTING.md) · [Contributing](docs/DEVELOPMENT.md) |
 | [Report an issue](https://github.com/kyomi-ml/noctlume/issues/new/choose) | [Third-party components](THIRD_PARTY.md) · [Security](SECURITY.md) |
 
-The video shows version 3.0.0 with a demo library. Turn on the sound to hear the original instrumental track and the player’s button sounds. [Download the Full HD video](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.1/preview.mp4).
+The video shows version 3.0.0 with a demo library. Turn on the sound to hear the original instrumental track and the player’s button sounds. [Download the Full HD video](https://github.com/kyomi-ml/noctlume/releases/download/v3.2.2/preview.mp4).

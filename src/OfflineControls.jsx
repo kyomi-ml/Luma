@@ -32,6 +32,7 @@ export function TransferQueue({ cloud: c }) {
   const failed = new Set(plan.issues)
   return (
     <section className="transferPreview" ref={preview} tabIndex={-1}>
+      {(plan.uncertain || plan.started) && <p role="status">{t('checkYandex')}</p>}
       <strong role="status">
         {plan.pending.length ? t('transferPreview', plan.pending.length, sizeLabel(plan.bytes)) : t('noFiles')}
       </strong>

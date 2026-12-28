@@ -12,7 +12,7 @@ const performer = (track) => {
   return name === 'Локальный файл' ? '' : name
 }
 
-export const localSearchTabs = ['Треки', 'Альбомы', 'Артисты']
+export const localSearchTabs = ['Треки', 'Альбомы', 'Артисты', 'Плейлисты']
 export const isLocalPage = (kind) => kind === 'localArtist' || kind === 'localAlbum'
 
 function artistCard(name) {

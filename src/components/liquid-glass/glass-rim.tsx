@@ -1,5 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'react'
-import { sizeRail } from './rail'
+import { useId } from 'react'
 
 export function GlassRim() {
   const filterId = useId()
@@ -18,26 +17,5 @@ export function GlassRim() {
         </filter>
       </defs>
     </svg>
-  )
-}
-
-// Buttons mounted with a route must not take synchronous snapshots of the new page.
-export function PagePill() {
-  const ref = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    const base = ref.current
-    const host = base?.parentElement
-    if (!base || !host) return
-    const observer = new ResizeObserver(([entry]) => {
-      const { inlineSize, blockSize } = entry.borderBoxSize[0]
-      if (inlineSize && blockSize) sizeRail(base, inlineSize, blockSize)
-    })
-    observer.observe(host, { box: 'border-box' })
-    return () => observer.disconnect()
-  }, [])
-  return (
-    <span aria-hidden data-page-pill="" data-glass-skip="" ref={ref}>
-      <GlassRim />
-    </span>
   )
 }

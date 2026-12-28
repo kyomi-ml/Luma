@@ -26,7 +26,8 @@ function bridge() {
       sounds: false,
       updates: false,
       motion: false,
-      searchSource: location.search.includes('online') ? 'Яндекс' : 'На устройстве',
+      // Old profiles may have pinned either source. Both must now be searched.
+      searchSource: sample === 'unified' || !location.search.includes('online') ? 'На устройстве' : 'Яндекс',
       solid: true,
       autoplay: false,
       originals: false,
@@ -38,6 +39,9 @@ function bridge() {
   })
   if (sample === 'literal') {
     state.files = ['Cat', 'C++', 'C++ Guide', 'Сочи'].map((title, i) => ({ ...tracks[i], title }))
+  }
+  if (sample === 'unified') {
+    state.searchHistory = [{ text: 'Old private', source: 'На устройстве' }]
   }
   if (sample === 'ranked') {
     tracks[0].album = 'Кино'
@@ -113,10 +117,18 @@ function bridge() {
           case 'search':
             window.calls.push([name, ...args])
             if (name === 'search' && location.search.includes('online')) {
-              if (args[0] === 'Early query')
+              if (args[0] === 'Early query' || (sample === 'unified' && args[0] === 'Кино'))
                 await new Promise((ok) => {
                   window.resumeEarly = ok
                 })
+              if (args[0] === 'Track 2' && !args[1])
+                await new Promise((ok) => {
+                  window.resumeSearch = ok
+                })
+              if (args[0] === 'Граница' && !window.failOnce) {
+                window.failOnce = true
+                throw Error('Offline')
+              }
               return {
                 tracks: [{ id: '988', artist: 'Fixture', title: 'Result ' + args[0] }],
                 albums: [],
@@ -125,6 +137,7 @@ function bridge() {
                 episodes: [],
               }
             }
+            if (name === 'search') return { tracks: [], albums: [], artists: [] }
             return { title: 'Example', tracks: [tracks[0]] }
           default:
             return null
@@ -178,9 +191,9 @@ try {
     assert.equal(await search.inputValue(), text)
     await page.waitForFunction((q) => window.fixture.searchHistory?.[0]?.text === q, text)
     if (sample === 'ranked') assert.equal(await page.evaluate(() => window.submitted), text)
-    assert.deepEqual(await page.evaluate(() => window.calls), [])
+    assert.deepEqual(await page.evaluate(() => window.calls), [['search', text, 0]])
   }
-  console.log('PASS Enter keeps the submitted query, ranked personal tags and local-only search')
+  console.log('PASS Enter keeps the submitted query, ranked personal tags and parallel catalog search')
   for (const lang of ['ru', 'en']) {
     selectLanguage(lang)
     await page.goto(origin + '/?lang=' + lang)
@@ -207,6 +220,7 @@ try {
     await activate()
     await option('Только здесь').getByRole('button').click()
     await page.waitForFunction(() => window.fixture.searchHistory?.length === 0)
+    assert.deepEqual(await page.evaluate(() => window.calls.splice(0)), [['search', 'Только здесь', 0]])
     await send('https://unrelated.example/abc?secret=redacted')
     assert.deepEqual(await page.evaluate(() => window.calls), [])
     assert.deepEqual(await history(), [])
@@ -286,8 +300,8 @@ try {
   for (const text of [
     '> Test',
     'Bearer placeholder',
-    'https://soundcloud.com/example/title',
-    'soundcloud.com',
+    'https://example.com/example/title',
+    'example.com',
     'Cookie: example=test',
   ]) {
     await search.fill(text)
@@ -304,7 +318,61 @@ try {
   await search.fill('Private input')
   await page.waitForTimeout(560)
   assert.deepEqual(await page.evaluate(() => window.calls), [])
-  console.log('PASS explicit Yandex scope, delayed results, history, privacy and exclusions')
+  await search.press('Enter')
+  await page.locator('.searchOptions').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.calls), [])
+  console.log('PASS delayed results, history, privacy and exclusions')
+  await page.goto(origin + '/?lang=ru&likes&online&sample=unified')
+  await page.locator('.shell').waitFor()
+  await activate()
+  await option('Old private').click()
+  await page.locator('.searchOptions').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.calls), [])
+  await search.fill('Кино')
+  await page.waitForFunction(() => !!window.resumeEarly)
+  await option('Кино').waitFor()
+  await search.press('ArrowDown')
+  await search.press('ArrowDown')
+  const selected = menu.getByRole('option', { selected: true })
+  const chosen = await selected.innerText()
+  await page.evaluate(() => window.resumeEarly())
+  await option('Result Кино').waitFor()
+  assert.equal(await selected.innerText(), chosen, 'Arriving predictions must not steal keyboard selection')
+  assert.equal(await menu.locator('.quickSection').getByText('Яндекс Музыка').count(), 0)
+  await search.press('Escape')
+  await search.press('Enter')
+  const visible = page.locator('main .track')
+  await visible.nth(1).waitFor()
+  assert.deepEqual(await visible.evaluateAll((rows) => rows.map((row) => row.dataset.track)), ['local-2699', '988'])
+  assert.deepEqual(await page.evaluate(() => window.calls), [['search', 'Кино', 0]])
+  assert.equal(await page.locator('main').getByRole('radiogroup', { name: 'Источник' }).count(), 0)
+  await send('Граница')
+  const error = page.locator('main').getByRole('alert')
+  await error.waitFor()
+  await visible.filter({ hasText: 'Граница' }).waitFor()
+  assert.equal(await visible.count(), 1)
+  await error.getByRole('button', { name: 'Повторить' }).click()
+  await visible.nth(1).waitFor()
+  assert.deepEqual(await visible.evaluateAll((rows) => rows.map((row) => row.dataset.track)), ['local-2697', '988'])
+  await send('Track 2')
+  await page.waitForFunction(() => !!window.resumeSearch)
+  await visible.filter({ hasText: 'Track 2' }).waitFor()
+  assert.equal(await visible.count(), 1, 'Local results must be usable while the catalog is pending')
+  await send('Track 3')
+  await visible.filter({ hasText: 'Result Track 3' }).waitFor()
+  await page.evaluate(() => window.resumeSearch())
+  await page.waitForFunction(() => document.querySelectorAll('main .track').length === 2)
+  assert.equal(await visible.filter({ hasText: 'Result Track 2' }).count(), 0)
+  await page.getByRole('button', { name: 'Следующая страница', exact: true }).click()
+  await page.waitForFunction(() => window.calls.at(-1)?.[2] === 1)
+  await visible.filter({ hasText: 'Result Track 3' }).waitFor()
+  assert.equal(await visible.count(), 1, 'Local matches do not repeat on another page')
+  await page.locator('main').getByRole('radio', { name: 'Треки', exact: true }).waitFor()
+  await send('Переходы')
+  await page.locator('main').getByRole('radio', { name: 'Плейлисты', exact: true }).click()
+  await page.locator('main .gridArt button').getByText('Переходы', { exact: true }).click()
+  await page.locator('main h1').filter({ hasText: 'Переходы' }).waitFor()
+  console.log('PASS combined suggestions and results, keyboard continuity, old history, playlist search and retry')
   await page.goto(origin + '/?lang=ru&likes')
   await page.locator('.shell').waitFor()
   await page.locator('aside').getByRole('radio', { name: 'Мне нравится', exact: true }).click()

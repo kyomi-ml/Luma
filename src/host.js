@@ -66,7 +66,7 @@ if (host) {
       if (name.startsWith('backup')) return invoke(name, { epoch, id: args[0] })
       if (name === 'searchLocal' || name === 'listenSummary' || name.startsWith('library')) return invoke(name, { ...args[0], epoch })
       if (name === 'pick') return invoke(name, args[0], epoch)
-      if (['playlistImport', 'playlistExport', 'exportClip', 'exportTagged'].includes(name))
+      if (['playlistImport', 'playlistExport', 'exportTagged'].includes(name))
         return invoke(name, { epoch, value: args[0] })
       if (name === 'fileUrl') return (await endpoint()) + 'files/' + args[0]
       if (['storageWrite', 'chooseLocal', 'deferImport', 'importSelected'].includes(name))

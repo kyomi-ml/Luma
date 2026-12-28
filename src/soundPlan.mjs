@@ -85,11 +85,11 @@ export function mediaWindow(t, s, analyses) {
 }
 
 // Seconds on the wall clock, shared between the queue planner and actual audio transport.
-export function transitionSeconds(s, left, right, analyses, beatFade = 5) {
+export function transitionSeconds(s, left, right, analyses) {
   if (!left || !right || (left.seconds > 0 && left.seconds <= 8)) return 0
   if ((s.gapless || s.adaptiveTransition) && sameAlbum(left, right)) return 0
   const fade = Math.max(0, Math.min(8, Number(s.fade) || 0))
-  let overlap = s.autoDJ ? beatFade : s.gapless ? Math.max(0.38, fade) : fade
+  let overlap = s.gapless ? Math.max(0.38, fade) : fade
   if (s.adaptiveTransition) {
     const a = tempo(left, analyses),
       b = tempo(right, analyses)

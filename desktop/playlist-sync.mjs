@@ -16,15 +16,17 @@ function fingerprint(list) {
     .digest('hex')
 }
 
-export function cloudTracks(rows, owned, available) {
+export function cloudTracks(rows, owned, available, yandex) {
   const tracks = []
   for (const t of rows) {
     const row = { title: t.title || 'Без названия', artist: t.artist ?? '', seconds: t.seconds ?? 0 }
     if (t.file) {
       const digest = t.digest
-      if (!DIGEST.test(digest) || !available.has(digest)) return
+      if (!DIGEST.test(digest)) return
       if (t.file !== 'cloud-' + digest && owned.get(t.file) !== digest) return
-      tracks.push({ ...row, id: 'personal-' + digest, fileId: digest })
+      if (yandex?.has(digest)) tracks.push({ ...row, id: yandex.get(digest) })
+      else if (available.has(digest)) tracks.push({ ...row, id: 'personal-' + digest, fileId: digest })
+      else return
     } else {
       if (t.id == null || /^(local-|personal-|cloud-)/.test(t.id)) return
       tracks.push({ ...row, id: String(t.id) })
@@ -33,8 +35,8 @@ export function cloudTracks(rows, owned, available) {
   return tracks
 }
 
-function localVersion(list, owned, available) {
-  const tracks = cloudTracks(list.tracks, owned, available)
+function localVersion(list, owned, available, yandex) {
+  const tracks = cloudTracks(list.tracks, owned, available, yandex)
   if (!tracks) return
   // An imported conflict gets a local-only title suffix. Renaming or editing
   // the copy through the playlist editor creates a regular new version.
@@ -57,7 +59,7 @@ function uniqueId(ids, id) {
 }
 
 // Playlist exchange is additive and never writes a different queue or seek point.
-export function planPlaylists({ state, playlists, available, owned, seen }) {
+export function planPlaylists({ state, playlists, available, owned, seen, yandex }) {
   if (!Number.isSafeInteger(state?.revision) || state.revision < 0 || !Array.isArray(playlists))
     throw Error('Не удалось проверить версию плейлистов. Обновите облако.')
   const data = JSON.parse(parseState(state.data, available))
@@ -72,7 +74,7 @@ export function planPlaylists({ state, playlists, available, owned, seen }) {
     conflicts = 0
   for (const list of playlists) {
     if (list.shared) continue
-    const version = localVersion(list, owned, available)
+    const version = localVersion(list, owned, available, yandex)
     if (!version) {
       skipped++
       continue

@@ -64,7 +64,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const [beforeMute, saveVolume] = saved('beforeMute', 0.65)
   const [baseEq, storeEq] = saved('eq', defaultEQ)
   const [customEq, saveEq] = saved('trackEq', {})
-  const [loop, setLoop] = useState({})
   const analysis = useRef(null),
     analyses = useRef({}),
     prepared = useRef(),
@@ -159,7 +158,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     pending.current = request
     allowed.current = true
     setTransportStatus(null)
-    window.dispatchEvent(new Event('player-starting'))
     return { key, signal: request.signal }
   }
   function pauseTransport(status = null) {
@@ -172,11 +170,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     setLoading(false)
     setTransportStatus(status)
   }
-  function pauseForWidget() {
-    if (native.current() || engine.diagnostics()?.output) return false
-    pauseTransport()
-    return true
-  }
   // The fragment has its own media element and never enters listening stats,
   // the queue, shuffle history, resume data or the Web Audio crossfade slots.
   function openDiscovery(cancel) {
@@ -186,13 +179,11 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     pauseTransport()
     const key = serial.current
     discovery.current = cancel
-    window.dispatchEvent(new Event('player-starting'))
     return (resume = true) => {
       if (key !== serial.current || discovery.current !== cancel) return
       discovery.current = null
       if (!resume || !resumeOnClose) return
-      // The close can coincide with a track selection, widget request or
-      // profile change. These actions must win over the automatic return.
+      // A new track or profile selection takes priority over automatic return.
       requestAnimationFrame(() => {
         const now = event.current
         if (serial.current === key && !now.playing && !now.loading && !native.current() &&
@@ -241,7 +232,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     listening.end()
     prepared.current = null
     analysis.current = null
-    setLoop({})
     setPlaying(false)
     nativeStarted.current = false
     native.start(active, device.id, playbackTime(), volume)
@@ -332,13 +322,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   useEffect(() => {
     engine.pitch(eq.pitch || 0)?.catch(() => notice('Не удалось изменить тональность'))
   }, [eq.pitch])
-  useEffect(() => {
-    if (!loop.b || !playing) return
-    const id = setInterval(() => {
-      if (engine.current.currentTime >= loop.b) seek(loop.a)
-    }, 40)
-    return () => clearInterval(id)
-  }, [loop, playing, playId])
   // Until the first play the media element has no position. A live zero after a seek
   // is intentional and must take precedence over a previously saved resume point.
   function playbackTime() {
@@ -411,7 +394,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   )
   const nextTrack = nextSlot >= 0 ? resolve(queue[nextSlot]) : null
   const rate = preview ?? playRate(settings)
-  const album = engine.album && rate === 1 && !loop.b && !shuffle && !wave &&
+  const album = engine.album && rate === 1 && !shuffle && !wave &&
     nextSlot === index + 1 && albumPair(active, nextTrack, settings)
   useEffect(() => {
     let valid = true
@@ -419,7 +402,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     if (
       !playing ||
       loading || sleep === 'track' ||
-      !(settings.gapless || settings.adaptiveTransition || shuffle || settings.autoDJ || settings.fade) ||
+      !(settings.gapless || settings.adaptiveTransition || shuffle || settings.fade) ||
       nextSlot === index || !nextTrack
     ) {
       prepared.current = null
@@ -468,7 +451,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     settings.adaptiveTransition,
     rate,
     settings.quality,
-    settings.autoDJ,
     settings.fade,
     nextSlot,
     nextTrack?.file,
@@ -483,7 +465,7 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
   const normalization = levelMode(settings)
   const audioExtras = useAudioExtras({
     settings, eq, device, sleep, playing, direct, elapsed, duration, loading, change, setEq, localEq, profile,
-    specific, volume, beforeMute, playId, active, native, engine, notice, analysis, queue, index, loop, rate,
+    specific, volume, beforeMute, playId, active, native, engine, notice, analysis, queue, index, rate,
   })
   useEffect(() => {
     engine.normalize(normalization)
@@ -525,37 +507,11 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     rate,
     settings.fade,
     settings.gapless,
-    settings.autoDJ,
     settings.adaptiveTransition,
     settings.trimLong,
     settings.skipSilence,
     settings.keepAlbumEdges,
   ])
-  const djFade = useRef(5)
-  useEffect(() => {
-    if (!playing || !settings.autoDJ) return
-    const bins = new Uint8Array(8),
-      beats = []
-    let last = 0,
-      avg = 80
-    const timer = setInterval(() => {
-      engine.spectrum.getByteFrequencyData(bins)
-      const power = (bins[1] + bins[2] + bins[3]) / 3,
-        now = performance.now()
-      avg = avg * 0.88 + power * 0.12
-      if (power > avg * 1.14 && power > 70 && now - last > 320) {
-        const dt = now - last
-        last = now
-        if (dt < 880) {
-          beats.push(dt)
-          if (beats.length > 16) beats.shift()
-          const beat = [...beats].sort((a, b) => a - b)[Math.floor(beats.length / 2)]
-          if (beats.length > 3) djFade.current = (8 * beat) / 1000
-        }
-      }
-    }, 45)
-    return () => clearInterval(timer)
-  }, [playing, settings.autoDJ, active?.id])
   useEffect(() => {
     if (engine.album) {
       if (rate !== 1 && playing && !loading)
@@ -630,7 +586,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     lastStart.current = null
     const requestedTrack = resolve(list[i])
     let t = requestedTrack
-    setLoop({})
     analysis.current = null
     // A skip or reconnect can still run from a previous play closure.
     const privateRequest = !!event.current.settings.privateMode || event.current.privacyScope !== privacyScope
@@ -690,10 +645,10 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
           media = true
           await bounded(signal, (attempt) => engine.load(
             source.url,
-            transition && !message && !attempts ? transitionSeconds(settings, active, t, analyses.current, djFade.current) : 0,
+            transition && !message && !attempts ? transitionSeconds(settings, active, t, analyses.current) : 0,
             reconnect ? rate : playRate(settings),
             settings.slowed,
-            settings.autoDJ || settings.adaptiveTransition || settings.fadeCurve === 'equalPower',
+            settings.adaptiveTransition || settings.fadeCurve === 'equalPower',
             t.file ? t.replayGain : null,
             attempt,
             startAt,
@@ -1077,7 +1032,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     offerKey,
     privacyScope,
     duration,
-    loop,
     step,
     toggle,
     seek,
@@ -1158,18 +1112,16 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
           finiteQueue.current === e.queue &&
           audio.currentTime >= trim &&
           !audio.paused &&
-          !e.loading &&
-          !e.loop.b
+          !e.loading
         ) {
           lastStart.current = null
           engine.pause()
           e.step(1, true)
           return
         }
-        const fade = transitionSeconds(e.settings, e.queue[e.index], next, analyses.current, djFade.current)
+        const fade = transitionSeconds(e.settings, e.queue[e.index], next, analyses.current)
         if (
           !audio.paused &&
-          !e.loop.b &&
           end > 8 &&
           (trim || end) - audio.currentTime < fade * audio.playbackRate &&
           (fade > 0 || trim) &&
@@ -1210,7 +1162,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
     seekId,
     openDiscovery,
     discoveryReturn,
-    pauseForWidget,
     transportStatus: direct?.loading ? { kind: 'output' } : transportStatus,
     retryTrack,
     lastFailure,
@@ -1259,8 +1210,6 @@ export function usePlayer({ resolve, notice, settings, chart, files, change }) {
       offer.rows = offer.rows.filter((t) => t.id !== suggested.id)
       suggest(offer.rows[0] || null)
     },
-    loop,
-    setLoop,
     analysis,
     toggleEq,
     specific,

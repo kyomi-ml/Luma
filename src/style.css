@@ -73,7 +73,7 @@ button:not(:disabled) {
     translate 0.18s var(--ease);
 }
 @media (prefers-reduced-motion: no-preference) {
-  button:not(:disabled):active {
+  button:not(:disabled, .profile):active {
     scale: 0.968;
   }
 }
@@ -399,7 +399,7 @@ nav button,
   border: 1px solid transparent;
 }
 nav button:hover,
-.bottom > button:hover,
+.bottom > button:not(.profile):hover,
 .menu button:hover,
 .track:hover {
   background-color: #ffffff10;
@@ -444,6 +444,24 @@ nav button.on,
   margin-top: 8px;
   padding: 14px 6px 6px;
   gap: 10px;
+}
+.profile > svg {
+  opacity: 0.68;
+  transition: opacity 0.15s, translate 0.15s var(--ease);
+}
+.profile:is(:hover, :focus-visible) > svg {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shell:not([data-still]) .profile:is(:hover, :focus-visible) > svg {
+    translate: 2px 0;
+  }
+  .shell:not([data-still]) .profile .avatar {
+    transition: scale 0.14s var(--ease);
+  }
+  .shell:not([data-still]) .profile:active .avatar {
+    scale: 0.94;
+  }
 }
 .avatar {
   border-radius: 50%;

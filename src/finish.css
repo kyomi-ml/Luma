@@ -257,12 +257,6 @@ aside.prefsNav {
 .prefsNav .selectedGlass canvas {
   opacity: 0.55;
 }
-.progress button {
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: #ddd;
-  padding: 3px;
-}
 .scanMeter {
   display: flex;
   align-items: center;

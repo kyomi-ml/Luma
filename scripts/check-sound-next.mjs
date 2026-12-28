@@ -39,6 +39,9 @@ const b = { ...a, id: 'b' }
 const c = { ...a, id: 'c', album: 'B' }
 assert.equal(transitionSeconds({ ...settings, fade: 4, gapless: true, autoDJ: true }, a, b), 0)
 assert.equal(transitionSeconds({}, a, c), 0)
+// Old beat-matching flags in stored profiles must no longer override manual fades.
+assert.equal(transitionSeconds({ autoDJ: true }, a, c), 0)
+assert.equal(transitionSeconds({ autoDJ: true, fade: 3 }, a, c), 3)
 assert.equal(transitionSeconds(settings, a, c), 4)
 assert.equal(transitionSeconds(settings, a, { ...c, bpm: 80 }), 1)
 assert.equal(transitionSeconds({ fade: 8 }, a, { ...c, seconds: 9 }), 3)

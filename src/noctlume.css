@@ -69,28 +69,17 @@ aside .libraryTabs :is([data-glass-highlight], [data-glass-base]) {
 .libraryTabs[data-glass-rail] [data-glass-highlight] {
   opacity: 0;
 }
-/* The page controls use the same curved rim without a synchronous GPU readback on mount. */
-main button.round:has(> [data-page-pill]) {
-  background: #ffffff10;
-  box-shadow: var(--rim);
+/* A short action pill has just one edge. An SVG displacement layer on top of
+   the pill used to pull in a flat band of pixels along the bottom. */
+main button.round[data-page-pill] {
+  background: linear-gradient(160deg, #ffffff10, transparent 62%), #ffffff10;
+  box-shadow: none;
   color: var(--ink);
   backdrop-filter: none;
   border: none;
 }
-[data-page-pill] {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  z-index: -1;
-  background: linear-gradient(160deg, #ffffff17, transparent 56%, #ffffff08);
-  box-shadow: inset 0 1px 1px #ffffff42, inset 0 -1px 1px #ffffff16;
-}
-main button.round:has(> [data-page-pill]):enabled:hover {
+main button.round[data-page-pill]:enabled:hover {
   background-color: #ffffff20;
-}
-.shell[data-solid] [data-page-pill] {
-  backdrop-filter: none !important;
 }
 aside .libraryTabs button[role='radio']:enabled {
   scale: none;
@@ -101,7 +90,7 @@ aside .libraryTabs[data-glass-moving] button[role='radio'] {
   background-color: transparent;
 }
 @media (prefers-reduced-transparency: reduce) {
-  .libraryTabs [data-glass-base], [data-page-pill] {
+  .libraryTabs [data-glass-base] {
     backdrop-filter: none !important;
   }
 }
@@ -1078,7 +1067,6 @@ main > [role='radiogroup'] {
     pointer-events: none;
     inset: auto 22px 4px;
   }
-  .shell[data-palette] .progress button,
   .shell[data-palette] .progress small,
   .shell[data-palette] .sourceInfo {
     display: none;

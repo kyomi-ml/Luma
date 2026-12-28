@@ -67,6 +67,40 @@ try {
   const selected = tabs.locator('[aria-checked=true]')
   const pill = tabs.locator('[data-glass-base]')
   await pill.waitFor()
+  // The account row shares the sidebar surface, including during a press.
+  const profile = page.locator('aside .profile')
+  const profilePaint = () =>
+    profile.evaluate(async (button) => {
+      button.getBoundingClientRect()
+      await Promise.allSettled(button.getAnimations().map((animation) => animation.finished))
+      const style = getComputedStyle(button)
+      return [style.backgroundColor, style.backgroundImage, style.scale, style.transform]
+    })
+  const clearRow = ['rgba(0, 0, 0, 0)', 'none', 'none', 'none']
+  assert.deepEqual(await profilePaint(), clearRow)
+  await profile.hover()
+  assert.deepEqual(await profilePaint(), clearRow, 'Hover must not paint an account rectangle')
+  await page.mouse.down()
+  assert.deepEqual(await profilePaint(), clearRow, 'Press must leave the divider fixed')
+  await page.mouse.move(400, 400)
+  await page.mouse.up()
+  const glass = () =>
+    page.locator('.shell').evaluate((shell) => {
+      const brush = document.createElement('canvas').getContext('2d')
+      return [getComputedStyle(shell, '::before'), getComputedStyle(shell.querySelector('footer.panel'))]
+        .map((style) => {
+          brush.clearRect(0, 0, 1, 1)
+          brush.fillStyle = style.backgroundColor
+          brush.fillRect(0, 0, 1, 1)
+          return [brush.getImageData(0, 0, 1, 1).data[3], style.backgroundImage, style.backdropFilter !== 'none']
+        })
+    })
+  assert.deepEqual(await glass(), [[0, 'none', true], [0, 'none', true]])
+  const media = await page.context().newCDPSession(page)
+  await media.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] })
+  assert.deepEqual(await glass(), [[255, 'none', false], [255, 'none', false]])
+  await media.send('Emulation.setEmulatedMedia', { features: [] })
+  await media.detach()
   const centres = () =>
     items.evaluateAll((els) =>
       els.map((el) => {
@@ -149,6 +183,12 @@ try {
   const xy = await centres()
   await page.mouse.click(...xy[1])
   await rest(1)
+  const prompt = page.getByRole('button', { name: 'Ввести запрос' })
+  await prompt.hover()
+  assert.deepEqual(await prompt.evaluate((button) => {
+    const style = getComputedStyle(button)
+    return [style.boxShadow, style.borderTopWidth, style.backdropFilter, !!button.querySelector('feDisplacementMap')]
+  }), ['none', '0px', 'none', false], 'Page actions must not paint a second displaced edge')
   // Reflow while the WebView's parent is transforming must not size the lens in screen pixels.
   await page.evaluate(() => {
     document.body.dispatchEvent(

@@ -5,7 +5,7 @@ import { directSleepGain, sleepWindow } from './sleepFade.mjs'
 import { keepsAlbumEdges, playRate } from './soundPlan.mjs'
 
 function useSleep({ sleep, settings, playing, loading, direct, elapsed, duration,
-  active, playId, engine, native, analysis, loop, rate: requestedRate }) {
+  active, playId, engine, native, analysis, rate: requestedRate }) {
   const plan = useRef(null)
   const directPlan = useRef(null)
   const multiplier = useRef(1)
@@ -26,7 +26,7 @@ function useSleep({ sleep, settings, playing, loading, direct, elapsed, duration
   const info = !direct && track && !keepsAlbumEdges(active, settings) ? analysis?.current : null
   const trim = settings.trimLong ? info?.outro : settings.skipSilence ? info?.last : null
   const end = trim > 0 && trim < length && length > 8 ? trim : length
-  const remaining = track && end && (direct || !loop?.b) ? Math.max(0, end - position) / rate : null
+  const remaining = track && end ? Math.max(0, end - position) / rate : null
   useEffect(() => {
     const now = Date.now()
     const deadline = remaining != null ? now + remaining * 1000 : sleep
@@ -80,10 +80,10 @@ function useSleep({ sleep, settings, playing, loading, direct, elapsed, duration
 export function useAudioExtras({
   settings, eq, device, direct, change, setEq, localEq, profile, specific,
   volume, beforeMute, active, notice, sleep, playing, loading, elapsed, duration,
-  playId, engine, native, analysis, loop, rate,
+  playId, engine, native, analysis, rate,
 }) {
   useSleep({ sleep, settings, playing, loading, direct, elapsed, duration,
-    active, playId, engine, native, analysis, loop, rate })
+    active, playId, engine, native, analysis, rate })
   const [soundProfiles, setProfiles] = useState(() => savedProfiles(storedValue('soundProfiles', [])))
   const [undo, setUndo] = useState(null)
   const scope = JSON.stringify([device?.id, specific ? active?.id : null, profile])

@@ -49,7 +49,7 @@ await launch(
       await window.music.call('storageWrite', {
         files,
         settings: {
-          originals: false, updates: false, autoplay: false, sounds: false, searchSource: 'На устройстве',
+          originals: false, updates: false, autoplay: false, sounds: false, privateMode: true,
         },
       })
     }, count)
@@ -140,13 +140,8 @@ await launch(
     await back()
     await checkFocus(99)
     assert.equal(await filter.inputValue(), 'Sample 17')
-    // Select the source through the live UI. A direct fixture write to settings can
-    // race the player's initial sound-output preference on a brand new profile.
     await p.locator('aside').getByRole('radio', { name: 'Поиск', exact: true }).click()
-    const source = p.getByRole('radio', { name: 'На устройстве', exact: true })
-    await source.click()
-    assert.equal(await source.getAttribute('aria-checked'), 'true')
-    await waitForHost(p, async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве')
+    await p.getByText('Поисковый запрос остаётся на этом компьютере.', { exact: true }).waitFor()
     const search = p.getByPlaceholder('Поиск музыки')
     await search.fill('Sample')
     await search.press('Enter')

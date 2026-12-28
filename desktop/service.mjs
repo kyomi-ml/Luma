@@ -7,7 +7,6 @@ import { cacheActions } from './cacheCare.mjs'
 import { Readable } from 'node:stream'
 import { createPersonalCloud } from './cloud-client.mjs'
 import { setupCatalog } from './catalog.mjs'
-import { widgetService } from './soundcloud.mjs'
 import { helpers } from './bridge.mjs'
 import { obsSource } from './obs.mjs'
 import { inspectAudio, folderTask, cancelFolder, pathKey, readCatalogTags } from './folders.mjs'
@@ -35,9 +34,8 @@ function mediaKey(path, bindings) {
   bindings[id] = files[id] || path
   return id
 }
-const { methods, restore } = setupCatalog(data, safeStorage, send, files)
-const widget = widgetService(Number(process.env.NOCTLUME_WIDGET_PORT))
-const personal = createPersonalCloud({data,safeStorage,account:methods.account,files})
+const { methods, restore, library } = setupCatalog(data, safeStorage, send, files)
+const personal = createPersonalCloud({data,safeStorage,account:methods.account,files,library})
 const audioTools = helpers({
   root: __dirname,
   files,
@@ -150,7 +148,6 @@ const ready = new Promise((resolve) =>
 )
 const actions = {
   ...methods,
-  ...widget.actions,
   ...audioTools.actions,
   ...remote.actions,
   obsStart: obs.start,
@@ -231,7 +228,6 @@ lines.on('line', async (line) => {
     if (msg.name === 'logout') {
       obs.stop()
       audioTools.actions.presence(null)
-      widget.end()
       audioTools.stopDirect()
       personal.disconnect()
       sources.clear()
@@ -250,7 +246,6 @@ lines.on('line', async (line) => {
 })
 lines.on('close', () => {
   obs.stop()
-  widget.close()
   remote.close()
   personal.disconnect(false)
   audioTools.cleanup()

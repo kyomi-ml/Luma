@@ -19,68 +19,6 @@ use tokio::sync::oneshot;
 type Reply = Result<Value, String>;
 type Pending = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Reply>>>>>;
 
-// WebView2's command-line PAC would replace a manually configured Windows
-// proxy for *all* origins. Leave WebView2 in system mode in that case, or if
-// settings cannot be read. Never persist or report addresses from Windows.
-fn reserve_widget_port(explicit_proxy: bool) -> u16 {
-    if explicit_proxy {
-        return 0;
-    }
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .and_then(|socket| socket.local_addr())
-        .map(|addr| addr.port())
-        .unwrap_or(0)
-}
-
-fn uses_custom_proxy() -> bool {
-    use windows_sys::Win32::{
-        Foundation::GlobalFree,
-        Networking::WinHttp::{
-            WINHTTP_CURRENT_USER_IE_PROXY_CONFIG, WinHttpGetIEProxyConfigForCurrentUser,
-        },
-    };
-    if std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_ok_and(|flags| {
-        flags
-            .split_whitespace()
-            .any(|flag| flag.starts_with("--proxy-") || flag == "--no-proxy-server")
-    }) {
-        return true;
-    }
-    let mut config = WINHTTP_CURRENT_USER_IE_PROXY_CONFIG::default();
-    // SAFETY: config is zero-initialized, writable for the duration of the call.
-    if unsafe { WinHttpGetIEProxyConfigForCurrentUser(&mut config) } == 0 {
-        return true;
-    }
-    let custom = !config.lpszProxy.is_null() || !config.lpszAutoConfigUrl.is_null();
-    for ptr in [
-        config.lpszAutoConfigUrl,
-        config.lpszProxy,
-        config.lpszProxyBypass,
-    ] {
-        if !ptr.is_null() {
-            // SAFETY: WinHTTP returns three separately owned GlobalAlloc buffers.
-            // Neither these pointers nor any borrowed data escape this function.
-            unsafe { GlobalFree(ptr.cast()) };
-        }
-    }
-    custom
-}
-
-// The local service never terminates TLS. Only the embedded browser sees
-// this rule and the script selects a fixed set of HTTPS origins.
-fn browser_arguments(port: u16) -> String {
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
-    if port == 0 {
-        return super::WEB_ARGS.to_owned();
-    }
-    let pac = include_str!("widget.pac").replace("{{PORT}}", &port.to_string());
-    format!(
-        "{} --proxy-pac-url=data:application/x-ns-proxy-autoconfig;base64,{}",
-        super::WEB_ARGS,
-        STANDARD.encode(pac)
-    )
-}
-
 const OFFLINE: &str = "Фоновая служба недоступна. Повторите действие после восстановления.";
 const TIMEOUT: &str = "Время ожидания истекло";
 const RETRY_MS: [u64; 5] = [300, 750, 1500, 3000, 6000];
@@ -108,13 +46,11 @@ impl Worker {
         profile: &Path,
         signal: &Sender<Signal>,
         generation: u64,
-        widget_port: u16,
     ) -> std::io::Result<(Child, Arc<Self>)> {
         let mut child = Command::new(root.join("node.exe"))
             .arg("--max-semi-space-size=2")
             .arg(root.join("service.cjs"))
             .arg(profile)
-            .env("NOCTLUME_WIDGET_PORT", widget_port.to_string())
             .current_dir(root)
             .env_remove("NODE_OPTIONS")
             .env_remove("NODE_PATH")
@@ -209,7 +145,6 @@ impl Worker {
 
 struct Supervisor {
     app: AppHandle,
-    widget_port: u16,
     root: PathBuf,
     profile: PathBuf,
     active: Arc<Mutex<Option<Arc<Worker>>>>,
@@ -294,7 +229,6 @@ impl Supervisor {
                     &self.profile,
                     &self.signal,
                     generation,
-                    self.widget_port,
                 ) else {
                     continue;
                 };
@@ -316,7 +250,6 @@ impl Supervisor {
 }
 
 pub struct Service {
-    pub web_args: String,
     active: Arc<Mutex<Option<Arc<Worker>>>>,
     exhausted: Arc<AtomicBool>,
     signal: Sender<Signal>,
@@ -325,17 +258,14 @@ pub struct Service {
 impl Service {
     pub fn start(app: AppHandle, root: &Path, profile: &Path) -> std::io::Result<Self> {
         let (signal, commands) = mpsc::channel();
-        let widget_port = reserve_widget_port(uses_custom_proxy());
-        let (child, worker) = Worker::launch(app.clone(), root, profile, &signal, 1, widget_port)?;
+        let (child, worker) = Worker::launch(app.clone(), root, profile, &signal, 1)?;
         let service = Self {
-            web_args: browser_arguments(widget_port),
             active: Arc::new(Mutex::new(Some(worker))),
             exhausted: Arc::new(AtomicBool::new(false)),
             signal,
         };
         let supervisor = Supervisor {
             app,
-            widget_port,
             root: root.into(),
             profile: profile.into(),
             active: service.active.clone(),
@@ -382,13 +312,6 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn preserve_explicit_windows_proxy_or_missing_local_service() {
-        assert_eq!(reserve_widget_port(true), 0);
-        assert_eq!(browser_arguments(0), super::super::WEB_ARGS);
-        assert!(browser_arguments(55001).contains(" --proxy-pac-url=data:"));
-    }
 
     #[test]
     fn disconnected_writer_rejects_pending_and_future_requests() {

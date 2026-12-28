@@ -131,13 +131,11 @@ export function ProfileControls({ p }) {
   const [mark, setMark] = useState(null)
   const entries = p.soundProfiles || []
   const current = entries.find((entry) => entry.id === selected) ?? entries[0]
-  const at = p.loop?.a ?? (mark?.playId === p.playId ? mark.at : null)
+  const at = mark?.playId === p.playId ? mark.at : null
   function apply() {
     if (!p.applySoundProfile(current.id)) return
     if (p.duration && !p.loading) {
-      const start = p.loop?.a ?? p.playbackTime()
-      setMark({ at: start, playId: p.playId })
-      if (p.loop?.a != null) p.seek(start)
+      setMark({ at: p.playbackTime(), playId: p.playId })
     }
   }
   function swap() {

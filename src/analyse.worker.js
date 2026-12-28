@@ -4,10 +4,7 @@ import { analyseWave, fetchSlice } from './waveMeasure.mjs'
 self.onmessage = async ({ data }) => {
   try {
     if (data.wave) {
-      const result = await analyseWave(
-        (from, size) => fetchSlice(data.wave, from, size),
-        (progress) => self.postMessage({ progress }),
-      )
+      const result = await analyseWave((from, size) => fetchSlice(data.wave, from, size))
       self.postMessage({ result })
       return
     }

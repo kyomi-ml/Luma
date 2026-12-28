@@ -15,7 +15,9 @@ function candidate(track) {
     file,
     unavailable,
     audio: !!audio,
-    external: !!(provider && provider !== 'yandex') || /soundcloud|spotify|youtube/i.test(source || ''),
+    external:
+      !!(provider && provider !== 'yandex') ||
+      !!(source && !/^(?:Яндекс(?:[. ]Музыка)?|Yandex(?:[. ]Music)?|Файл|На устройстве|local|catalog)$/i.test(source)),
   }
 }
 

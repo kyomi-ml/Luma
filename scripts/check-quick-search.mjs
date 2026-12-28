@@ -10,6 +10,7 @@ import {
   searchTerms,
   updateHistory,
   recentQueries,
+  mergeSearch,
 } from '../src/quickSearch.mjs'
 
 const songs = [
@@ -57,20 +58,32 @@ for (const bad of [
   'D:\\music',
   'ftp://site',
   'www.example.org',
+  'example.com',
+  'music.example.com?key=test',
+  'music.example.com#song',
 ]) {
   assert.equal(parseMusicLink(bad), undefined)
   assert.ok(sensitiveText(bad), bad)
-  assert.deepEqual(updateHistory([], 'Все', bad), [])
+  assert.deepEqual(updateHistory([], bad), [])
 }
 let list = []
-for (let i = 0; i < 34; i++) list = updateHistory(list, 'На устройстве', String(i))
+for (let i = 0; i < 34; i++) list = updateHistory(list, String(i))
 assert.equal(list.length, 30)
-list = updateHistory(list, 'Яндекс', 'Other')
-list = updateHistory(list, 'Все', 'Other')
-assert.deepEqual(recentQueries(list, 'Яндекс'), [{ text: 'Other', source: 'Яндекс' }])
-assert.equal(updateHistory(list, 'Яндекс', 'other', true).length, 29)
-assert.equal(updateHistory(list, 'Яндекс', '> Music'), list)
-assert.equal(updateHistory(list, 'SoundCloud', 'Private'), list)
+const past = [
+  { source: 'На устройстве', text: 'Private' },
+  { source: 'Яндекс', text: 'Other' },
+  { source: 'Все', text: 'OTHER' },
+  { source: 'unknown', text: 'Unknown' },
+  { source: 'Все', text: 123 },
+]
+assert.deepEqual(recentQueries(past), past.slice(0, 2))
+assert.deepEqual(updateHistory(past, 'other', true), past.slice(0, 1))
+assert.deepEqual(updateHistory(past, 'OTHER'), [{ source: 'Все', text: 'OTHER' }, past[0]])
+assert.equal(updateHistory(list, '> Music'), list)
+const a = { id: 'local-1' }, b = { id: 'local-2' }, c = { id: '202' }, d = { id: '204' }
+assert.deepEqual(mergeSearch([a, b], [c, d], [{ id: '202', stale: true }]), [a, c, b, d])
+assert.deepEqual(mergeSearch([a, b], []), [a, b])
+assert.deepEqual(mergeSearch([], [c, c, d]), [c, d])
 if (process.argv.includes('--large')) {
   const started = performance.now()
   const rows = Array.from({ length: 100000 }, (_, i) =>
@@ -93,7 +106,7 @@ if (process.argv.includes('--large')) {
     Math.round(process.memoryUsage().heapUsed / 2 ** 20),
   )
 }
-console.log('PASS command search, language, rank, one edit, private links and history scope')
+console.log('PASS command search, language, rank, one edit, private links and combined history and results')
 for (const value of [
   'Cookie: key=placeholder',
   'Bearer placeholder',
@@ -108,8 +121,8 @@ for (const value of [
   'sessi\u200bonId=123',
 ]) {
   assert.equal(sensitiveText(value), true)
-  assert.deepEqual(updateHistory([], 'Все', value), [])
-  assert.deepEqual(recentQueries([{ source: 'Все', text: value }], 'Все'), [])
+  assert.deepEqual(updateHistory([], value), [])
+  assert.deepEqual(recentQueries([{ source: 'Все', text: value }]), [])
 }
 for (const value of ['AC/DC', 'Rock & Roll', 'Cookie', 'Key to the City', 'Basic Instinct', 'Password']) {
   assert.equal(sensitiveText(value), false)
@@ -121,7 +134,6 @@ for (const [source, url] of [
   ['youtube', 'https://www.youtube.com/watch?v=abc&list=PL_sample'],
   ['vk', 'https://vk.ru/audio_playlist-12_21'],
   ['yandex', 'https://music.yandex.ru/users/sample/playlists/999'],
-  ['soundcloud', 'https://soundcloud.com/example/sets/example'],
 ]) {
   assert.equal(playlistFileSource(url), source)
   assert.ok(sensitiveText(url))

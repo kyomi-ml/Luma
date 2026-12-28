@@ -5,7 +5,7 @@ import { Socket } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseState } from '../cloud/input.mjs'
-import { createPersonalCloud } from '../desktop/cloud-client.mjs'
+import { createPersonalCloud } from './legacy-cloud-fixture.mjs'
 
 const fail = () => {
   throw Error('External network disabled for cloud tests')

@@ -2,7 +2,6 @@
 use super::{Reply, playlists};
 use serde_json::{Value, json};
 use tauri::WebviewWindow;
-use url::Url;
 
 fn document(kind: &str) -> Option<(&'static str, &'static str, usize)> {
     let mib = 1024 * 1024;
@@ -66,64 +65,6 @@ pub fn copy_moment(text: &str) -> Result<(), String> {
         .map_err(|_| "Буфер обмена занят".to_string())
 }
 
-pub fn soundcloud_address(action: &str, value: &str) -> Option<String> {
-    if value.is_empty() || value.len() > 512 || value.chars().any(|c| c.is_control()) {
-        return None;
-    }
-    if matches!(
-        action,
-        "soundcloudSearch" | "soundcloudPeople" | "soundcloudSets"
-    ) {
-        if value.trim().is_empty()
-            || value.chars().count() > 160
-            || value.contains(['/', '\\', '@', ':', '=', '?', '#', '%'])
-        {
-            return None;
-        }
-        let category = match action {
-            "soundcloudPeople" => "people",
-            "soundcloudSets" => "sets",
-            _ => "sounds",
-        };
-        let mut url = Url::parse(&format!("https://soundcloud.com/search/{category}")).ok()?;
-        url.query_pairs_mut().append_pair("q", value);
-        return Some(url.into());
-    }
-    if !matches!(
-        action,
-        "soundcloud"
-            | "soundcloudReposts"
-            | "soundcloudReleases"
-            | "soundcloudLikes"
-            | "soundcloudTracks"
-    ) {
-        return None;
-    }
-    // Only canonical representation from soundCloudLink, no query/session pairs.
-    let path = value.strip_prefix("https://soundcloud.com/")?;
-    let slug = |s: &str| {
-        s.len() <= 200
-            && s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-            && s.bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-    };
-    let parts: Vec<_> = path.split('/').collect();
-    if !matches!(parts.as_slice(), [_] | [_, _] | [_, "sets", _])
-        || !parts.iter().all(|s| slug(s))
-        || parts.last()?.to_ascii_lowercase().starts_with("s-")
-    {
-        return None;
-    }
-    let tab = match action {
-        "soundcloudReposts" => "reposts",
-        "soundcloudReleases" => "albums",
-        "soundcloudLikes" => "likes",
-        "soundcloudTracks" => "tracks",
-        _ => return Some(value.to_owned()),
-    };
-    Some(format!("https://soundcloud.com/{}/{tab}", parts[0]))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,34 +83,5 @@ mod tests {
             assert!(document(kind).is_some());
         }
         assert!(document("file.exe").is_none());
-    }
-    #[test]
-    fn only_public_links_and_encoded_queries() {
-        for good in [
-            "https://soundcloud.com/a-b/c",
-            "https://soundcloud.com/a/sets/b_2",
-        ] {
-            assert_eq!(
-                soundcloud_address("soundcloud", good).as_deref(),
-                Some(good)
-            );
-        }
-        for bad in [
-            "http://soundcloud.com/a/b",
-            "https://soundcloud.com.evil/a/b",
-            "https://soundcloud.com/a/b?s=x",
-            "https://soundcloud.com/a/b/s-key",
-            "https://soundcloud.com/a/../x",
-            "https://soundcloud.com/a/%2e",
-            "https://soundcloud.com/a/b&x",
-            "https://other.invalid/a/b",
-        ] {
-            assert!(soundcloud_address("soundcloud", bad).is_none());
-        }
-        assert_eq!(
-            soundcloud_address("soundcloudSearch", "A & B").as_deref(),
-            Some("https://soundcloud.com/search/sounds?q=A+%26+B")
-        );
-        assert!(soundcloud_address("soundcloudSearch", "https://example.com/").is_none());
     }
 }

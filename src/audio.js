@@ -421,7 +421,7 @@ function createGraph(tracks) {
       if (route || exclusive.status()) void setExclusive(false).catch(() => {})
       if (ctx.state === 'running') void ctx.suspend().catch(() => {})
     },
-    async load(url, fadeSeconds, rate, slowed = false, dj = false, tags = null, signal, startAt = 0, options = {}) {
+    async load(url, fadeSeconds, rate, slowed = false, equalPower = false, tags = null, signal, startAt = 0, options = {}) {
       await ctx.resume()
       signal?.throwIfAborted()
       clearTimeout(timer)
@@ -470,7 +470,7 @@ function createGraph(tracks) {
       next.audio.playbackRate = rate
       next.audio.preservesPitch = !slowed
       if (duration) {
-        crossfade(prior.fade.gain, next.fade.gain, ctx.currentTime, duration, dj)
+        crossfade(prior.fade.gain, next.fade.gain, ctx.currentTime, duration, equalPower)
         timer = setTimeout(() => stop(prior), duration * 1000 + 60)
       }
       await next.audio.play()

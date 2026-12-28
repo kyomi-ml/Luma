@@ -3,41 +3,42 @@ import { otherLayout } from './librarySearch.mjs'
 import { sensitiveText } from './queryPrivacy.mjs'
 export { sensitiveText }
 
-export function recentQueries(list, source) {
+// A single history, preserving the privacy of old device-only entries when reopened.
+export function recentQueries(list, limit = 20) {
   if (!Array.isArray(list)) return []
-  return list
-    .filter(
-      (entry) =>
-        entry?.source === source &&
-        typeof entry.text === 'string' &&
-        entry.text.length <= 160 &&
-        entry.text.trim() &&
-        !sensitiveText(entry.text) &&
-        !entry.text.startsWith('>'),
-    )
-    .slice(0, 20)
+  const recent = new Map()
+  for (const entry of list) {
+    if (!['На устройстве', 'Яндекс', 'Все'].includes(entry?.source)) continue
+    const text = entry.text
+    if (sensitiveText(text) || !text.trim() || text.length > 160 || text.trimStart().startsWith('>')) continue
+    const key = text.trim().toLowerCase()
+    if (!recent.has(key)) recent.set(key, entry)
+    if (recent.size === limit) break
+  }
+  return [...recent.values()]
 }
 
-export function updateHistory(list, source, value, remove = false) {
+export function updateHistory(list, value, remove = false) {
   const text = value.trim()
-  if (
-    !['На устройстве', 'Яндекс', 'Все'].includes(source) ||
-    sensitiveText(text) ||
-    !text ||
-    text.length > 160 ||
-    text.startsWith('>')
-  )
-    return list
-  const keep = Array.isArray(list)
-    ? list.filter(
-        (e) =>
-          e?.text &&
-          !sensitiveText(e.text) &&
-          (e.source !== source || e.text.toLowerCase() !== text.toLowerCase()),
-      )
-    : []
-  if (!remove) keep.unshift({ source, text })
+  if (sensitiveText(value) || !text || text.length > 160 || text.startsWith('>')) return list
+  const keep = recentQueries(list, 30).filter((entry) => entry.text.trim().toLowerCase() !== text.toLowerCase())
+  if (!remove) keep.unshift({ source: 'Все', text })
   return keep.slice(0, 30)
+}
+
+// Keep the order within each ranking and make both visible even for a very large library.
+// Prefer live matches to stored metadata. Titles alone do not identify a recording.
+export function mergeSearch(local, catalog, extras = []) {
+  const merged = new Map()
+  function add(row) {
+    if (row && !merged.has(row.id)) merged.set(row.id, row)
+  }
+  for (let i = 0; i < Math.max(local.length, catalog.length); i++) {
+    add(local[i])
+    add(catalog[i])
+  }
+  for (const row of extras) add(row)
+  return [...merged.values()]
 }
 
 export function parseMusicLink(input) {

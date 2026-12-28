@@ -15,7 +15,6 @@ function installBridge() {
     state: { queue: [duplicate, song(2), duplicate, song(3)], position: 2, volume: 0 },
     notes: [],
     requests: [],
-    starts: 0,
     restored: 0,
     failures: {},
     uploads: [],
@@ -23,7 +22,6 @@ function installBridge() {
     releases: [],
     gate: null,
   })
-  window.addEventListener('player-starting', () => f.starts++)
   window.music = {
     events: () => () => {},
     call: async (method, param) => {
@@ -240,12 +238,13 @@ try {
   await until(() => p.shuffle)
   await run(() => p.toggle())
   await playing(2)
-  assert.equal(await run(() => fixture.starts), 1)
+  const firstPlay = await run(() => p.playId)
+  assert.equal(await run(() => fixture.requests.length), 1)
 
   // Two rows use the same object. Dragging the active one preserves its identity.
   await page.locator('.qRow .hrow').nth(2).dragTo(page.locator('.qRow').first())
   await until(() => p.index === 0 && p.queueEntries[0] === 2)
-  assert.equal(await run(() => p.playing && fixture.starts === 1), true)
+  assert.deepEqual(await run(() => [p.playing, p.playId, fixture.requests.length]), [true, firstPlay, 1])
   await run(() => p.undoQueue())
   await until(() => p.index === 2 && p.queueEntries[2] === 2)
   const next = await run(() => p.nextSlot)
@@ -294,18 +293,14 @@ try {
   assert.equal(await run(() => p.copyMoment()), true)
   assert.equal(await run(() => fixture.copied), 'Fixture — Row 5 · 0:10 · https://music.yandex.ru/track/5')
 
-  // A widget can claim playback before a delayed stream or reconnect completes.
-  const starts = await run(() => fixture.starts)
-  assert.equal(
-    await run(() => {
-      fixture.gate = '9'
-      void p.play([fixture.song(9)])
-      return fixture.starts
-    }),
-    starts + 1,
-  )
+  // Pausing cancels a delayed stream. Starting and closing a preview during
+  // a disconnect must also cancel the pending automatic reconnect.
+  await run(() => {
+    fixture.gate = '9'
+    void p.play([fixture.song(9)])
+  })
   await until(() => fixture.releases.length === 1 && p.transportStatus?.kind === 'stream')
-  assert.equal(await run(() => p.pauseForWidget()), true)
+  await run(() => p.toggle())
   await run(() => {
     fixture.gate = null
     fixture.releases.pop()()
@@ -316,11 +311,12 @@ try {
   await run(() => p.disconnect())
   await until(() => p.transportStatus?.kind === 'service')
   await run(() => {
-    p.pauseForWidget()
+    const close = p.openDiscovery(() => {})
+    close(false)
     p.reconnect()
   })
   await idle()
-  assert.equal(await run(() => fixture.starts), starts + 2)
+  assert.equal(await run(() => fixture.requests.filter((id) => id === '9').length), 2)
 
   // Device loss cancels a source load. Only the explicit resume button
   // starts playback on a replacement device.
@@ -544,7 +540,7 @@ try {
 
   assert.deepEqual(errors, [])
   console.log(
-    'Queue in Chrome: drag, prefetch, shuffle restore, edits, widget, device, retry, skip, privacy and remote batches OK',
+    'Queue in Chrome: drag, prefetch, shuffle restore, edits, pause, preview, device, retry, skip, privacy and remote batches OK',
   )
 } finally {
   await browser.close()

@@ -109,22 +109,3 @@ export function validatedMeasurements(data) {
   }
   return clean
 }
-export function sequence(list, map) {
-  const pool = [...list],
-    out = []
-  if (pool.length) out.push(pool.shift())
-  while (pool.length) {
-    const prev = map[marker(out.at(-1))]
-    const fifths = (k) => ((k + (k >= 12 ? 3 : 0)) * 7) % 12
-    function cost(row) {
-      const cur = map[marker(row)]
-      if (prev?.key == null || cur?.key == null) return 100
-      const d = Math.abs(fifths(prev.key) - fifths(cur.key))
-      return Math.min(d, 12 - d) + Math.min(2, Math.abs(cur.bpm - prev.bpm) / 30)
-    }
-    let index = 0
-    for (let i = 1; i < pool.length; i++) if (cost(pool[i]) < cost(pool[index])) index = i
-    out.push(pool.splice(index, 1)[0])
-  }
-  return out
-}

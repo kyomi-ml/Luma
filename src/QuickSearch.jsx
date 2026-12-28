@@ -24,12 +24,11 @@ import {
 } from 'lucide-react'
 import { IconButton } from './panels'
 import { saved } from './player'
-import { soundCloudIntent } from './soundcloud.mjs'
 import { presets } from './audio'
 import { presetChange } from './equalizerGrid.mjs'
 import { catalogRoute } from './localCatalog.mjs'
 import { tr } from './uiText.mjs'
-import { findTop, recentQueries, sensitiveText, updateHistory } from './quickSearch.mjs'
+import { findTop, mergeSearch, recentQueries, sensitiveText, updateHistory } from './quickSearch.mjs'
 import './quickSearch.css'
 
 const fields = (item) => [item.title, item.artist, item.album]
@@ -164,7 +163,6 @@ export const QuickSearch = forwardRef(function QuickSearch(
   {
     query,
     setQuery,
-    source,
     runSearch,
     preview,
     signedIn,
@@ -189,7 +187,7 @@ export const QuickSearch = forwardRef(function QuickSearch(
   const listId = useId()
   const menu = useRef()
   const [open, setOpen] = useState(false)
-  const [cursor, setCursor] = useState(-1)
+  const [cursor, setCursor] = useState(null)
   const [edited, typeText] = useState(null)
   const [history, setHistory] = saved('searchHistory', [])
   const [bounds, setBounds] = useState()
@@ -198,27 +196,17 @@ export const QuickSearch = forwardRef(function QuickSearch(
   const command = query.trimStart().startsWith('>')
   const term = (command ? query.trimStart().slice(1) : query).trim()
   const enabled = open && !sensitiveText(term) && term.length <= 160
-  const music = enabled && !command && source !== 'SoundCloud'
+  const music = enabled && !command
   const matches = useMatches(files, music ? term : '')
+  const keepLocal = privateMode || (route.keepLocal && route.text === term)
   const onlineTerm =
-    music &&
-    signedIn &&
-    source === 'Яндекс' &&
-    !privateMode &&
-    edited === query &&
-    term.length >= 3 &&
-    !soundCloudIntent(term)
-      ? term
-      : ''
+    music && signedIn && !keepLocal && edited === query && term.length >= 3 ? term : ''
   const suggestions = useCatalogMatches(onlineTerm, preview)
-  const recent = useMemo(
-    () => (privateMode ? [] : recentQueries(history, source)),
-    [history, privateMode, source],
-  )
+  const recent = useMemo(() => (privateMode ? [] : recentQueries(history)), [history, privateMode])
   const close = () => {
     typeText(null)
     setOpen(false)
-    setCursor(-1)
+    setCursor(null)
   }
   const focusInput = () => input.current?.focus({ preventScroll: true })
   useImperativeHandle(ref, () => ({
@@ -228,10 +216,10 @@ export const QuickSearch = forwardRef(function QuickSearch(
       focusInput()
       input.current?.select()
       setOpen(true)
-      setCursor(-1)
+      setCursor(null)
     },
-    remember(value, scope) {
-      if (!privateMode) setHistory((old) => updateHistory(old, scope, value))
+    remember(value) {
+      if (!privateMode) setHistory((old) => updateHistory(old, value))
     },
   }))
   useLayoutEffect(() => {
@@ -277,21 +265,27 @@ export const QuickSearch = forwardRef(function QuickSearch(
     [music, term, lists],
   )
   const rows = []
-  function add(group, Icon, title, action, hint = '', remove) {
-    rows.push({ group: tr(group), Icon, title, action, hint, remove })
+  function add(group, Icon, title, action, hint = '', remove, key = group + '\0' + title) {
+    rows.push({ key, group: tr(group), Icon, title, action, hint, remove })
   }
   if (enabled) {
     if (music) {
-      for (const { i, score } of matches.slice(0, 5)) {
-        const t = files[i]
+      const local = new Map(matches.slice(0, 5).map(({ i, score }) => [files[i], score]))
+      for (const t of mergeSearch([...local.keys()], suggestions)) {
+        const score = local.get(t)
         add(
           'Музыка',
           Music2,
           t.title,
-          () => p.play([original(t)], 0),
+          () => {
+            if (!keepLocal) setHistory((old) => updateHistory(old, term))
+            p.play([original(t)], 0)
+          },
           [t.artist, score >= 400 ? tr('Похожее написание') : score >= 240 ? tr('Другая раскладка') : '']
             .filter(Boolean)
             .join(' · '),
+          undefined,
+          'track:' + t.id,
         )
       }
       const cards = new Set()
@@ -320,19 +314,17 @@ export const QuickSearch = forwardRef(function QuickSearch(
           'Недавние запросы',
           Clock3,
           entry.text,
-          () => runSearch(entry.text),
-          tr(source),
+          () => runSearch(entry.text, entry.source === 'На устройстве'),
+          '',
           () => {
-            setHistory((old) => updateHistory(old, source, entry.text, true))
-            setCursor(-1)
+            setHistory((old) => updateHistory(old, entry.text, true))
+            setCursor(null)
             focusInput()
           },
         )
       }
       if (!term && recent.length)
-        add('Недавние запросы', X, tr('Очистить историю поиска'), () =>
-          setHistory((old) => (Array.isArray(old) ? old.filter((e) => e?.source !== source) : [])),
-        )
+        add('Недавние запросы', X, tr('Очистить историю поиска'), () => setHistory([]))
     }
     const actions = [
       ['Открыть текст', () => openPanel('lyrics')],
@@ -381,26 +373,16 @@ export const QuickSearch = forwardRef(function QuickSearch(
         () => {
           setQuery('> ')
           setOpen(true)
-          setCursor(-1)
+          setCursor(null)
           focusInput()
         },
         '>',
       )
     }
   }
-  for (const song of suggestions)
-    add(
-      'Яндекс Музыка',
-      Music2,
-      song.title,
-      () => {
-        setHistory((old) => updateHistory(old, source, term))
-        p.play([song], 0)
-      },
-      song.artist,
-    )
   const visible = enabled && !!bounds && rows.length > 0
-  const selected = cursor < 0 && command ? 0 : cursor
+  // Background indexing and online suggestions can insert rows while the user is navigating.
+  const selected = !cursor && command ? 0 : rows.findIndex((row) => row.key === cursor)
   useLayoutEffect(() => {
     if (visible && selected >= 0)
       document.getElementById(listId + '-' + selected)?.scrollIntoView({ block: 'nearest' })
@@ -428,13 +410,13 @@ export const QuickSearch = forwardRef(function QuickSearch(
     if (visible) {
       if (key === 'ArrowDown' || key === 'ArrowUp') {
         e.preventDefault()
-        setCursor(
+        const next =
           selected < 0
             ? key === 'ArrowDown'
               ? 0
               : rows.length - 1
-            : (selected + rows.length + (key === 'ArrowDown' ? 1 : -1)) % rows.length,
-        )
+            : (selected + rows.length + (key === 'ArrowDown' ? 1 : -1)) % rows.length
+        setCursor(rows[next].key)
         return
       }
       if (key === 'Delete' && rows[selected]?.remove) {
@@ -490,7 +472,7 @@ export const QuickSearch = forwardRef(function QuickSearch(
         onChange={(e) => {
           setQuery(e.target.value)
           typeText(e.target.value)
-          setCursor(-1)
+          setCursor(null)
           setOpen(!compose.current)
         }}
       />

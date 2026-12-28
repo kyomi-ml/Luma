@@ -70,10 +70,6 @@ const labels = {
     'Вставьте строки с исполнителями и названиями либо выберите ранее сохранённый список в CSV или JSON.',
     'Paste artist and title pairs, or choose a saved CSV or JSON list.',
   ],
-  soundcloud: [
-    'Выберите выгрузку с названиями и авторами или вставьте текст. Одной ссылки для поиска недостаточно.',
-    'Use an export with track titles and artists, or paste text. Links alone cannot identify matches.',
-  ],
   others: ['Другие приложения', 'Other apps'],
   generic: [
     'Вставьте список «Исполнитель — Название» или таблицу CSV с колонками Artist и Title.',

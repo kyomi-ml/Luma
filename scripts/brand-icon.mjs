@@ -1,6 +1,17 @@
 // Render the original vector at each Windows resource size. No browser needed at install time.
 import { chromium } from 'playwright-core'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { drawSignal } from '../src/brandMark.mjs'
+
+const commands = []
+const add = (name) => (...pixels) => commands.push(name + pixels.map((x) => +x.toFixed(1)).join(' '))
+drawSignal({ moveTo: add('M'), lineTo: add('L'), quadraticCurveTo: add('Q'), closePath: add('Z') })
+const file = 'public/noctlume.svg'
+const source = readFileSync(file, 'utf8')
+if (!source.includes('<path id="signal"')) throw Error('Missing noctlume mark')
+const output = source.replace(/(<path id="signal" d=")[^"]+/, '$1' + commands.join(''))
+if (output !== source) writeFileSync(file, output)
+
 const browser = await chromium.launch({ channel: process.env.ICON_BROWSER || 'chrome', headless: true })
 try {
   const p = await browser.newPage()

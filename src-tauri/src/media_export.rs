@@ -16,35 +16,25 @@ mod tags;
 #[path = "../../native/src/wave.rs"]
 mod wave;
 
-const BAD_RANGE: &str = "Выберите фрагмент A–B внутри записи, не более 512 МиБ.";
 const BAD_SOURCE: &str = "Файл изменился или недоступен. Обновите медиатеку.";
-const FORMAT: &str = "Для фрагмента нужен локальный стерео WAV PCM 16, 24 или 32 бита.";
 const EXISTS: &str = "Выберите новое имя. Плеер не перезаписывает записи.";
 const SAVE: &str = "Не удалось записать файл. Проверьте доступ и свободное место.";
 const FORMAT_COPY: &str = "Выберите свою запись в формате MP3, FLAC или WAV PCM.";
 
-pub async fn run(window: &WebviewWindow, req: Value, clip: bool) -> Reply {
+pub async fn run(window: &WebviewWindow, req: Value) -> Reply {
     let source = database(window.app_handle(), "ownedRecording", req.clone()).await?;
     let ext = Path::new(source["path"].as_str().ok_or(BAD_SOURCE)?)
         .extension()
         .and_then(|x| x.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let name = if clip {
-        if ext != "wav" {
-            return Err(FORMAT.into());
-        }
-        "noctlume-AB"
-    } else {
-        if !matches!(ext.as_str(), "wav" | "flac" | "mp3") {
-            return Err(FORMAT_COPY.into());
-        }
-        "noctlume-copy"
-    };
+    if !matches!(ext.as_str(), "wav" | "flac" | "mp3") {
+        return Err(FORMAT_COPY.into());
+    }
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_parent(window)
         .add_filter(ext.to_uppercase(), &[ext.as_str()])
-        .set_file_name(format!("{name}.{ext}"))
+        .set_file_name(format!("noctlume-copy.{ext}"))
         .save_file()
         .await
     else {
@@ -61,7 +51,7 @@ pub async fn run(window: &WebviewWindow, req: Value, clip: bool) -> Reply {
     if database(window.app_handle(), "ownedRecording", req.clone()).await? != source {
         return Err(BAD_SOURCE.into());
     }
-    tauri::async_runtime::spawn_blocking(move || export(&source, &req["value"], &dest, &ext, clip))
+    tauri::async_runtime::spawn_blocking(move || export(&source, &dest, &ext))
         .await
         .map_err(|_| SAVE)?
 }
@@ -104,7 +94,7 @@ impl Drop for Draft {
     }
 }
 
-fn export(source: &Value, options: &Value, dest: &Path, ext: &str, clip: bool) -> Reply {
+fn export(source: &Value, dest: &Path, ext: &str) -> Reply {
     if dest.try_exists().map_err(|_| SAVE)? {
         return Err(EXISTS.into());
     }
@@ -123,28 +113,13 @@ fn export(source: &Value, options: &Value, dest: &Path, ext: &str, clip: bool) -
         .open(&tmp)
         .map_err(|_| SAVE)?;
     let draft = Draft(tmp);
-    let result = if clip {
-        let start = options["start"].as_f64().ok_or(BAD_RANGE)?;
-        let end = options["end"].as_f64().ok_or(BAD_RANGE)?;
-        json!({"duration":range(&mut file,&mut out,start,end,None)?})
-    } else {
-        let fields = tags::fields(source);
-        match ext {
-            "flac" => tags::flac(&mut file, &mut out, &fields)?,
-            "mp3" => tags::mp3(&mut file, &mut out, &tags::id3(source, &fields)?)?,
-            "wav" => {
-                range(
-                    &mut file,
-                    &mut out,
-                    0.,
-                    0.,
-                    Some(&tags::id3(source, &fields)?),
-                )?;
-            }
-            _ => return Err(FORMAT_COPY.into()),
-        }
-        json!({"copied":true})
-    };
+    let fields = tags::fields(source);
+    match ext {
+        "flac" => tags::flac(&mut file, &mut out, &fields)?,
+        "mp3" => tags::mp3(&mut file, &mut out, &tags::id3(source, &fields)?)?,
+        "wav" => tagged_wave(&mut file, &mut out, &tags::id3(source, &fields)?)?,
+        _ => return Err(FORMAT_COPY.into()),
+    }
     out.sync_all().map_err(|_| SAVE)?;
     drop(out);
     use windows_sys::Win32::Storage::FileSystem::MoveFileW;
@@ -155,38 +130,19 @@ fn export(source: &Value, options: &Value, dest: &Path, ext: &str, clip: bool) -
     if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } == 0 {
         return Err(if dest.exists() { EXISTS } else { SAVE }.into());
     }
-    Ok(result)
+    Ok(json!({"copied":true}))
 }
 
-fn range(
+fn tagged_wave(
     input: &mut (impl Read + Seek),
     out: &mut impl Write,
-    start: f64,
-    end: f64,
-    tag: Option<&[u8]>,
-) -> Result<f64, &'static str> {
-    let wave = wave::Wave::parse(input).map_err(|_| FORMAT)?;
-    let rate = wave.rate as f64;
-    let (a, b) = if tag.is_some() {
-        (0, wave.frames)
-    } else {
-        if !start.is_finite()
-            || !end.is_finite()
-            || start < 0.
-            || end <= start
-            || end > wave.frames as f64 / rate + 0.001
-        {
-            return Err(BAD_RANGE);
-        }
-        (
-            (start * rate).round() as u64,
-            ((end * rate).round() as u64).min(wave.frames),
-        )
-    };
+    tag: &[u8],
+) -> Result<(), &'static str> {
+    let wave = wave::Wave::parse(input).map_err(|_| FORMAT_COPY)?;
     let frame = u64::from(wave.bits / 4);
-    let size = b.saturating_sub(a) * frame;
-    if size == 0 || (tag.is_none() && size > 512 * 1024 * 1024) {
-        return Err(BAD_RANGE);
+    let size = wave.frames.checked_mul(frame).ok_or(FORMAT_COPY)?;
+    if size == 0 || size > u64::from(u32::MAX) {
+        return Err(FORMAT_COPY);
     }
     let mut fmt = Vec::new();
     let ext = wave.valid != wave.bits;
@@ -205,24 +161,22 @@ fn range(
     let mut header = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
     header.extend((fmt.len() as u32).to_le_bytes());
     header.extend(fmt);
-    if let Some(data) = tag {
-        header.extend(b"id3 ");
-        header.extend((data.len() as u32).to_le_bytes());
-        header.extend(data);
-        if data.len() % 2 == 1 {
-            header.push(0)
-        }
+    header.extend(b"id3 ");
+    header.extend((tag.len() as u32).to_le_bytes());
+    header.extend(tag);
+    if tag.len() % 2 == 1 {
+        header.push(0)
     }
     header.extend(b"data");
     header.extend((size as u32).to_le_bytes());
-    let riff = u32::try_from(header.len() as u64 - 8 + size).map_err(|_| BAD_RANGE)?;
+    let riff = u32::try_from(header.len() as u64 - 8 + size).map_err(|_| FORMAT_COPY)?;
     header[4..8].copy_from_slice(&riff.to_le_bytes());
-    wave.seek(input, a).map_err(|_| BAD_SOURCE)?;
+    wave.seek(input, 0).map_err(|_| BAD_SOURCE)?;
     out.write_all(&header).map_err(|_| SAVE)?;
     if io::copy(&mut input.take(size), out).map_err(|_| SAVE)? != size {
         return Err(BAD_SOURCE);
     }
-    Ok((b - a) as f64 / rate)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -242,56 +196,36 @@ mod tests {
         data
     }
     #[test]
-    fn exact_ab_frames_no_extra_tags() {
+    fn tagged_wave_preserves_all_frames_and_pads_odd_tags() {
         let wav = synthetic();
         let mut out = Vec::new();
-        assert_eq!(
-            range(&mut Cursor::new(&wav), &mut out, 0.01, 0.06, None),
-            Ok(0.05)
-        );
-        let mut got = Cursor::new(&out);
-        let info = wave::Wave::parse(&mut got).unwrap();
-        assert_eq!(info.frames, 2400);
-        assert_eq!(&out[info.start as usize..], &wav[44 + 1920..44 + 11520]);
-        for (start, end) in [
-            (-1., 0.1),
-            (0., 0.),
-            (0.04, 0.01),
-            (0., 0.5),
-            (0., f64::NAN),
-            (0., 0.0000001),
-        ] {
-            assert!(range(&mut Cursor::new(&wav), &mut Vec::new(), start, end, None).is_err());
-        }
+        tagged_wave(&mut Cursor::new(&wav), &mut out, b"odd").unwrap();
+        let info = wave::Wave::parse(&mut Cursor::new(&out)).unwrap();
+        assert_eq!(info.frames, 4800);
+        assert_eq!(&out[info.start as usize..], &wav[44..]);
+        assert!(out.windows(4).any(|chunk| chunk == b"odd\0"));
+        let truncated = &wav[..wav.len() - 3];
+        assert!(tagged_wave(&mut Cursor::new(truncated), &mut Vec::new(), b"id3").is_err());
     }
     #[test]
     fn safe_export_rechecks_source_and_preserves_input() {
-        let dir = std::env::temp_dir().join(format!("noctlume-clip-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("noctlume-tagged-test-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let src = dir.join("input.wav");
         let target = dir.join("copy.wav");
         let wav = synthetic();
         fs::write(&src, &wav).unwrap();
         let source = json!({"path":src,"track":{"digest":crate::hex(&Sha256::digest(&wav)), "artist":"Sample", "title":"Test"},"tags":{"artist":"Изменённый артист"}});
-        assert!(export(&source, &Value::Null, &src, "wav", false).is_err());
-        assert!(export(&source, &Value::Null, &target, "wav", false).is_ok());
+        assert!(export(&source, &src, "wav").is_err());
+        assert!(export(&source, &target, "wav").is_ok());
         let copy = fs::read(&target).unwrap();
         let info = wave::Wave::parse(&mut Cursor::new(&copy)).unwrap();
         assert_eq!(&copy[info.start as usize..], &wav[44..]);
         assert_eq!(fs::read(&src).unwrap(), wav);
-        assert!(export(&source, &Value::Null, &target, "wav", false).is_err());
+        assert!(export(&source, &target, "wav").is_err());
         fs::remove_file(&target).unwrap();
         fs::write(&src, b"changed").unwrap();
-        assert!(
-            export(
-                &source,
-                &json!({"start":0,"end":0.01}),
-                &target,
-                "wav",
-                true
-            )
-            .is_err()
-        );
+        assert!(export(&source, &target, "wav").is_err());
         assert!(!target.exists());
         fs::remove_file(src).unwrap();
         fs::remove_dir(dir).unwrap();

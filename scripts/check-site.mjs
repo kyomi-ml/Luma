@@ -69,6 +69,13 @@ async function checkPage(page, width, language) {
     assert(t.left >= 0 && t.right <= width && t.height >= 44 && t.overflow <= 1, JSON.stringify({ width, language, ...t }))
   }
   assert.equal(await page.locator('.hero .window img').evaluate((img) => img.naturalWidth), 1330)
+  const icon = '/icon.png?v=' + version.replaceAll('.', '')
+  assert.equal(await page.locator('link[rel="icon"]').getAttribute('href'), icon)
+  assert.equal(await page.locator('.brand img').getAttribute('src'), icon)
+  assert(await page.locator('.brand img').evaluate(async (img) => {
+    await img.decode()
+    return img.naturalWidth > 0 && img.naturalWidth === img.naturalHeight
+  }))
   assert.equal(await page.locator('nav a').first().getAttribute('href'), repo + '/releases/tag/v' + version)
   assert.equal(await page.locator('nav a').last().getAttribute('href'), repo)
   assert.equal(await page.locator('a[href$=".exe"]').count(), 0)
@@ -83,7 +90,11 @@ async function checkPage(page, width, language) {
   assert.equal(await page.locator('details').count(), 5)
   assert.match(await page.locator('.intro').innerText(), /Ctrl\+K/)
   assert.match(await page.locator('details').nth(1).textContent(), /Spotify, Apple Music, YouTube Music, VK/)
-  assert.match(await page.locator('details').nth(2).textContent(), english ? /official widget/ : /официальный виджет/)
+  assert.match(await page.locator('.intro').innerText(), english ? /files and Yandex Music/ : /файлах и Яндекс Музыке/)
+  const uploads = await page.locator('details').nth(2).textContent()
+  assert.doesNotMatch(await page.locator('body').textContent(), /в разработке|разрабатываемой версии|in development/i)
+  assert.match(uploads, english ? /private noctlume playlist/ : /noctlume · Мои файлы/)
+  assert.match(uploads, english ? /Private listening pauses/ : /Приватный режим приостанавливает/)
   assert.equal(await page.locator('a[href$="FEATURES-320.md"]').getAttribute('href'), repo + '/blob/v' + version + '/docs/FEATURES-320.md')
   assert.equal(await page.locator('details code').textContent(), '%LOCALAPPDATA%\\Programs\\noctlume MSI\\noctlume.exe')
   assert.equal(await page.locator('.film-fallback a').getAttribute('href'), repo + '/releases/download/v' + version + '/preview.mp4')

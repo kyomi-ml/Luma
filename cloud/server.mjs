@@ -6,7 +6,6 @@ import { authorization, page } from './auth.mjs'
 import { check, fields, MiB, Problem, CHUNK } from './input.mjs'
 import { Store } from './store.mjs'
 import { transfers } from './uploads.mjs'
-import { widgetDirectory } from './widget-network.mjs'
 import { contacts } from './circle.mjs'
 
 const prefix = '/api/v1'
@@ -100,7 +99,6 @@ export function createCloud(options = {}) {
   const auth = authorization({ ...settings, store })
   const files = transfers({ ...settings, store })
   const rate = limiter(store.now)
-  const widgetRoutes = widgetDirectory(settings.widgetLookup, store.now)
   const circle = contacts(store)
   let writing = false,
     collecting,
@@ -135,10 +133,6 @@ export function createCloud(options = {}) {
       )
     check(path.startsWith(prefix + '/'), 404, 'missing', 'Нет такого раздела.')
     const route = path.slice(prefix.length)
-    if (method === 'GET' && route === '/soundcloud/routes' && !url.search) {
-      rate('widget-routes:' + req.socket.remoteAddress, 180)
-      return json(res, await widgetRoutes())
-    }
     if (route.startsWith('/auth/')) {
       const addr = req.socket.remoteAddress
       rate('oauth:' + addr, 600)

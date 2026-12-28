@@ -92,7 +92,6 @@ fn bind(app: &AppHandle, bindings: &Value) -> Result<(), String> {
         "mute",
         "like",
         "sound",
-        "loop",
         "back10",
         "forward10",
     ] {
@@ -154,7 +153,6 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
     let svc = app.state::<Service>();
     let arg = args[0].as_str().unwrap_or("");
     match name.as_str() {
-        "widgetRouting" => return Ok(json!(svc.web_args != WEB_ARGS)),
         "resourceHint" => return Ok(resources::hint()),
         "rendererMemory" => return Ok(resources::memory(&window).await),
         "mediaSync" => return windows_media::sync(&window, args[0].take()).await,
@@ -238,7 +236,8 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             let context = database(
                 app,
                 "cloudContext",
-                json!({"epoch":args[0]["epoch"],"op":req["op"],"key":req["key"]}),
+                json!({"epoch":args[0]["epoch"],"op":req["op"],"key":req["key"],
+                    "automatic":req["automatic"]}),
             )
             .await?;
             let reply = svc.request("__cloud", json!([context, req])).await?;
@@ -337,20 +336,14 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         "saveDocument" => {
             return documents::save(&window, args[0].take()).await;
         }
-        "exportClip" | "exportTagged" => {
-            return media_export::run(&window, args[0].take(), name == "exportClip").await;
+        "exportTagged" => {
+            return media_export::run(&window, args[0].take()).await;
         }
         "open" => {
             let url = match arg {
                 "releases" | "msi" => distribution::url(arg, args[1].as_str())
                     .ok_or("Не удалось открыть релиз. Повторите проверку обновлений.")?,
                 "login" => "https://ya.ru/device".to_owned(),
-                "soundcloud" | "soundcloudSearch" | "soundcloudPeople" | "soundcloudSets"
-                | "soundcloudTracks" | "soundcloudReposts" | "soundcloudLikes"
-                | "soundcloudReleases" => {
-                    documents::soundcloud_address(arg, args[1].as_str().unwrap_or(""))
-                        .ok_or("Проверьте ссылку SoundCloud.")?
-                }
                 "report" => {
                     let id = args[1].as_str().unwrap_or("");
                     if !id.chars().all(|c| c.is_ascii_digit()) {
@@ -371,7 +364,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
                 WebviewWindowBuilder::new(app, "lyrics", WebviewUrl::App("lyrics.html".into()))
                     .title("noctlume · Текст")
                     .data_directory(ui.dir.join("web"))
-                    .additional_browser_args(&svc.web_args)
+                    .additional_browser_args(WEB_ARGS)
                     .inner_size(660., 100.)
                     .min_inner_size(340., 70.)
                     .decorations(false)
@@ -577,7 +570,7 @@ fn main() {
                 .decorations(false)
                 .background_color(tauri::window::Color(9, 9, 9, 255))
                 .data_directory(dir.join("web"))
-                .additional_browser_args(&app.state::<Service>().web_args)
+                .additional_browser_args(WEB_ARGS)
                 .on_navigation(|url| {
                     url.host_str() == Some("tauri.localhost") || url.scheme() == "tauri"
                 })

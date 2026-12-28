@@ -208,6 +208,7 @@ if ($Previous) {
         'noctlume-3.1.0-x64.msi' = @('3.1.0', 'f0141e0d5b77a970439d4168a451b137cdd2cf0816ffe254f7f5b43581d786c7', '742dc6a99c1a06a9e77411ca903708fcf480b9afd6ba51e4df88e638d017d6d9')
         'noctlume-3.1.1-x64.msi' = @('3.1.1', '719a304aaf1735486b74b8cc1da34beff285c64078f7b4aba993b60422a2fe20', '804575ef4f6385a0d8be5bb06267b07467f58bcc1e016690737119d054ca4aab')
         'noctlume-3.2.0-x64.msi' = @('3.2.0', 'c7e34f0954d4a4481845cfca102b17df0384ec5aa5e834ac50e5244a49b5bea6', 'eafd26a87b46cae32fbbff270d2da007584f9e7d0616fa0afd349d773c6f00f3')
+        'noctlume-3.2.1-x64.msi' = @('3.2.1', 'fda152e55965a29f57ee03cd045cf8c926928c5c1a2ddb35a634c6d74e851e92', 'fe843ba05ff0ab79cbe2812e98bd0c081602e8edf1306a0b8903f3a8564908a6')
     }
     $base = $known[$prior.Name]
     if (!$base -or [version]$version -le [version]$base[0] -or (Get-FileHash -LiteralPath $prior.FullName).Hash -ine $base[1]) {
@@ -229,7 +230,7 @@ if ($Previous) {
         throw 'Previous player differs from its pinned SHA-256.'
     }
     Test-InstalledPlayer first $base[0]
-    if ($CheckPlayer -and $base[0] -ceq '3.2.0' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted') {
+    if ($CheckPlayer -and $base[0] -cin '3.2.0','3.2.1' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted') {
         $wizardCheck = Join-Path $PSScriptRoot 'check-msi-wizard.ps1'
         & $wizardCheck -Path $msi.FullName -ExpectedState kept -OldVersion $base[0]
         if ((Get-FileHash -LiteralPath $app).Hash -ine $base[2]) { throw 'Inspection changed the previous player.' }
@@ -258,14 +259,12 @@ try {
     if ($CheckIntegration) {
         if (!$CheckPlayer -or $Previous) { throw 'Integration checks require the clean player workflow.' }
         # Use the runtime unpacked by the verified MSI on this clean VM.
-        # Each probe gets a separate, muted profile and exits before removal.
+        # The probe uses a separate, muted profile and exits before removal.
         $runtime = Join-Path (Split-Path -Parent $PSScriptRoot) ".cache/v05/qa-installer-$token/nosociety-music/runtime"
         $matchesVersion = @(Get-ChildItem -LiteralPath $runtime -Directory -Force | Where-Object Name -Like "$version-*")
         if ($matchesVersion.Count -ne 1) { throw 'Missing or ambiguous installed runtime.' }
         $env:TEST_EXE = Join-Path $matchesVersion[0].FullName 'noctlume.exe'
         if (!(Test-Path -LiteralPath $env:TEST_EXE -PathType Leaf)) { throw 'Installed player is missing.' }
-        node ./scripts/check-widget-host.mjs
-        if ($LASTEXITCODE) { throw 'SoundCloud iframe isolation check failed.' }
         node ./scripts/check-windows-media-host.mjs
         if ($LASTEXITCODE) { throw 'Windows media integration check failed.' }
     }

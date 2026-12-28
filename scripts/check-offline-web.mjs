@@ -3,6 +3,7 @@ import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function bridge(language) {
+  const solo = location.search.includes('yandex-only')
   const account = { uid: '111', name: 'Test' }
   const deviceId = 'a'.repeat(32)
   const files = ['A', 'B', 'C', 'D'].map((title, i) => ({
@@ -31,14 +32,14 @@ function bridge(language) {
     files,
     lists,
     homeLayout: { start: 'files' },
-    settings: { language, updates: false, originals: false, motion: false, sounds: false },
+    settings: { language, updates: false, originals: false, motion: false, sounds: false, personalAuto: true },
     volume: 0,
   }
   const local = []
   const uploads = []
   window.seen = []
   window.picks = []
-  let rejectUpload = true
+  let rejectUpload = !solo
   let interrupted
   let first = true
   const estimate = {
@@ -121,10 +122,10 @@ function bridge(language) {
             window.seen.push(['cloud', r])
             if (op === 'info') return { account, deviceId, devices: [] }
             if (op === 'status')
-              return { connected: true, deviceId, cached: [...cloudFiles, ...uploads], local: [...local] }
+              return { connected: !solo, deviceId, cached: solo ? [] : cloudFiles, local: [...local] }
             if (op === 'state')
               return { revision: 3, data: { queue: [], position: 0, time: 0, playlists: pending } }
-            if (op === 'files') return { files: [...cloudFiles, ...uploads] }
+            if (op === 'files') return { files: r.destination === 'yandex' ? uploads : cloudFiles }
             if (op === 'copies') return { backups: [] }
             if (op === 'owned') return ['A', 'B'].map((key) => ({ key, size: 1024 }))
             if (op === 'cancel') {
@@ -306,6 +307,7 @@ async function inspect(browser, lang) {
       (await ops('upload')).map((t) => t.key),
       ['A', 'A', 'B', 'B'],
     )
+    assert((await ops('upload')).every((t) => t.destination === 'yandex' && !t.automatic))
     const details = cloud
       .locator('details')
       .filter({ hasText: en ? 'Playlists and queue' : 'Плейлисты и очередь' })
@@ -357,6 +359,31 @@ async function inspect(browser, lang) {
     await page.close()
   }
 }
+async function yandexOnly(browser) {
+  const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce' })
+  try {
+    await page.route('**/*', serve)
+    await page.routeWebSocket('**/*', (ws) => ws.close())
+    await page.addInitScript(bridge, 'ru')
+    await page.goto(origin + '/?yandex-only')
+    const side = page.locator('aside')
+    await side.getByRole('button', { name: 'Настройки', exact: true }).click()
+    await side.getByRole('button', { name: 'Аккаунт', exact: true }).click()
+    const auto = page.getByRole('switch', { name: 'Автоматически загружать мои записи' })
+    assert.equal(await auto.isChecked(), false, 'Old consent must not turn on Yandex uploads')
+    await auto.check()
+    await page.waitForFunction(() => window.seen.filter((v) => v[1]?.op === 'upload').length === 2, null, { timeout: 8000 })
+    const calls = await page.evaluate(() => window.seen.filter(([name]) => name === 'cloud').map(([, r]) => r))
+    assert.deepEqual(calls.filter((r) => r.op === 'upload').map((r) => r.key), ['A', 'B'])
+    assert(calls.filter((r) => r.op === 'upload' || r.op === 'files').every((r) => r.destination === 'yandex' && r.automatic))
+    assert(!calls.some((r) => ['info', 'start', 'state', 'syncQueue', 'syncPlaylists'].includes(r.op)))
+    await auto.uncheck()
+    await page.waitForFunction(() => window.data.settings.yandexFilesAuto === false)
+    console.log('PASS Yandex-only account, separate consent, automatic owner uploads without a noctlume cloud session')
+  } finally {
+    await page.close()
+  }
+}
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
@@ -364,6 +391,7 @@ const browser = await chromium.launch({
 })
 try {
   await delayedImports(browser)
+  await yandexOnly(browser)
   for (const language of ['ru', 'en']) await inspect(browser, language)
 } finally {
   await browser.close()

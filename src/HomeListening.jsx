@@ -24,7 +24,6 @@ export function SenseStrip({ settings, show, change, p, localIndex, source, Cove
       settings.trimLong,
       settings.skipSilence,
       settings.adaptiveTransition,
-      settings.autoDJ,
       localIndex,
       analyses,
     ],

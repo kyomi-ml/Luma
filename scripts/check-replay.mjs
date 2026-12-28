@@ -85,6 +85,8 @@ const painter = {
   roundRect() {},
   moveTo() {},
   lineTo() {},
+  quadraticCurveTo() {},
+  closePath() {},
   fillRect: (...args) => fills.push(args),
   fillText: (value) => labels.push(value),
   beginPath() {},

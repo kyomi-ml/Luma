@@ -89,7 +89,7 @@ export function appearanceAttributes(look, material = null) {
     'data-material-ink': tone?.ink,
     style: {
       '--silver-light': (light * glass) / 50,
-      '--pane-strength': Math.min(100, 60 + glass * 0.4 - (frost - 50) * 0.32) + '%',
+      '--pane-strength': glass + '%',
       '--silver-shine': (0.018 + 0.00105 * glass) * (0.35 + shimmer * 0.013),
       '--silver-grain': grain * 0.0015,
       '--silver-haze': 12 + frost * 0.4 + 'px',

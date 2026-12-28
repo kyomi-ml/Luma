@@ -565,6 +565,19 @@ impl Hub {
                     context["keys"] = json!(keys);
                 }
                 if request["op"] == "upload" {
+                    // Recheck the live profile on every transfer, including after a
+                    // scan or a settings change while the queue was running.
+                    let (private, automatic): (bool, bool) = tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM profile_values WHERE key='settings'
+                           AND COALESCE(json_extract(value,'$.privateMode'),0)<>0),
+                         EXISTS(SELECT 1 FROM profile_values WHERE key='settings'
+                           AND json_type(value,'$.yandexFilesAuto')='true')",
+                        [],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )?;
+                    if private || (request["automatic"] == true && !automatic) {
+                        return Err("upload disabled".into());
+                    }
                     let key = request["key"].as_str().ok_or("missing key")?;
                     let (path, digest): (String, Option<String>) = tx.query_row(
                         "SELECT path,digest FROM device.locations JOIN temp.library_files USING(key)

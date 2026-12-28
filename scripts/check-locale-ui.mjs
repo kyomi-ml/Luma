@@ -158,20 +158,8 @@ async function searchLocal(p, lang, restored = false) {
   await heading(p, t.search).waitFor()
   const input = p.getByPlaceholder(t.input, { exact: true })
   assert.equal(await input.getAttribute('aria-label'), t.input)
-  if (restored) assert.equal(await source(p, t.local).getAttribute('aria-checked'), 'true')
-  // Change sources on the empty browse page. Queries only run against this device.
-  for (const name of [t.all, t.yandex, t.local]) {
-    await source(p, name).click()
-    assert.equal(
-      await source(p, name).getAttribute('aria-checked'),
-      'true',
-      'Source did not change to ' + name,
-    )
-  }
   await p.locator('main').getByText(t.privacy, { exact: true }).waitFor()
-  await p.waitForFunction(
-    async () => (await window.music.call('storageRead')).settings?.searchSource === 'На устройстве',
-  )
+  if (restored) assert.equal(await p.evaluate(async () => (await window.music.call('storageRead')).settings?.privateMode), true)
   for (const i of [0, 1]) {
     await input.fill(titles[i])
     await input.press('Enter')
@@ -180,7 +168,7 @@ async function searchLocal(p, lang, restored = false) {
     await checkTrack(p, lang, i)
     await track(p, 1 - i).waitFor({ state: 'detached' })
     assert.equal(await input.inputValue(), titles[i], 'The search query was translated')
-    assert.equal(await source(p, t.local).getAttribute('aria-checked'), 'true')
+    for (const name of [t.all, t.yandex, t.local]) assert.equal(await source(p, name).count(), 0)
     assert.equal(await source(p, t.tracks).getAttribute('aria-checked'), 'true')
   }
   await nav(p, t.home).click()
@@ -245,7 +233,7 @@ await launch(async (p) => {
     await window.music.call('storageWrite', {
       files,
       journal: [{ ...files[0], at: Date.now() }],
-      settings: { originals: false, updates: false, sounds: false, autoplay: false, tray: false },
+      settings: { originals: false, updates: false, sounds: false, autoplay: false, tray: false, privateMode: true },
     })
   }, files)
   await p.reload()

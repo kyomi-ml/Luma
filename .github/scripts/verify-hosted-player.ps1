@@ -24,7 +24,7 @@ try {
 } finally { $listener.Stop() }
 $key = 'SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
 $app = 'noctlume.exe'
-$flags = '--remote-debugging-port={0} --mute-audio --host-resolver-rules="MAP *.soundcloud.com ~NOTFOUND, MAP *.sndcdn.com ~NOTFOUND"' -f $port
+$flags = '--remote-debugging-port={0} --mute-audio' -f $port
 $policy = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($key)
 $owned = $false
 try {

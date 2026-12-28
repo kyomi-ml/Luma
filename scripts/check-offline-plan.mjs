@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, writeFile, readFile, realpath, utimes, rm } from 'node:fs/promises'
 import { resolve, dirname, basename, join } from 'node:path'
 import { cacheActions, cloudUsage } from '../desktop/cacheCare.mjs'
-import { createPersonalCloud } from '../desktop/cloud-client.mjs'
+import { createPersonalCloud } from './legacy-cloud-fixture.mjs'
 import { catalogPreview, exportPlaylist } from '../desktop/export.mjs'
 import {
   offlineInventory,

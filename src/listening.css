@@ -1,17 +1,13 @@
 .shell[data-palette]:not([data-solid]) .fabric {
   opacity: var(--silver-light);
 }
-.shell[data-palette]:not([data-solid])::before,
-.shell[data-palette]:not([data-solid]) :is(footer.panel, .inspector) {
-  background:
-    linear-gradient(135deg, rgb(255 255 255 / var(--silver-shine)), transparent 60%),
-    color-mix(in srgb, var(--silver-pane, #1c1c1c94) var(--pane-strength), #111);
-}
-.shell[data-palette='silver'] {
-  --silver-pane: #41414199;
-}
-.shell[data-palette='black'] {
-  --silver-pane: #030303b8;
+/* One sheet of glass. Keep the specular highlight on its rim, not over the content. */
+@media not (prefers-reduced-transparency: reduce) {
+  .shell[data-palette]:not([data-solid])::before,
+  .shell[data-palette]:not([data-solid]) :is(footer.panel, .inspector) {
+    background: color-mix(in srgb, transparent var(--pane-strength), #151515);
+    backdrop-filter: blur(var(--silver-haze)) grayscale(1) brightness(0.52);
+  }
 }
 .focus.room {
   justify-content: flex-start;

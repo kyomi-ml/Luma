@@ -3,6 +3,7 @@ import { call } from './player'
 import { storedValue, writer } from './storage.mjs'
 import { lyricBytes, lyricDocument, lyricMoment, maxLyricBytes, trackChapters } from './lyricTiming.mjs'
 import { lyricText as t } from './lyricText.mjs'
+import { lyricCatalogId, lyricDefault } from './fileMatches.mjs'
 
 export const LyricsContext = createContext(null)
 
@@ -69,22 +70,23 @@ export function useLyricLibrary(player, settings, notice, change) {
   const key = recordingKey(track)
   const [record, edit] = usePersonalRecord('lyricEdits', key)
   const [timeline, annotate] = usePersonalRecord('trackNotes', key)
-  const builtIn = track?.file ? 'embedded' : track?.audio ? 'original' : 'catalog'
+  const privateTrack = !!(settings.privateMode || player.privateTrack)
+  const catalog = track?.file && (privateTrack || settings.autoFileMetadata === false) ? null : lyricCatalogId(track)
+  const builtIn = lyricDefault(track, catalog)
   const sources = [builtIn]
-  if (builtIn === 'original') sources.push('catalog')
+  if (builtIn === 'original' || (builtIn === 'embedded' && catalog)) sources.push('catalog')
   if (record.imported?.text) sources.push('imported')
   if (record.personal?.text) sources.push('personal')
   const source = sources.includes(record.source) ? record.source : builtIn
   const shift = Number.isSafeInteger(record.offsets?.[source]) ? record.offsets[source] : 0
   const local = source === 'personal' || source === 'imported'
-  const privateTrack = !!(settings.privateMode || player.privateTrack)
   const own = local ? record[source].text : source === 'embedded' ? track?.lyrics : null
   const text = typeof own === 'string' && !/^https?:\/\//i.test(own) ? own : ''
   // Provider results stay in memory, scoped to this mounted profile. Manual
   // timing and drafts are separate SQLite records and never enter this cache.
   const [requests] = useState(() => new Map())
   const [cacheVersion, invalidate] = useReducer((n) => n + 1, 0)
-  const cacheKey = key + '/' + source
+  const cacheKey = key + '/' + source + (source === 'catalog' && track?.file ? '/' + catalog : '')
   function cacheAction(action) {
     if (action === 'clear') requests.clear()
     else if (action === 'remove') requests.set(cacheKey, { removed: true })
@@ -132,6 +134,7 @@ export function useLyricLibrary(player, settings, notice, change) {
     text,
     shift,
     requests,
+    catalog,
     chapters,
     notes,
     jump,
@@ -142,7 +145,7 @@ export function useLyricLibrary(player, settings, notice, change) {
 }
 
 export function useLyricText(library, enabled = true) {
-  const { key, source, text, track, requests, cacheKey, cacheVersion } = library
+  const { key, source, text, catalog, requests, cacheKey, cacheVersion } = library
   const [loaded, setLoaded] = useState(null)
   const remote = enabled && key && (source === 'original' || source === 'catalog')
   useEffect(() => {
@@ -160,7 +163,7 @@ export function useLyricText(library, enabled = true) {
       entry = {}
       requests.set(cacheKey, entry)
       trimCache(requests)
-      entry.promise = call('lyrics', track.id, source === 'original')
+      entry.promise = call('lyrics', catalog, source === 'original')
         .then((value) => {
           if (requests.get(cacheKey) !== entry) return ''
           const bytes = lyricBytes(value)
@@ -178,16 +181,16 @@ export function useLyricText(library, enabled = true) {
       requests.set(cacheKey, entry)
     }
     entry.promise.then((value) => {
-      if (current) setLoaded({ key, source, cacheVersion, text: value })
+      if (current) setLoaded({ cacheKey, cacheVersion, text: value })
     })
     return () => {
       current = false
     }
-  }, [key, source, requests, remote, cacheKey, cacheVersion])
+  }, [catalog, source, requests, remote, cacheKey, cacheVersion])
   if (!enabled) return ''
   if (!remote) return text
   if (requests.get(cacheKey)?.removed) return ''
-  return loaded?.key === key && loaded.source === source && loaded.cacheVersion === cacheVersion
+  return loaded?.cacheKey === cacheKey && loaded.cacheVersion === cacheVersion
     ? loaded.text
     : null
 }

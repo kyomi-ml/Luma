@@ -9,7 +9,7 @@ export function queueHead({ queue, position, time }) {
   return createHash('sha256').update(JSON.stringify([rows, position, time])).digest('hex')
 }
 
-export async function exchangeQueue(context, head, adopt, api, selectedHead) {
+export async function exchangeQueue(context, head, adopt, api, selectedHead, yandex) {
   const { queue, position, resume, owned } = context
   if (context.privateMode !== false) throw Error('Обмен очередью недоступен в приватном режиме.')
   if (context.tooLarge || queue?.length > 10000)
@@ -31,9 +31,9 @@ export async function exchangeQueue(context, head, adopt, api, selectedHead) {
   const media = await api('/files')
   const available = new Set(media.files.map((t) => t.id))
   const remote = JSON.parse(parseState(snapshot.data, available))
-  const tracks = cloudTracks(queue, new Map(owned), available)
+  const tracks = cloudTracks(queue, new Map(owned), available, yandex)
   if (!tracks)
-    throw Error('Для обмена очередью загрузите свои записи в облако и уберите чужие файлы.')
+    throw Error('Для обмена очередью загрузите свои записи в Яндекс Музыку и уберите чужие файлы.')
   let data = { ...remote, queue: tracks, position, time: Math.floor(resume.time * 10) / 10 }
   let canonical = parseState(data, available)
   const next = queueHead(data)

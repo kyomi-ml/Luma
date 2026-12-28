@@ -1,12 +1,19 @@
 // Production Vite build, isolated synthetic profile, silent WAV and mock host only.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { origin, serve } from './web-audio-fixture.mjs'
+import { origin, root, serve } from './web-audio-fixture.mjs'
 import { silence } from '../cloud/test-helpers.mjs'
 import { byteRange } from '../cloud/input.mjs'
 
 function bridge() {
   const params = new URLSearchParams(location.search)
+  const enrich = params.has('metadata')
+  const named = params.has('named')
+  const account = enrich ? { name: 'Test', uid: '123' } : null
+  const known = {
+    id: '804', title: 'Fixture', artist: 'Test', seconds: 33, album: 'Sample',
+    cover: 'https://avatars.yandex.net/get-music-content/42/sample/400x400',
+  }
   const id = params.has('alt') ? 'local-b' : 'local-a'
   const local = !params.has('catalog')
   const track = {
@@ -17,7 +24,12 @@ function bridge() {
     description: '00:00 Opening\n00:04 Part two\n00:21 Ending',
   }
   if (local) Object.assign(track, { file: id, lyrics: '[00:00]Embedded\n[00:09]Second' })
-  const profile = params.has('other') ? 'other' : 'primary'
+  if (enrich) {
+    Object.assign(track, { id: 'local-sample', titleFromFile: false, digest: 'c'.repeat(64) })
+    if (named) Object.assign(track, { titleFromFile: true, artist: 'Локальный файл', title: 'Test — Fixture' })
+    if (!params.has('embedded')) delete track.lyrics
+  }
+  const profile = enrich ? 'metadata' : params.has('other') ? 'other' : 'primary'
   const state = (window.fixture = {
     volume: 0,
     queue: [track],
@@ -29,6 +41,7 @@ function bridge() {
       autoplay: false,
       sounds: false,
       privateMode: params.has('private'),
+      autoFileMetadata: !params.has('disabled'),
       updates: false,
       originals: false,
       lastSoundOutput: 'test',
@@ -39,6 +52,8 @@ function bridge() {
   window.captions = []
   window.exports = []
   window.providerRequests = 0
+  window.queries = []
+  window.lyricIds = []
   const play = HTMLMediaElement.prototype.play
   HTMLMediaElement.prototype.play = function () {
     window.media = this
@@ -58,27 +73,38 @@ function bridge() {
           case 'init':
             return location.origin + '/'
           case 'profileOpen':
-            return { epoch: 1, name: profile, unowned: [], groups: {}, shared: [], people: [] }
+            return { epoch: 1, name: profile, unowned: [], groups: {}, shared: [], people: [], account }
+          case 'account':
+            return account
+          case 'playlists':
+            return { items: [] }
+          case 'favorites':
+            return []
+          case 'search':
+            window.queries.push(args[0])
+            return { tracks: [known] }
           case 'storageRead':
             return structuredClone(state)
           case 'storageWrite':
             Object.assign(state, structuredClone(args[0].value))
             sessionStorage.setItem(
               profile,
-              JSON.stringify({ lyricEdits: state.lyricEdits, trackNotes: state.trackNotes }),
+              JSON.stringify({ lyricEdits: state.lyricEdits, trackNotes: state.trackNotes, fileMatches: state.fileMatches }),
             )
             return
           case 'chart':
-            return []
+            return named ? [known] : []
           case 'versions':
             return { tracks: {}, albums: {}, count: 0 }
           case 'cloud':
+            if (args[0].request.op === 'owned') return ['local-a']
             return { connected: false, local: [], cached: [] }
           case 'device':
             return { id: 'test', name: 'Silent' }
           case 'stream':
             return { url: location.origin + '/fixture.wav', tag: 'Wave' }
           case 'lyrics':
+            window.lyricIds.push(args[0])
             window.providerRequests++
             return '[00:00]Provider sample'
           case 'caption':
@@ -113,6 +139,8 @@ try {
     console.error(e.message)
   })
   await page.route('**/*', serve)
+  await page.route('https://avatars.yandex.net/get-music-content/42/sample/*', (route) =>
+    route.fulfill({ path: root + '/icon.png', headers: { 'access-control-allow-origin': origin } }))
   const silent = silence(33 * 88200 + 44)
   await page.route(origin + '/files/local-*', (route) => {
     const range = route.request().headers().range
@@ -349,6 +377,32 @@ try {
     'PASS persisted draft, recording and profile isolation, private mode, English, no service copying',
   )
 
+  await open('metadata')
+  await sheet.getByText('Provider sample', { exact: true }).waitFor()
+  await page.waitForFunction(() => document.querySelector('footer .currentTrack .cover img')?.naturalWidth > 0)
+  await page.waitForFunction(() => window.fixture.fileMatches?.entries?.['local-a']?.match?.album === 'Sample')
+  assert.deepEqual(await page.evaluate(() => window.queries), ['Test Fixture'])
+  assert.deepEqual(await page.evaluate(() => window.lyricIds), ['804'])
+  const saved = await page.evaluate(() => window.fixture)
+  assert.equal(saved.files[0].id, 'local-sample')
+  assert.equal(saved.files[0].cover, undefined)
+  assert.equal(saved.fileMatches.entries['local-a'].match.cover, 'https://avatars.yandex.net/get-music-content/42/sample/400x400')
+  assert(!JSON.stringify(saved.fileMatches).includes('Provider sample'))
+  await open('metadata&embedded')
+  await sheet.getByText('Embedded', { exact: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.lyricIds), [])
+  for (const q of ['metadata&private', 'metadata&disabled']) {
+    await open(q)
+    await sheet.getByText('В файле нет текста', { exact: true }).waitFor()
+    assert.deepEqual(await page.evaluate(() => window.lyricIds), [])
+    assert.deepEqual(await page.evaluate(() => window.queries), [])
+  }
+  await open('metadata&named')
+  await sheet.getByText('Provider sample', { exact: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.queries), [])
+  assert.deepEqual(await page.evaluate(() => window.lyricIds), ['804'])
+  assert.equal(await page.evaluate(() => window.fixture.files[0].title), 'Test — Fixture')
+  console.log('PASS local file metadata, on-demand lyrics, embedded priority, private mode and opt-out')
   await page.goto(origin + '/lyrics.html')
   await page.evaluate((payload) => window.publishCaption({ payload }), caption)
   assert.equal(await page.locator('mark').textContent(), 'two')

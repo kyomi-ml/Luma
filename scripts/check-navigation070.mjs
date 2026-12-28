@@ -9,12 +9,12 @@ await launch(
     await root.waitFor()
     await p.waitForTimeout(650)
     const tabs = root.getByRole('radio')
-    assert.equal(await tabs.count(), 8)
+    assert.equal(await tabs.count(), 7)
     const position = async (i) => {
       const box = await tabs.nth(i).boundingBox()
       return [box.x + box.width / 2, box.y + box.height / 2]
     }
-    for (const i of [1, 2, 3, 4, 5, 6, 7, 0]) {
+    for (const i of [1, 2, 3, 4, 5, 6, 0]) {
       const [x, y] = await position(i)
       await p.mouse.move(x, y)
       await p.waitForTimeout(140)

@@ -17,7 +17,7 @@ function unsafe(s) {
     /(?:^|\s)(?:cookie|bearer|oauth|authorization|(?:access|refresh|id)?[ -]?token|password|signature|secret|пароль|api[ -]?key|session[ -]?id)\s+/i.test(
       s,
     ) ||
-    /^(?:\d+|id[ -]?\d+|(?:local|personal|cloud|youtube|spotify|soundcloud|sc|yt)-[a-z\d-]+)$/i.test(s) ||
+    /^(?:\d+|id[ -]?\d+|(?:local|personal|cloud|youtube|spotify|yt)-[a-z\d-]+)$/i.test(s) ||
     /\b(?:\d{6,}|[a-z\d-]{20,})\b/i.test(s) ||
     /\b(?=[a-z\d-]*\d)[a-z\d-]{11,}\b/i.test(s) ||
     /\b(?=[a-zA-Z]{11}\b)[a-zA-Z]*[a-z][A-Z]/.test(s)
@@ -27,7 +27,7 @@ function unsafe(s) {
 export function importQuery(row) {
   const raw = clean(row?.title).normalize('NFKC')
   if (
-    /(?:^|\s)(?:[a-z]|file|https?|ftp|data|blob|spotify|youtube|apple|yandex|soundcloud|track|id):/i.test(raw)
+    /(?:^|\s)(?:[a-z]|file|https?|ftp|data|blob|spotify|youtube|apple|yandex|track|id):|(?:^|\s)[a-z][a-z\d+.-]*:\S/i.test(raw)
   )
     return ''
   const title = raw.replace(/: +/g, ' ')

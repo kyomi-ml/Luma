@@ -101,7 +101,7 @@ function installFallbackFixture() {
               ...state, volume: 0, queue, position: 0, resume: null,
               settings: {
                 ...state.settings, privateMode: hidden, updates: false, sounds: false, autoplay: false,
-                gapless: false, autoDJ: false, resume: false, tray: false, motion: false,
+                gapless: false, resume: false, tray: false, motion: false,
               },
             }
           }
@@ -329,6 +329,5 @@ else {
     profile: 'windows-media-' + randomUUID(),
     exe: process.env.TEST_EXE,
     fixed: !!process.env.TEST_FIXED,
-    blockWidgetNetwork: true,
   })
 }

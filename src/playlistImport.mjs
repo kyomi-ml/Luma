@@ -38,7 +38,7 @@ function label(value) {
   const s = result.normalize('NFKC')
   if (/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\\]|%(?:25)*(?:2f|5c|3a)|\S@\S/i.test(s)) return ''
   if (/(?:^|\s)(?:\.{0,2}\/\S|[a-z]:\/)|\/[^/ ]+\/|\.(?:mp3|m4a|aac|ogg|opus|flac|wav|wma|aiff?|ape|mp4)(?:\s|$)/i.test(s)) return ''
-  if (/:\/|(?:^|\s)(?:file|https?|ftp|spotify|youtube|soundcloud|data|blob|javascript):|(?:^|\s)(?:www\.|[\w.-]+\.[a-z]{2,}\/)/i.test(s)) return ''
+  if (/:\/|(?:^|\s)(?:file|https?|ftp|spotify|youtube|data|blob|javascript):|(?:^|\s)[a-z][a-z\d+.-]*:\S|(?:^|\s)(?:www\.|[\w.-]+\.[a-z]{2,}\/)/i.test(s)) return ''
   if (/(?:cookie|authorization|bearer|oauth|api[-_ ]?key|token|password|sessionid|signature|secret|пароль)\s*[:= ]|\w=\S|[a-z\d_-]{40,}/i.test(s)) return ''
   return result
 }
@@ -64,7 +64,6 @@ function publicRef(value, kind) {
   }
   if (host === 'music.apple.com' && /^\d+$/.test(url.searchParams.get('i') || '')) return 'apple:' + url.searchParams.get('i')
   if (
-    (host === 'soundcloud.com' && /^\/[\w-]+\/(?!s-)[\w-]+$/.test(path)) ||
     (host === 'open.spotify.com' && /^\/(?:intl-\w+\/)?track\/[a-zA-Z0-9]{1,32}$/.test(path)) ||
     (/^music\.yandex\.(?:ru|com|by|kz)$/.test(host) && /^\/(?:album\/\d+\/)?track\/\d+$/.test(path)) ||
     (['deezer.com', 'tidal.com', 'listen.tidal.com'].includes(host) && /^\/(?:\w+\/)?track\/\d+$/.test(path)) ||
@@ -294,15 +293,14 @@ function trackFields(item) {
   const wrapped = item.localTrack || item.item || (nested && typeof nested === 'object' ? nested : item)
   const t = wrapped.attributes || wrapped.snippet || wrapped
   const artists = t.artistName || t.master_metadata_album_artist_name || t.artist || t.artists ||
-    t.publisher_metadata?.artist || t.user?.username || t.videoOwnerChannelTitle || t.albumArtistName
+    t.videoOwnerChannelTitle || t.albumArtistName
   const artist = Array.isArray(artists)
     ? artists.slice(0, 32).map(a => label(a?.name ?? a)).filter(Boolean).join(', ')
     : artists?.name || artists
   const title = t.trackName || t.master_metadata_track_name || t.title || (artist && t.name) || t.track || t.song
   const album = t.albumName || t.master_metadata_album_album_name || t.album?.name || t.album?.title ||
     t.albums?.[0]?.title || t.album
-  const soundcloud = t.user?.username != null || t.permalink_url != null || t.publisher_metadata != null
-  const reference = publicRef(t.permalink_url || t.trackUri || t.spotify_track_uri || t.external_urls?.spotify || t.uri) ||
+  const reference = publicRef(t.trackUri || t.spotify_track_uri || t.external_urls?.spotify || t.uri) ||
     publicRef(t.url || t.link) || publicRef(t.videoId || t.resourceId?.videoId, 'video') ||
     (!title && publicRef(t.trackId ?? t.id, 'id'))
   return {
@@ -312,7 +310,7 @@ function trackFields(item) {
     clean: t.clean ?? t.isClean,
     live: t.live ?? t.isLive ?? t.is_live,
     studio: t.studio ?? t.isStudio,
-    duration: seconds(t.durationMs ?? t.duration_ms ?? t.durationInMillis, true) ?? seconds(t.duration, soundcloud),
+    duration: seconds(t.durationMs ?? t.duration_ms ?? t.durationInMillis, true) ?? seconds(t.duration),
   }
 }
 
@@ -351,21 +349,14 @@ function jsonPlaylists(source) {
     fail('IMPORT_INVALID')
   }
   const root = data?.result ?? data?.response ?? (data?.playlist && typeof data.playlist === 'object' ? data.playlist : data)
-  const array = root?.data ?? root?.collection ?? root
+  const array = root?.data ?? root
   const lists = root?.playlists ?? (Array.isArray(array) && array.length &&
     array.every(p => p?.tracks || p?.items || p?.relationships?.tracks) ? array : [root])
   if (!Array.isArray(lists)) fail('IMPORT_UNSUPPORTED')
   if (lists.length > MAX_ROWS) fail('IMPORT_TOO_MANY_ROWS')
   return lists.map(p => {
     const tracks = p?.relationships?.tracks ?? p?.tracks ?? p?.library?.tracks ?? p
-    let items = tracks?.items ?? tracks?.data ?? tracks?.collection ?? tracks
-    if (items === p && Array.isArray(p?.likes)) {
-      if (p.likes.length > MAX_ROWS) fail('IMPORT_TOO_MANY_ROWS')
-      // Only explicit track wrappers in a likes export. Profiles and sets
-      // belong in SoundCloud bookmarks, never in the music matching queue.
-      const isTrack = (row) => row?.track && typeof row.track === 'object'
-      if (p.likes.some(isTrack)) items = p.likes.map(row => isTrack(row) ? row.track : null)
-    }
+    const items = tracks?.items ?? tracks?.data ?? tracks
     return { name: p?.name || p?.title || p?.attributes?.name, items }
   })
 }

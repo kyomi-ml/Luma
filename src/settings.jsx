@@ -1,7 +1,7 @@
-import { tr, trStatus } from './uiText.mjs'
+import { tr } from './uiText.mjs'
 import { SignalPath } from './SignalPath'
 import { MotionControls, PerformanceControls } from './PerformanceControls'
-import { LoudnessSettings, LevelReadout, PlaybackOptions, PreserveAlbum, ClipExport } from './SoundSettings'
+import { LoudnessSettings, PlaybackOptions, PreserveAlbum } from './SoundSettings'
 import { EffectDepth, Headroom } from './SoundControls'
 import { soundText as soundLabel } from './soundProfiles.mjs'
 import manifest from '../package.json' with { type: 'json' }
@@ -27,14 +27,13 @@ import { Button, Equalizer, Switch } from './panels'
 import { GlassLayer } from './components/liquid-glass/glass-layer'
 import { Choice } from './Choice'
 import { PresenceSettings } from './collection'
-import { call, engine, clock } from './player'
-import { bindNames, defaultKeys, preferences } from './preferences.mjs'
+import { call, engine } from './player'
+import { activeKeys, bindNames, defaultKeys, preferences } from './preferences.mjs'
 import { localContinuation } from './queuePlan.mjs'
 import { WidgetManager } from './Widgets'
 import { sound } from './events'
 import { ReleaseUpdates } from './Updates'
 import { StartupSettings } from './WindowsIntegration'
-import { note } from './analysis.mjs'
 import profiles from './profiles.json'
 const sections = [
   ['account', 'Аккаунт', UserRound],
@@ -52,7 +51,7 @@ const topic = {
   audio: 'качество выход наушники устройство громкость',
   eq: 'eq частоты калибровка слух полосы',
   fx: '8d тональность усиление баса нормализация эхо',
-  play: 'очередь позиция переход тишина ритм пауза автосведение автопродолжение свои файлы коллекция каталог',
+  play: 'очередь позиция переход тишина пауза автопродолжение свои файлы коллекция каталог',
   look: 'прозрачность анимация фон обложки трей звуки виджеты расширения главная json язык русский английский',
   eco: 'экономичный режим память батарея диагностика кадры ввод запуск отчёт power saving memory battery diagnostics startup input frames report',
   connect: 'горячие клавиши управление телефон discord obs last.fm lastfm listenbrainz скробблинг история keyboard shortcuts phone remote history scrobbling',
@@ -270,7 +269,7 @@ function Remote({ notice }) {
   )
 }
 function Keys({ settings, change, notice }) {
-  const [keys, set] = useState(settings.keys || defaultKeys)
+  const [keys, set] = useState(() => activeKeys(settings.keys))
   function keyField([k, label]) {
     return (
         <label key={k} className="field">
@@ -332,53 +331,11 @@ function Keys({ settings, change, notice }) {
             change({ keys, keysOn: true })
             notice(tr("Сочетания настроены"))
           } catch (e) {
-            if (settings.keysOn) await call('hotkeys', settings.keys || defaultKeys).catch(() => {})
+            if (settings.keysOn) await call('hotkeys', activeKeys(settings.keys)).catch(() => {})
             notice(e.message)
           }
         }}
       >{tr("Применить клавиши")}</Button>
-    </>
-  )
-}
-export function Tools({ p, analysis }) {
-  const { info, analyse, cancel, status } = analysis
-  return (
-    <>
-      <div className="field">
-        <span>{info ? (info.bpm || '—') + ' BPM · ' + note(info.key) : tr("Темп и тональность")}</span>
-        <Button
-          disabled={!p.duration || p.loading || !!p.direct}
-          onClick={() => {
-            if (status) cancel()
-            else void analyse()
-          }}
-        >
-          {status ? tr("Отменить") : tr("Анализ трека")}
-        </Button>
-      </div>
-      {status && <p role="status">{trStatus(status)}</p>}
-      <LevelReadout info={info} />
-      <div className="field">
-        <span>{tr("Повтор A–B")}</span>
-        <div className="actions hrow">
-          <button disabled={!p.duration} onClick={() => p.setLoop({ a: p.elapsed })}>
-            A · {clock(p.loop.a || 0)}
-          </button>
-          <button
-            disabled={p.loop.a == null || p.elapsed - p.loop.a < 0.3}
-            onClick={() => p.setLoop({ ...p.loop, b: p.elapsed })}
-          >
-            B · {p.loop.b ? clock(p.loop.b) : '—'}
-          </button>
-          <button disabled={p.loop.a == null} onClick={() => p.setLoop({})}>{tr("Сброс")}</button>
-        </div>
-      </div>
-      <ClipExport key={JSON.stringify([p.playId, p.loop.a, p.loop.b])} p={p} />
-      <div className="field">{tr("До 24 треков от текущего")}<Button
-          disabled={!p.duration || p.loading || !!p.direct || p.queue.length - p.index < 2 || !!status}
-          onClick={() => analyse(true)}
-        >{tr("Свести очередь")}</Button>
-      </div>
     </>
   )
 }
@@ -429,6 +386,8 @@ export function Preferences(props) {
         {tab === 'account' && (
           <>
             {accountView}
+            {toggle(tr("Обложки и тексты для моих файлов"), 'autoFileMetadata', true)}
+            <p>{tr("Яндекс Музыка получает исполнителя и название из тегов ваших файлов. При точном совпадении плеер дополнит недостающие данные. В приватном режиме поиск приостановлен.")}</p>
             {toggle(tr("Приватное прослушивание"), 'privateMode')}
             <p>{tr("В приватном режиме плеер не записывает новую историю, очередь и позицию. Автоматический обмен с облаком и статус Discord приостановлены. Запросы к Яндексу продолжаются.")}</p>
           </>
@@ -542,7 +501,6 @@ export function Preferences(props) {
                     : tr("Если последний трек в очереди локальный, воспроизведение остановится.")}
             </p>
             {toggle(tr("Переход без паузы · предзагрузка"), 'gapless')}
-            {toggle(tr("Автосведение по ритму"), 'autoDJ')}
             {toggle(tr("Адаптивные переходы"), 'adaptiveTransition')}
             <p>{tr("Плеер учитывает темп соседних записей и их длину. Треки одного альбома предзагружаются и играют без наложения.")}</p>
             <Level
@@ -559,7 +517,6 @@ export function Preferences(props) {
             {toggle(tr("Сокращать тихие вступления и концовки"), 'trimLong')}
             <PreserveAlbum p={p} settings={s} change={change} />
             {(s.trimLong || s.skipSilence) && <p>{tr("Для пропуска тишины плеер анализирует всю запись. Это требует дополнительной памяти и трафика.")}</p>}
-            <Tools {...{ p, analysis }} />
           </>
         )}
         {tab === 'look' && (

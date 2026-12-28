@@ -23,7 +23,7 @@ const toTrack = (t) => ({
   format: 'Личное облако',
 })
 const asTrack = (t) => (t.fileId ? toTrack({ ...t, id: t.fileId }) : t)
-function pack(t, available, owned) {
+function pack(t, available, owned, yandex) {
   const row = {
     id: String(t.id),
     title: t.title || 'Без названия',
@@ -31,14 +31,15 @@ function pack(t, available, owned) {
     seconds: t.seconds || 0,
   }
   if (!t.file) return row
+  if (owned.has(t.file) && yandex.has(t.digest)) return { ...row, id: yandex.get(t.digest) }
   if (!available.has(t.digest) || (!owned.has(t.file) && t.file !== 'cloud-' + t.digest))
     throw Error(
-      'В очереди или плейлисте есть файлы, которых нет в вашем облаке. Загрузите их или уберите из списка.',
+      'Чтобы передать список, загрузите свои записи в Яндекс Музыку или уберите недоступные файлы.',
     )
   return { ...row, fileId: t.digest }
 }
 
-export function usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile }) {
+export function usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile, refreshCatalog }) {
   const [info, setInfo] = useState(null)
   const [remote, setRemote] = useState([])
   const [local, setLocal] = useState([])
@@ -76,7 +77,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   }, [files])
   const player = useRef(p)
   player.current = p
-  const auto = settings.personalAuto === true
+  // The old consent applied to a different destination.
+  const auto = settings.yandexFilesAuto === true
   const receive = settings.personalRemote === true
   const follow = settings.personalList || ''
   const followed=useMemo(()=>followedLists(settings),[settings.personalList,settings.personalLists])
@@ -108,7 +110,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     try {
       const completed = await fn(action)
       if (completed !== false && !action.cancelled && !automatic && fn !== continueQueue)
-        notice(tr('Облако · ') + tr(label) + tr(' — готово'))
+        notice((action.yandex ? tr('Яндекс Музыка') + ' · ' : tr('Облако · ')) + tr(label) + tr(' — готово'))
     } catch (e) {
       if (action.cancelled) return
       if (action.queue === 'write') setQueueReport({ status: 'failed' })
@@ -199,9 +201,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   }
   async function prepareUpload(job) {
     job.transfer = true
+    job.yandex = true
     await writer.flush()
     if (job.cancelled) return
-    const { files: existing } = await rpc('files')
+    const { files: existing, uncertain } = await rpc('files', { destination: 'yandex', automatic: job.automatic })
     if (job.cancelled) return
     const known = new Set(existing.map((t) => t.id))
     const records = job.automatic ? files.filter((t) => !known.has(t.digest)) : files
@@ -213,6 +216,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       for (const item of result) sizes.push(item)
     }
     let plan = uploadPlan(records, sizes, existing, job.automatic)
+    if (uncertain) plan.uncertain = uncertain
     if (files !== library.current) plan = reviewUploads(library.current)(plan)
     if (job.automatic) return plan
     if (activeProfile.current === account?.uid) {
@@ -223,6 +227,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
   }
   async function upload(job, only) {
     job.transfer = true
+    job.yandex = true
     let plan = job.automatic ? await prepareUpload(job) : uploadQueue
     if (!plan || job.cancelled) return
     const rows = only ? plan.pending.filter((t) => t.key === only) : plan.pending
@@ -244,7 +249,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     if (!job.automatic) {
       await writer.flush()
       if (job.cancelled) return
-      const { files: existing } = await rpc('files')
+      const { files: existing } = await rpc('files', { destination: 'yandex' })
       known = new Set(existing.map((t) => t.id))
     }
     let checked = 0,
@@ -264,7 +269,10 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
       progress(tr('Отправка · проверено ') + checked + ' / ' + rows.length + tr(' · отправлено ') + sent)
       try {
         sending = t
-        const { id } = await rpc('upload', t)
+        const { id } = await rpc('upload', {
+          ...t, destination: 'yandex', automatic: job.automatic,
+          retryUnconfirmed: !job.automatic && (!!plan.uncertain || issues.has(t.key) || plan.started === true),
+        })
         known.add(id)
         complete.add(t.key)
         issues.delete(t.key)
@@ -298,8 +306,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
         (retry.length ? tr(' · ошибок ') + retry.length : '') +
         (job.cancelled ? ' · ' + offlineLabel('stopped') : ''),
     )
+    if (sent) refreshCatalog?.()
     if (job.cancelled) return
-    if (sent || !job.automatic) await refresh()
     if (failure && retry.length) throw Error(tr('Не всё отправлено. ') + failure)
     if (retry.length || plan.excluded.changedFile) return false
   }
@@ -384,8 +392,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     }
   }, [account?.uid, account?.offline])
   useEffect(() => {
-    if (paused && task.current?.automatic) stop()
-    if (!ready || !connected || paused || (!auto && !follow && !syncLists)) return
+    if (paused && (task.current?.automatic || task.current?.yandex)) stop()
+    if (!ready || paused || (!auto && !(connected && (follow || syncLists)))) return
     let timer
     const synchronize = async () => {
       clearTimeout(timer)
@@ -406,9 +414,9 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
               failures.push(tr(error.message))
             }
           }
-          if (auto) await attempt(() => upload(job))
-          if (syncLists) await attempt(() => exchange(job))
-          if (follow) await attempt(()=>updateOffline(job))
+          if (auto && files.length) await attempt(() => upload(job))
+          if (connected && syncLists) await attempt(() => exchange(job))
+          if (connected && follow) await attempt(()=>updateOffline(job))
           if (failures.length) throw Error([...new Set(failures)].join(' '))
         },
         true,
@@ -567,6 +575,8 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
     setQueueReport(null)
     const selected = p.watchSelection()
     const owned = new Set(await rpc('owned'))
+    const index = await rpc('files', { destination: 'yandex' })
+    const yandex = new Map(index.files.filter((row) => row.accepted && row.track).map((row) => [row.id, row.track]))
     const current = player.current
     if (job.cancelled) return
     if (blocked.current || activeProfile.current !== account?.uid || activeLists.current !== lists ||
@@ -574,7 +584,7 @@ export function usePersonalCloud({ account, p, files, settings, change, lists, s
         current.index !== p.index || current.playId !== p.playId)
       throw Error('Выбор изменился. Откройте облачную очередь заново.')
     const available = new Set(remote.filter((t) => !t.localOnly).map((t) => t.id))
-    const convert = (t) => pack(t, available, owned)
+    const convert = (t) => pack(t, available, owned, yandex)
     const data = {
       playlists: lists.map((l) => ({ id: String(l.id), title: l.title, tracks: l.tracks.map(convert) })),
       queue: current.queue.map(convert),
@@ -711,9 +721,25 @@ export function CloudPanel({ cloud: c, circle }) {
   )
   return (
     <section className="personalCloud">
+      {account && (
+        <>
+          <h3>{offlineLabel('yandexFiles')}</h3>
+          <Switch
+            label={offlineLabel('yandexAuto')}
+            value={c.auto}
+            onChange={(value) => {
+              if (!value) c.stop()
+              change({ yandexFilesAuto: value })
+            }}
+          />
+          <p>{offlineLabel('yandexDestination')} {offlineLabel('rights')}</p>
+          {c.fileReport && <p role="status">{c.fileReport}</p>}
+          {c.paused ? <p role="status">{offlineLabel('uploadPaused')}</p> : <TransferQueue cloud={c}/>}
+        </>
+      )}
       <h3>
         <Cloud size={18} />{tr(" Облако noctlume")}</h3>
-      <p>{tr("Личные записи и плейлисты между компьютерами. Доступ по приглашению через Яндекс ID.")}</p>
+      <p>{offlineLabel('legacyCloud')}</p>
       {!account && <small>{tr("Сначала войдите в Яндекс Музыку. Подключить облако можно отдельно, с тем же Яндекс ID.")}</small>}
       {account && !connected && (
         <>
@@ -800,29 +826,18 @@ export function CloudPanel({ cloud: c, circle }) {
             />
           </div>
           <Switch
-            label={tr("Отправлять все мои файлы автоматически")}
-            value={c.auto}
-            onChange={(value) => {
-              if (!value) c.stop()
-              change({ personalAuto: value })
-            }}
-          />
-          <p>{tr("Отправляются только добавленные вами записи из «Моих файлов». Убедитесь, что у вас есть права на их хранение в облаке.")}</p>
-          {c.fileReport && <p role="status">{c.fileReport}</p>}
-          <TransferQueue cloud={c}/>
-          <Switch
             label={tr("Обмениваться личными плейлистами на этом ПК")}
             value={c.syncLists}
             onChange={c.toggleLists}
           />
-          <p>{tr('Новые и изменённые плейлисты добавляются отдельными версиями. Общие списки пропускаются. Личные файлы должны быть в облаке.')}</p>
+          <p>{tr('Личные плейлисты сохраняются отдельными версиями. Загрузите свои записи в Яндекс Музыку до обмена.')}</p>
           <Switch
             label={tr('Передавать очередь и позицию с этого ПК')}
             value={c.syncQueue}
             onChange={c.toggleQueue}
           />
           <p>{tr('Сохраняем очередь во время прослушивания и при паузе. На другом ПК воспроизведение начнётся только после подтверждения.')}</p>
-          {c.paused && (c.auto || c.syncLists || c.follow || c.syncQueue) && (
+          {c.paused && (c.syncLists || c.follow || c.syncQueue) && (
             <p role="status">{tr("Автоматический обмен приостановлен в приватном режиме и без сети.")}</p>
           )}
           {c.queuePaused && !c.paused && <p>{tr('Для обмена запустите трек вне приватного режима.')}</p>}

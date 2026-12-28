@@ -73,6 +73,33 @@ fn second_occurrence_and_checkpoint_are_atomic() -> Result<()> {
 }
 
 #[test]
+fn retired_profile_values_remain_on_disk_only() -> Result<()> {
+    let dir = fixture();
+    let mut store = Store::default();
+    store.run(&dir, "storageImport", json!({"volume":0.2}))?;
+    store.conn.as_ref().unwrap().execute(
+        "INSERT INTO profile_values(key,value) VALUES('retiredLinks','[1,2]')",
+        [],
+    )?;
+    store.run(&dir, "storageWrite", json!({"volume":0.4}))?;
+    let state = store.run(&dir, "storageRead", Value::Null)?;
+    assert_eq!(state["volume"], 0.4);
+    assert!(state.get("retiredLinks").is_none());
+    assert!(
+        store
+            .run(&dir, "storageWrite", json!({"retiredLinks":[]}))
+            .is_err()
+    );
+    let old: String = store.conn.as_ref().unwrap().query_row(
+        "SELECT value FROM profile_values WHERE key='retiredLinks'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(old, "[1,2]");
+    Ok(())
+}
+
+#[test]
 fn staging_and_path_recovery() -> Result<()> {
     let dir = fixture();
     let legacy = dir.join("files.json");
@@ -209,6 +236,31 @@ fn separate_starts_and_intervals() -> Result<()> {
                 .get::<_, i64>(0))?,
         0
     );
+    Ok(())
+}
+
+#[test]
+fn file_matches_are_profile_local_and_do_not_replace_shared_tags() -> Result<()> {
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let mut hub = profiles::Hub::default();
+    let identity = json!({"account":{"uid":307},"snapshot":{}});
+    let first = hub.run(&root, "profileOpen", identity.clone())?;
+    let files = json!([{"id":"local-K","file":"K","title":"Sample","digest":"bytes"}]);
+    let matches = json!({"uid":"307","entries":{"K":{"match":{"id":"547","album":"Album"}}}});
+    let patch = json!({"epoch":first["epoch"],"value":{"files":files,"fileMatches":matches}});
+    hub.run(&root, "storageWrite", patch.clone())?;
+    hub.run(&root, "profileOpen", json!({"account":{"uid":308}}))?;
+    assert!(hub.run(&root, "storageWrite", patch).is_err());
+    let other = hub.run(&root, "storageRead", Value::Null)?;
+    assert_eq!(other["files"], files);
+    assert!(other.get("fileMatches").is_none());
+    drop(hub);
+    let mut reopened = profiles::Hub::default();
+    reopened.run(&root, "profileOpen", identity)?;
+    let state = reopened.run(&root, "storageRead", Value::Null)?;
+    assert_eq!(state["fileMatches"], matches);
+    assert_eq!(state["files"], files);
     Ok(())
 }
 
@@ -485,6 +537,25 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
     let legacy = hub.run(&v5, "cloudContext", request(&a))?;
     assert_eq!(legacy["source"]["path"], "track.wav");
     assert!(legacy["source"]["digest"].is_null());
+    let mut automatic = request(&a);
+    automatic["automatic"] = json!(true);
+    let settings = |value: Value| json!({"epoch":a["epoch"],"value":{"settings":value}});
+    hub.run(&v5, "storageWrite", settings(json!({"personalAuto":true})))?;
+    assert!(hub.run(&v5, "cloudContext", automatic.clone()).is_err());
+    hub.run(
+        &v5,
+        "storageWrite",
+        settings(json!({"yandexFilesAuto":true})),
+    )?;
+    assert!(hub.run(&v5, "cloudContext", automatic.clone()).is_ok());
+    hub.run(
+        &v5,
+        "storageWrite",
+        settings(json!({"yandexFilesAuto":true,"privateMode":true})),
+    )?;
+    assert!(hub.run(&v5, "cloudContext", automatic).is_err());
+    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
+    hub.run(&v5, "storageWrite", settings(json!({})))?;
     assert_eq!(
         hub.run(&v5, "cloudContext", owned(&a))?["keys"],
         json!(["x"])

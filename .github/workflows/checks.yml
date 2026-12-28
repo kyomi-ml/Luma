@@ -1,7 +1,7 @@
 name: Проверки noctlume
 on:
   push:
-    branches: [main, 'release/3.2.1']
+    branches: [main, 'release/3.2.2']
   pull_request:
 permissions:
   contents: read
@@ -87,8 +87,6 @@ jobs:
       - if: matrix.group == 'catalog'
         run: node scripts/check-quick-search-web.mjs
       - if: matrix.group == 'catalog'
-        run: node scripts/check-soundcloud-web.mjs
-      - if: matrix.group == 'catalog'
         run: node scripts/check-media-links-web.mjs
       - if: matrix.group == 'catalog'
         run: node scripts/check-windows-shell-web.mjs
@@ -117,7 +115,6 @@ jobs:
         with:
           node-version: '24.22.0'
       - run: node --test cloud/test.mjs cloud/test-circle.mjs cloud/test-operations.mjs scripts/check-cloud-client.mjs
-      - run: node scripts/check-widget-network.mjs
       - run: node --max-old-space-size=144 cloud/check-load.mjs
       - run: node --max-old-space-size=144 cloud/check-install.mjs
       - name: Verify the isolated cloud container

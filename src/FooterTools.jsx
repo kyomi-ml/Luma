@@ -2,12 +2,10 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Check,
   Ellipsis,
-  Headphones,
   Info,
   ListMusic,
   Mic2,
   Moon,
-  SkipForward,
   SlidersVertical,
   Volume2,
   VolumeX,
@@ -43,14 +41,13 @@ function MoreTools({ actions }) {
       window.removeEventListener('blur', hide)
     }
   }, [open])
-  // The spoken intro can end while its menu item has focus.
   useLayoutEffect(() => {
     if (open && !menu.current.contains(document.activeElement)) {
       items()
         .at(open === 'last' ? -1 : 0)
         ?.focus()
     }
-  }, [open, actions.length])
+  }, [open])
 
   function navigate(e) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
@@ -165,16 +162,7 @@ export function FooterTools({ p, now, drawer, inspect, show, configure }) {
       filled: !!p.sleep,
       onClick: () => show({ kind: 'sleep' }),
     },
-    { id: 'dj', title: tr('Диджей'), icon: Headphones, onClick: () => show({ kind: 'dj' }) },
   ]
-  if (window.speechSynthesis?.speaking) {
-    actions.unshift({
-      id: 'skip',
-      title: tr('Пропустить вступление'),
-      icon: SkipForward,
-      onClick: () => speechSynthesis.cancel(),
-    })
-  }
   const eq = { id: 'eq', title: tr('Эквалайзер'), icon: SlidersVertical, onClick: () => configure('eq') }
   const quick = ({ id, ...props }) => <Icon key={id} data-player-tool={id} {...props} />
 
