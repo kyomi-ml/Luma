@@ -112,8 +112,26 @@ function mount(canvas, kind, local, fallback) {
       canvas.dispatchEvent(new Event('fabric-ready', { bubbles: true }))
     }
   }
+  // A worker can render many frames between two busy WebView frames.
+  // Wait for a complete window frame without a new ResizeObserver entry
+  // as well as a short quiet interval before committing a small resize.
+  let resizeFrame = null,
+    resizedAt
+  function cancelResize() {
+    if (resizeFrame !== null) cancelAnimationFrame(resizeFrame)
+    resizeFrame = null
+  }
+  function settleResize() {
+    if (performance.now() - resizedAt < 70) {
+      resizeFrame = requestAnimationFrame(settleResize)
+      return
+    }
+    resizeFrame = null
+    scene?.update({ resizing: false })
+  }
   function sync() {
     if (!visible || !width || !height || !canvas.isConnected) {
+      cancelResize()
       scene?.update({ visible: false })
       return
     }
@@ -132,7 +150,7 @@ function mount(canvas, kind, local, fallback) {
       layout.rail = panel('aside')
       layout.dock = panel('footer')
     }
-    scene?.update({ visible: true, motion, eco, playing, layout })
+    scene?.update({ visible: true, motion, eco, playing, layout, resizing: resizeFrame !== null })
   }
   // Pointer input for controls remains synchronous. Only the decorative
   // surface needs the latest sample per frame, even on a high-polling mouse.
@@ -157,6 +175,20 @@ function mount(canvas, kind, local, fallback) {
   const size = new ResizeObserver((entries) => {
     const entry = entries.find((item) => item.target === canvas)
     if (entry) {
+      if (
+        !meter &&
+        visible &&
+        scene &&
+        width &&
+        height &&
+        (width !== entry.contentRect.width || height !== entry.contentRect.height)
+      ) {
+        cancelResize()
+        resizedAt = performance.now()
+        resizeFrame = requestAnimationFrame(() => {
+          resizeFrame = requestAnimationFrame(settleResize)
+        })
+      }
       width = entry.contentRect.width
       height = entry.contentRect.height
     }
@@ -189,6 +221,7 @@ function mount(canvas, kind, local, fallback) {
     dispose() {
       stop()
       cancelAnimationFrame(wakeFrame)
+      cancelResize()
       size.disconnect()
       observer?.disconnect()
       window.removeEventListener('pointermove', wake)

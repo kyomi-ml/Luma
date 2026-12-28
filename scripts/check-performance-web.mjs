@@ -168,6 +168,11 @@ async function check(browser, language) {
   await toggle('Движение фона', 'Background motion').click()
   await page.locator('.fabric canvas').waitFor({ state: 'detached' })
   assert.equal(await page.locator('.shell[data-still]').count(), 0)
+  // The recorder must keep sampling while decorative motion is disabled.
+  // Do not assume that a fixed number of clicks yields 30 rendered frames.
+  await page.evaluate(async () => {
+    for (let frame = 0; frame < 36; frame++) await new Promise(requestAnimationFrame)
+  })
   await toggle('Движение фона', 'Background motion').click()
   await page.locator('.fabric canvas').waitFor({ state: 'attached' })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -254,7 +259,8 @@ async function check(browser, language) {
   const report = JSON.parse(raw)
   assert.equal(report.memory.rendererBytes, 1234)
   assert.equal(report.memory.gpuProcessBytes, null)
-  assert.ok(report.framesMs.count > 30 && report.inputMs.count > 4)
+  assert.ok(report.framesMs.count > 30, 'Recorded ' + report.framesMs.count + ' frame intervals')
+  assert.ok(report.inputMs.count > 4, 'Recorded ' + report.inputMs.count + ' input events')
   assert.ok(report.framesMs.p99 >= report.framesMs.p95 && report.inputMs.p95 >= report.inputMs.p50)
   assert.equal(report.referenceMs.firstFrame, report.startupMs.firstFrame)
   assert.equal(await page.evaluate(() => window.fixture.saved), undefined)

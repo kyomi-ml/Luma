@@ -193,6 +193,53 @@ async function stats(page) {
   }
   return { ...total, meter: await page.evaluate(() => meterReads) }
 }
+async function checkSize(page, width) {
+  await page.waitForFunction((width) => {
+    const fabric = document.querySelector('.fabric canvas')
+    const wave = document.querySelector('.wave')
+    return (
+      fabric.clientWidth === width &&
+      fabric.width === Math.round(width * 0.44) &&
+      wave.clientWidth === width &&
+      wave.width === width
+    )
+  }, width)
+}
+async function slowDrag(page) {
+  // Simulate a slow main frame clock, keeping the real OffscreenCanvas workers
+  // unthrottled. The old 70 ms worker timeout cleared both buffers almost
+  // every step, even though a drag was still in progress on the main thread.
+  const before = await stats(page)
+  await page.evaluate(async () => {
+    const request = window.requestAnimationFrame.bind(window)
+    const cancel = window.cancelAnimationFrame.bind(window)
+    const pending = new Map()
+    let id = 0
+    window.requestAnimationFrame = (cb) => {
+      pending.set(--id, cb)
+      return id
+    }
+    window.cancelAnimationFrame = (id) => (id < 0 ? pending.delete(id) : cancel(id))
+    try {
+      for (let i = 1; i <= 17; i++) {
+        document.querySelector('.shell').style.width = 686 + i * 2 + 'px'
+        await new Promise((resolve) => setTimeout(resolve, 120))
+        const now = await new Promise(request)
+        const callbacks = [...pending.values()]
+        pending.clear()
+        for (const cb of callbacks) cb(now)
+      }
+    } finally {
+      window.requestAnimationFrame = request
+      window.cancelAnimationFrame = cancel
+      for (const cb of pending.values()) request(cb)
+    }
+  })
+  await checkSize(page, 720)
+  const changes = (await stats(page)).changes - before.changes
+  assert(changes > 0 && changes <= 4, 'Small slow resize caused ' + changes + ' buffer changes')
+  console.log('PASS slow drag, 17 steps,', changes, 'buffer changes, final width 720')
+}
 async function check(browser, mode) {
   const page = await browser.newPage({ viewport: { width: 720, height: 540 }, serviceWorkers: 'block' })
   try {
@@ -266,9 +313,10 @@ async function check(browser, mode) {
         await new Promise(requestAnimationFrame)
       }
     })
-    await page.waitForTimeout(170)
+    await checkSize(page, 686)
     const after = await stats(page)
     assert(after.changes - resumed.changes <= 8, 'Backing surfaces were cleared on every resize')
+    if (mode === 'worker') await slowDrag(page)
     await page.evaluate(() => view({ eco: true }))
     if (mode === 'worker') {
       await page.waitForTimeout(4500)

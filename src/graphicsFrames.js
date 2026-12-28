@@ -59,7 +59,7 @@ export function createFrames(canvas, kind, notify) {
     sampled = 0
   let width = 0,
     height = 0,
-    resizeAt = 0,
+    resizing = false,
     dirty = false
   let last = 0,
     activity = 0
@@ -72,7 +72,7 @@ export function createFrames(canvas, kind, notify) {
   function schedule() {
     if (frame === null && visible && renderer && layout) frame = requestAnimationFrame(draw)
   }
-  function size(now) {
+  function size() {
     // Stretch the last buffer through small drag-resizes. Keep lens positions in
     // CSS pixels current, and allocate the final size in the frame that paints it.
     const scale = fabric ? (eco ? 0.32 : 0.44) : 1
@@ -80,12 +80,12 @@ export function createFrames(canvas, kind, notify) {
     const w = Math.max(1, Math.round(layout.width * ratio))
     const h = Math.max(1, Math.round(layout.height * ratio))
     const changed = Math.abs(width - w) > width * 0.2 || Math.abs(height - h) > height * 0.2
-    if (!last || changed || now >= resizeAt) {
+    if (!resizing || changed) {
       width = w
       height = h
     }
     renderer.resize(width, height, layout)
-    dirty = w !== width || h !== height
+    dirty = false
   }
   function draw(now) {
     frame = null
@@ -98,7 +98,7 @@ export function createFrames(canvas, kind, notify) {
     if (last && now - last < minGap) return schedule()
     const dt = last ? Math.min(0.064, (now - last) / 1000) : 0
     if (meter) dirty = false
-    else if (dirty) size(now)
+    else if (dirty) size()
     last = now
     let running = motion
     if (fabric) {
@@ -157,10 +157,13 @@ export function createFrames(canvas, kind, notify) {
         bins = null
       }
     }
+    if ('resizing' in data) {
+      if (resizing && !data.resizing) dirty = true
+      resizing = data.resizing
+    }
     if (data.layout) {
       layout = data.layout
       dirty = true
-      resizeAt = activity + 70
     }
     if (!visible) pause()
     else if (motion || dirty || !painted) schedule()
