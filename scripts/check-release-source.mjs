@@ -1,6 +1,7 @@
 // Run from the extracted source tree as well as a git checkout.
 import assert from 'node:assert/strict'
 import { readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 const read = (file) => readFileSync(file, 'utf8')
 const { version } = JSON.parse(read('package.json'))
 assert.match(version, /^\d+\.\d+\.\d+$/)
@@ -26,6 +27,15 @@ for (const file of ['README.md', 'README.en.md', 'cloud/site/index.html']) {
   assert(source.includes(download), file + ': missing MSI')
   assert(!/releases\/download\/[^\s)"]+\.exe/i.test(source), file + ': unexpected alternative download')
   assert(source.includes('/releases/download/v' + version + '/SHA256SUMS.txt'), file + ': checksums')
+}
+// Check cross-document release links against actual headings, including version numbers.
+for (const file of ['docs/ARCHITECTURE.md', 'docs/DEVELOPMENT.md', 'installer/README.md']) {
+  for (const [, path, hash] of read(file).matchAll(/\]\(([\w./-]+\.md)#([^)]+)\)/g)) {
+    const target = read(join(dirname(file), path))
+    const headings = [...target.matchAll(/^#{1,6} +(.+)$/gm)].map(([, heading]) =>
+      heading.trim().toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, '').replaceAll(' ', '-'))
+    assert(headings.includes(decodeURIComponent(hash)), file + ': missing heading in ' + path + '#' + hash)
+  }
 }
 assert(read('scripts/build.ps1').includes('scripts/build-msi.ps1'))
 assert(!read('.github/workflows/published-msi.yml').includes('-Portable.exe'))

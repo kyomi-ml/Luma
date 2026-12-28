@@ -53,7 +53,7 @@ $result.ExitCode
 
 ## Для разработчиков
 
-[Сборка из исходников](../docs/BUILD.md) · [Проверка MSI и обновления](../docs/TESTING.md#установщик-320) · [Локальные манифесты WinGet](WINGET.md) · [WinGet in English](WINGET.en.md)
+[Сборка из исходников](../docs/BUILD.md) · [Проверка MSI и обновления](../docs/TESTING.md#установщик-321) · [Локальные манифесты WinGet](WINGET.md) · [WinGet in English](WINGET.en.md)
 
 [Сценарий сборки](../scripts/build.ps1) передаёт SHA-256 внутреннего плеера в [сборку MSI](../scripts/build-msi.ps1). В ней используются [пакет WiX](noctlume.wxs) и [мастер выбора ярлыков](shortcuts.wxs). Перед выдачей MSI скрипт извлекает вложенный файл и сверяет его хеш. В `.cache` остаются пакеты [WiX Toolset](https://www.nuget.org/packages/wix/5.0.2) и [расширения UI](https://www.nuget.org/packages/WixToolset.UI.wixext/5.0.2) версии 5.0.2, © .NET Foundation and contributors, [MS-RL](https://licenses.nuget.org/MS-RL). Системная установка WiX не требуется.
 
