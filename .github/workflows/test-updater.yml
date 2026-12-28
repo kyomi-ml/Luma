@@ -96,8 +96,18 @@ jobs:
             cargo test --manifest-path src-tauri/Cargo.toml --locked --bin noctlume -- updater::tests::live_msi_upgrade --ignored --exact --nocapture
             if ($LASTEXITCODE) { throw 'Native update failed' }
             $limit = [DateTime]::UtcNow.AddMinutes(3)
-            while (!(Test-Path -LiteralPath $result) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Seconds 1 }
-            if ((Get-Content -LiteralPath $result -Raw) -cne "$version ok") { throw 'Missing or invalid install receipt' }
+            # The parent records "installer" before handing off to the helper.
+            # Only the helper's atomic replacement confirms the new registration.
+            $receipt = ''
+            do {
+              Start-Sleep -Milliseconds 500
+              if (Test-Path -LiteralPath $result) {
+                $stream = [IO.File]::Open($result, 'Open', 'Read', [IO.FileShare]'ReadWrite, Delete')
+                $reader = [IO.StreamReader]::new($stream)
+                try { $receipt = $reader.ReadToEnd() } finally { $reader.Dispose() }
+              }
+            } while (($receipt -eq '' -or $receipt -ceq "$version installer") -and [DateTime]::UtcNow -lt $limit)
+            if ($receipt -cne "$version ok") { throw 'Missing or invalid install receipt' }
             pwsh -NoProfile -File scripts/check-installed-ui.ps1 -Exe $app -Version $version -Profile $profileId -Phase upgrade
             if ($LASTEXITCODE) { throw 'Upgraded UI failed' }
             $dataRoot = Join-Path $PWD ".cache/v05/qa-$profileId/nosociety-music"
