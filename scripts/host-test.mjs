@@ -34,23 +34,35 @@ export async function launch(test, opts = {}) {
     // The Portable launcher first expands ~700 MiB, which can exceed 45 s on a busy disk.
     const deadline = Date.now() + (opts.packaged || /(Portable|Offline)\.exe$/i.test(path) ? 180000 : 45000)
     let ready = false
+    let transport = 'not connected'
+    let targets = 0
     while (Date.now() < deadline) {
       try {
-        const r = await fetch(url + '/json/list')
-        if ((await r.json()).some((x) => x.url.includes('tauri.localhost'))) {
+        const r = await fetch(url + '/json/list', { signal: AbortSignal.timeout(2500) })
+        transport = r.status
+        const list = await r.json()
+        targets = list.length
+        if (list.some((x) => x.url?.includes('tauri.localhost'))) {
           ready = true
           break
         }
-      } catch {}
+      } catch (error) {
+        transport = error.cause?.code || error.name
+      }
       await wait(250)
     }
-    if (!ready && opts.packaged) {
+    if (!ready) {
       const data = join(root, 'nosociety-music')
-      console.error('MSI runtime diagnostics', {
+      // Report startup milestones without dumping target URLs, profile contents or arguments.
+      console.error('WebView2 startup diagnostics', {
         exit: child.exitCode,
+        signal: child.signalCode,
+        transport,
+        targets,
+        runtime: existsSync(join(path, '..', 'service.cjs')),
         expanded: existsSync(join(data, 'runtime')),
         appStarted: existsSync(join(data, 'profile', 'v5')),
-        web: existsSync(join(data, 'profile', 'v5', 'web')),
+        web: existsSync(env.WEBVIEW2_USER_DATA_FOLDER || join(data, 'profile', 'v5', 'web')),
         sqlite: existsSync(join(data, 'profile', 'v6', 'device.sqlite3')),
       })
     }
