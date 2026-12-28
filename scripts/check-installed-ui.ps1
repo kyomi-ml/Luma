@@ -24,11 +24,28 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio --force-renderer-acce
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root 'web'
 $runtime = (Join-Path $data "runtime/$Version-")
 $player = $null
+function Get-PlayerWindow {
+    # Process caches MainWindowHandle. A 16 px helper may exist before the player is ready.
+    $player.Refresh()
+    $handle = $player.MainWindowHandle
+    if (!$handle) { return }
+    try {
+        $window = [AutomationElement]::FromHandle($handle)
+        $bounds = $window.Current.BoundingRectangle
+        if (!$bounds.IsEmpty -and $bounds.Width -ge 400 -and $bounds.Height -ge 300) { return $window }
+    } catch [ElementNotAvailableException] {
+        # A transient window can disappear between enumeration and UIA lookup.
+        return
+    }
+}
 function Find-PlayerButton([string] $Name, [string] $English) {
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
     do {
-        $player.Refresh()
-        $window = [AutomationElement]::FromHandle($player.MainWindowHandle)
+        $window = Get-PlayerWindow
+        if (!$window) {
+            Start-Sleep -Milliseconds 250
+            continue
+        }
         foreach ($label in @($Name, $English)) {
             $filter = [PropertyCondition]::new([AutomationElement]::NameProperty, $label)
             $element = $window.FindFirst([TreeScope]::Descendants, $filter)
@@ -56,7 +73,11 @@ function Invoke-PlayerButton([string] $Name, [string] $English, [string] $Expect
     Start-Sleep -Milliseconds 400
 }
 function Test-WindowControls {
-    $initial = [AutomationElement]::FromHandle($player.MainWindowHandle).Current.BoundingRectangle
+    [void](Find-PlayerButton 'Во весь экран' 'Full screen')
+    $initialWindow = Get-PlayerWindow
+    if (!$initialWindow) { throw 'Player window missing before full screen.' }
+    $initialHandle = $initialWindow.Current.NativeWindowHandle
+    $initial = $initialWindow.Current.BoundingRectangle
     Invoke-PlayerButton 'Во весь экран' 'Full screen' 'Off'
     [void](Find-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen')
     Invoke-PlayerButton 'Свернуть' 'Minimize'
@@ -64,8 +85,11 @@ function Test-WindowControls {
     Invoke-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen' 'On'
     [void](Find-PlayerButton 'Во весь экран' 'Full screen')
     Start-Sleep -Milliseconds 1100
-    $player.Refresh()
-    $returned = [AutomationElement]::FromHandle($player.MainWindowHandle).Current.BoundingRectangle
+    $returnedWindow = Get-PlayerWindow
+    if (!$returnedWindow -or $returnedWindow.Current.NativeWindowHandle -ne $initialHandle) {
+        throw 'Player window missing or replaced after full screen and minimize.'
+    }
+    $returned = $returnedWindow.Current.BoundingRectangle
     if ($initial.IsEmpty -or $returned -ne $initial) {
         throw "Window bounds changed after full screen and minimize: $initial to $returned"
     }
@@ -81,11 +105,10 @@ try {
             $candidate = $_.Path
             $candidate -and $candidate.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase)
         } | Select-Object -First 1
-        if ($player -and $player.MainWindowHandle -ne 0) { break }
+        if ($player -and (Get-PlayerWindow)) { break }
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
-    if (!$player -or !$player.MainWindowHandle) { throw 'Installed application window missing.' }
-    $window = [AutomationElement]::FromHandle($player.MainWindowHandle)
+    if (!$player -or !(Get-PlayerWindow)) { throw 'Installed application window missing.' }
     Write-Output "Verified running window $Version"
     Start-Sleep -Seconds 2
     if ($Phase -eq 'restart') { Test-WindowControls }
