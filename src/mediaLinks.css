@@ -8,6 +8,18 @@
 .mediaDetail > button {
   justify-self: start;
 }
+.mediaLinePreview {
+  display: grid;
+  gap: 5px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: linear-gradient(115deg, rgb(255 255 255 / 8%), rgb(255 255 255 / 3%));
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.mediaLinePreview small {
+  opacity: .73;
+}
 .preferences .prefBody input.filter.discordId {
   width: min(212px, 100%);
 }

@@ -413,7 +413,6 @@ function App({ warning }) {
   }
   const p = usePlayer({ resolve, notice, settings, chart, files, change })
   useTrayStatus({ p, settings, liked, like, profile })
-  useWindowsMedia(p, settings, profile.epoch)
   const now = p.selected
   useFileMatches({
     uid: p.privateTrack ? '' : matchUid, files: manual.files, selected: now?.file, matches, save: saveFileMatches,
@@ -421,8 +420,9 @@ function App({ warning }) {
   })
   const personal = usePersonalCloud({ account, p, files, settings, change, lists, setLists, saveList, notice, reloadProfile,
     refreshCatalog: () => setRetry((n) => n + 1) })
-  const integration = useIntegrations(p, settings, notice)
   const experience = useExperience(settings, p, notice, change)
+  const integration = useIntegrations(p, settings, notice, experience.lyrics)
+  useWindowsMedia(p, settings, profile.epoch, integration.line)
   const updates = useUpdates(settings, notice, closePlayer)
   useLayoutEffect(() => {
     installOnExit = updates.onExit

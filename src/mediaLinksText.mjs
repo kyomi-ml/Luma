@@ -2,6 +2,37 @@ import { uiLocale } from './uiText.mjs'
 
 const words = {
   discord: ['Показывать трек в Discord', 'Show track in Discord'],
+  discordLyrics: ['Строка песни в Discord', 'Current lyric in Discord'],
+  discordLimit: [
+    'Строка видна в карточке активности. Discord может пропускать быстрые строки.',
+    'The line appears in your activity card. Discord may skip rapid changes.',
+  ],
+  discordHelp: ['Для статуса «Слушает Luma» запустите приложение Discord на ПК.', 'Open the Discord desktop app to show “Listening to Luma”.'],
+  advanced: ['Дополнительно', 'Advanced'],
+  ownApp: ['Оставьте поле пустым для Luma или укажите ID своего приложения Discord.', 'Leave blank for Luma or enter your own Discord application ID.'],
+  windows: ['Smooth и виджеты Windows', 'Smooth and Windows widgets'],
+  smoothLyrics: ['Строка песни в Smooth и Windows', 'Current lyric in Smooth and Windows'],
+  smoothHelp: [
+    'Трек и управление доступны через Windows. Если включить текст, все системные виджеты увидят текущую строку вместо исполнителя. На паузе вернётся имя исполнителя.',
+    'Windows provides track info and controls. With lyrics on, all system widgets show the current line in place of the artist. Pausing restores the artist.',
+  ],
+  currentLine: ['Текущая строка', 'Current line'],
+  noLine: [
+    'Нужен синхронный текст из каталога или тегов файла. Личные правки и тексты из редактора скрыты.',
+    'Play a track with timed lyrics from the catalog or file tags. Personal edits and texts imported in the editor stay private.',
+  ],
+  widgetFiles: ['Файлы для виджетов', 'Widget files'],
+  widgetActive: ['Обновляются', 'Live'],
+  widgetHelp: [
+    'Локальные TXT и JSON для OBS, Rainmeter и других программ. Файлы доступны приложениям на этом ПК. При выходе или приватном прослушивании Luma убирает их.',
+    'Local TXT and JSON for OBS, Rainmeter and other apps on this PC. Luma removes these files on exit and during private listening.',
+  ],
+  widgetTrack: ['Сохранять текущий трек', 'Write current track info'],
+  widgetLyrics: ['Записывать строку песни', 'Write current lyric'],
+  widgetTitle: ['Трек', 'Track'],
+  widgetLine: ['Строка', 'Lyric'],
+  widgetWaiting: ['Пути к файлам появятся при воспроизведении доступного трека.', 'File paths appear when you play an eligible track.'],
+  widgetError: ['Не удалось записать файлы. Проверьте доступ к папке %LOCALAPPDATA%\\Luma.', 'Could not write files. Check access to %LOCALAPPDATA%\\Luma.'],
   artist: ['Показывать исполнителя', 'Show artist'],
   cover: ['Показывать обложку Яндекс Музыки', 'Show Yandex Music artwork'],
   hidden: ['В приватном режиме данные скрыты.', 'Hidden during private listening.'],

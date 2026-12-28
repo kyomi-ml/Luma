@@ -41,7 +41,8 @@ function install() {
     volume: 0,
     journal: secondProfile ? [] : journal,
   }
-  const f = (window.fixture = { state, events, saves: [], presence: [], updates: [], started: 0, stopped: 0 })
+  const f = (window.fixture = { state, events, saves: [], presence: [], updates: [], started: 0, stopped: 0,
+    widgets: [], media: [], requests: [] })
   const play = HTMLMediaElement.prototype.play
   HTMLMediaElement.prototype.play = function () {
     this.muted = true
@@ -84,6 +85,16 @@ function install() {
             return { id: 'silent', name: 'Synthetic' }
           case 'stream':
             return { url: location.origin + '/fixture.wav?stream=' + args[0], tag: 'Synthetic' }
+          case 'lyrics':
+            f.requests.push(args[0])
+            return String(args[0]) === '1' ? '[00:00.00]Test 01?\n[00:04.00]Test 02\n[00:08.00]Test 03\n[00:12.00]Test 04' : 'No timing'
+          case 'mediaSync':
+            f.media.push(args[0])
+            return { smtc: true, active: false }
+          case 'widgetNow':
+            if (!secondProfile && sessionStorage.switched && !args[0]) sessionStorage.widgetDetached = 'yes'
+            f.widgets.push(args[0])
+            return args[0] ? { folder: 'C:\\Synthetic\\Luma' } : null
           case 'presence':
             if (!secondProfile && sessionStorage.switched)
               sessionStorage.outgoing = args[0] ? 'active' : 'detached'
@@ -217,13 +228,37 @@ try {
     'PASS explicit independent previews, consent, pagination, cancellation, retry and per-format receipts',
   )
 
-  await panel.getByPlaceholder('ID приложения Discord').fill('123456789012345678')
   await toggle('Показывать трек в Discord').click()
   await run(() => fixture.emit('control', 'toggle'))
   await until(() => fixture.presence.at(-1)?.[1]?.title === 'Row 1')
   const initial = await run(() => fixture.presence.at(-1)[1])
   assert.equal(initial.artist, 'Fixture artist')
   assert(!initial.cover)
+  assert.equal(await run(() => fixture.presence.at(-1)[0]), '1587174823493243142')
+  assert.equal(await run(() => fixture.requests.length), 0)
+  assert.equal(await run(() => fixture.widgets.length), 0)
+  assert(initial.start < initial.end)
+  await toggle('Строка песни в Smooth и Windows').click()
+  await until(() => fixture.media.at(-1)?.line === 'Test 01?')
+  assert.equal(await run(() => fixture.presence.at(-1)[1].line), undefined)
+  await toggle('Строка песни в Discord').click()
+  await until(() => fixture.presence.at(-1)[1]?.line === 'Test 01?')
+  await summary('Файлы для виджетов').click()
+  await toggle('Сохранять текущий трек').click()
+  await until(() => fixture.widgets.at(-1)?.title === 'Row 1')
+  assert.equal(await run(() => fixture.widgets.at(-1).line), '')
+  await toggle('Записывать строку песни').click()
+  await until(() => !!fixture.widgets.at(-1)?.line)
+  await panel.getByRole('textbox', { name: 'Строка', exact: true }).waitFor()
+  await until(() => fixture.widgets.at(-1)?.line === 'Test 02' && fixture.presence.at(-1)[1]?.line === 'Test 02')
+  assert.equal(await run(() => fixture.media.at(-1).line), 'Test 02')
+  assert.equal(await run(() => fixture.requests.length), 1)
+  await shot('widgets')
+  await summary('Файлы для виджетов').click()
+  await summary('Дополнительно').click()
+  await panel.getByPlaceholder('ID приложения Discord').fill('123456789012345678')
+  await until(() => fixture.presence.at(-1)[0] === '123456789012345678')
+  await summary('Дополнительно').click()
   await toggle('Показывать исполнителя').click()
   await until(() => fixture.presence.at(-1)?.[1] && !fixture.presence.at(-1)[1].artist)
   await toggle('Показывать обложку Яндекс Музыки').click()
@@ -231,6 +266,13 @@ try {
   const old = await run(() => fixture.presence.at(-1)[1].end)
   await run(() => fixture.emit('control', 'forward10'))
   await page.waitForFunction((end) => fixture.presence.at(-1)?.[1]?.end <= end - 8, old)
+  await until(() => fixture.widgets.at(-1)?.line === 'Test 04' && fixture.media.at(-1)?.line === 'Test 04')
+  await toggle('Строка песни в Smooth и Windows').click()
+  await until(() => !fixture.media.at(-1).line)
+  assert.equal(await run(() => fixture.presence.at(-1)[1].line), 'Test 04')
+  await toggle('Строка песни в Discord').click()
+  await until(() => !fixture.presence.at(-1)[1].line)
+  assert.equal(await run(() => fixture.widgets.at(-1).line), 'Test 04')
   const count = await run(() => fixture.presence.length)
   await page.waitForTimeout(600)
   assert.equal(await run(() => fixture.presence.length), count)
@@ -262,6 +304,7 @@ try {
   await shot('source')
   await run(() => fixture.emit('control', 'toggle'))
   await until(() => fixture.updates.at(-1) === null && !fixture.presence.at(-1)?.[1])
+  await until(() => fixture.widgets.at(-1)?.status === 'paused' && !fixture.widgets.at(-1).line)
   await run(() => fixture.emit('control', 'next'))
   await until(
     () => fixture.updates.at(-1)?.title === 'Row 2' && fixture.presence.at(-1)?.[1]?.title === 'Row 2',
@@ -269,10 +312,12 @@ try {
   await nav.getByText('Аккаунт', { exact: true }).click()
   await toggle('Приватное прослушивание').click()
   await until(() => fixture.stopped >= 3 && !fixture.presence.at(-1)?.[0])
+  await until(() => fixture.widgets.at(-1) === null)
   await toggle('Приватное прослушивание').click()
   await both()
   await panel.getByText(/Эта запись останется скрытой/).waitFor()
   assert.equal(await run(() => fixture.presence.at(-1)?.[0]), null)
+  assert.equal(await run(() => fixture.widgets.at(-1)), null)
   assert.equal(await run(() => fixture.started), 2)
   await run(() => fixture.emit('control', 'next'))
   await until(() => fixture.presence.at(-1)?.[1]?.title === 'Row 3')
@@ -301,6 +346,8 @@ try {
   assert.equal(await run(() => fixture.started), 0)
   assert.equal(await run(() => fixture.presence.some((entry) => entry[0])), false)
   assert.equal(await run(() => fixture.state.journal.length), 0)
+  assert.equal(await run(() => sessionStorage.widgetDetached), 'yes')
+  assert.equal(await run(() => fixture.widgets.some(Boolean)), false)
   await run(() => sessionStorage.clear())
   console.log(
     'PASS profile switch revokes OBS and Discord without carrying a pending seek into another profile',

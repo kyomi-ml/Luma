@@ -16,7 +16,8 @@ for (const project of ['src-tauri', 'native']) {
 }
 for (const file of ['scripts/build-msi.ps1', 'scripts/check-msi.ps1', 'installer/noctlume.wxs',
   'installer/shortcuts.wxs', 'installer/outcome.rs', 'scripts/check-msi-wizard.ps1', '.github/workflows/published-msi.yml',
-  '.github/scripts/verify-hosted-player.ps1',
+  '.github/scripts/verify-hosted-player.ps1', 'scripts/msi-baselines.psd1',
+  '.github/workflows/test-updater.yml', 'scripts/check-live-update.ps1',
   '.github/workflows/msi.yml', 'scripts/check-installed-ui.ps1', 'scripts/build.ps1', 'scripts/verify-release.py',
   'scripts/portable.py', 'licenses/Node-LICENSE.txt', 'licenses/AutoEq-LICENSE.txt', 'licenses/Apache-2.txt', 'installer/README.md', 'public/icon.ico', 'LICENSE']) {
   assert(statSync(file).isFile(), file)

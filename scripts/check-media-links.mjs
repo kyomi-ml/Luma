@@ -235,6 +235,7 @@ const revoked = stalled.publish(app, track)
 stalled.close()
 await assert.rejects(revoked)
 console.log('PASS simulated Discord pipe, optional cover and artist, clearing private or paused activity')
+await import('./check-discord.mjs')
 
 function read(url, headers = {}, method = 'GET') {
   assert.equal(new URL(url).hostname, '127.0.0.1')

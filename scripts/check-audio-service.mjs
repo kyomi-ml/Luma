@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -31,7 +31,12 @@ try {
     banner: { js: "globalThis.fetch = () => { throw Error('External requests disabled') }" },
   })
   assert(!Object.keys(bundle.metafile.inputs).some(path => /onnxruntime|@huggingface/.test(path)))
-  child = spawn(process.execPath, [output, dir], { windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'] })
+  const profile = join(dir, 'nosociety-music', 'profile', 'v5')
+  await mkdir(profile, { recursive: true })
+  child = spawn(process.execPath, [output, profile], {
+    env: { ...process.env, LOCALAPPDATA: dir },
+    windowsHide: true, timeout: 20000, stdio: ['pipe', 'pipe', 'inherit'],
+  })
   done = once(child, 'close')
   const rows = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
   let id = 0
@@ -97,8 +102,17 @@ try {
   assert.notEqual(new URL(second.url).pathname, new URL(source.url).pathname)
   assert.equal((await request('obsStop')).value, true)
   console.log('PASS isolated OBS IPC, independent local source, ordered updates, revocation and address rotation')
+  const folder = join(dir, 'Luma')
+  const frame = { ...now, album: '', rate: 1, line: 'Fixture line' }
+  assert.deepEqual((await request('widgetNow', frame)).value, { folder })
+  assert.equal(await readFile(join(folder, 'lyrics.txt'), 'utf8'), frame.line)
+  await request('widgetNow', null)
+  assert.deepEqual(await readdir(folder), [])
+  assert.deepEqual((await request('widgetNow', frame)).value, { folder })
   child.stdin.end()
   assert.equal((await done)[0], 0)
+  assert.deepEqual(await readdir(folder), [])
+  console.log('PASS isolated widget IPC, revocation and service close')
   console.log('PASS audio service, retained PCM endpoint and retired worker commands')
 } finally {
   if (child?.exitCode === null && !child.signalCode) child.kill()

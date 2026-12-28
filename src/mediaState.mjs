@@ -17,6 +17,18 @@ export function mediaText(value) {
   return [...text].slice(0, 180).join('')
 }
 
+// A single timed line can contain punctuation that is not valid in track
+// metadata. Reject paths, addresses and credential-looking text before IPC.
+export function mediaLine(value) {
+  if (typeof value !== 'string' || value.length > 1024) return ''
+  const text = value.normalize('NFKC').replace(/[\p{C}\s]+/gu, ' ').trim()
+  if (
+    /[\\/@=]|(?:^|\s)[a-z]:|https?:|file:|www\.|\b(?:token|secret|bearer|password|cookie)\b/i.test(text) ||
+    /\.(?:mp3|wav|flac|ogg|opus|aac|m4[ab]|aiff?|ape|wma|webm|mp4)(?:\s|$)/i.test(text)
+  ) return ''
+  return [...text].slice(0, 240).join('')
+}
+
 export function mediaCover(url) {
   return typeof url === 'string' &&
     url.length <= 384 &&

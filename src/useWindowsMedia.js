@@ -24,7 +24,7 @@ async function thumbnail(url, signal) {
   })
 }
 
-export function useWindowsMedia(player, settings, epoch) {
+export function useWindowsMedia(player, settings, epoch, line) {
   const ref = useRef()
   useLayoutEffect(() => {
     const bridge = createMediaBridge({
@@ -41,5 +41,5 @@ export function useWindowsMedia(player, settings, epoch) {
       bridge.dispose()
     }
   }, [])
-  useLayoutEffect(() => { ref.current.sync(player, settings, epoch) })
+  useLayoutEffect(() => { ref.current.sync(player, settings, epoch, line) })
 }

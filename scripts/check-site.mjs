@@ -107,10 +107,12 @@ async function checkPage(page, width, language) {
   assert.equal(await page.locator('.eyebrow').innerText(), 'Windows x64 · ' + version)
   const migration = await page.locator('details').first().textContent()
   assert(migration.includes('Luma ' + version))
-  assert.match(migration, english ? /flicker behind the glass sidebar/ : /мерцание под стеклом боковой панели/)
   assert.match(migration, english
-    ? /Luma 3\.2\.2.*Settings → Storage → Check for updates/
-    : /Luma 3\.2\.2.*Настройки → Хранилище → Проверить обновления/)
+    ? /current lyric line in Discord and Smooth.*Settings → Integrations.*artist field for all Windows media widgets/
+    : /текущую строку песни в Discord и Smooth.*Настройки → Интеграции.*поле исполнителя во всех медиавиджетах Windows/)
+  assert.match(migration, english
+    ? /Luma 3\.2\.3.*Settings → Storage → Check for updates/
+    : /Luma 3\.2\.3.*Настройки → Хранилище → Проверить обновления/)
   assert.match(migration, english ? /noctlume.*run the MSI over your existing installation/ : /noctlume.*запустите MSI поверх прежней установки/)
   assert.match(migration, english ? /cannot update automatically/ : /не могут обновиться автоматически/)
   assert.match(await page.locator('.intro').innerText(), /Ctrl\+K/)

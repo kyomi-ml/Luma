@@ -1,4 +1,4 @@
-import { mediaAction, mediaState } from './mediaState.mjs'
+import { mediaAction, mediaLine, mediaState } from './mediaState.mjs'
 
 const handlers = {
   play: ['play', 'canPlay'], pause: ['pause', 'canPause'],
@@ -20,7 +20,7 @@ export function browserControls(session, Metadata) {
     }
     try {
       session.metadata = active ? new Metadata({
-        title: state.title, artist: state.artist, album: state.album,
+        title: state.title, artist: state.line || state.artist, album: state.album,
         artwork: !state.private && cover ? [{ src: cover }] : [],
       }) : null
     } catch {
@@ -82,7 +82,7 @@ export function createMediaBridge({ call, browser, thumbnail, now = () => perfor
       void sendArt(cover, state, art)
     }
   }
-  function sync(p, settings, epoch) {
+  function sync(p, settings, epoch, line) {
     if (disposed) return
     player = p
     const view = mediaState(p, settings)
@@ -98,9 +98,14 @@ export function createMediaBridge({ call, browser, thumbnail, now = () => perfor
       // Clear any potentially identifying browser data before the next IPC.
       if (fallback) browser(null)
     }
+    // Smooth 0.6 reads Title and Artist from the current Windows session.
+    // A changed line is metadata on the same recording, never a new serial.
+    const caption = settings.smoothLyrics === true && !view.private && view.title && view.status === 'playing'
+      ? mediaLine(line) : ''
     const state = {
       epoch, serial, en: settings.language === 'en', private: view.private, status: view.status,
       title: view.title || 'Luma', artist: view.artist, album: view.album,
+      ...(caption && { line: caption }),
       position: view.position, duration: view.duration, rate: view.rate,
       canPlay: view.canPlay, canPause: view.canPause, canPrevious: view.canPrevious,
       canNext: view.canNext, canSeek: view.canSeek,
@@ -108,7 +113,7 @@ export function createMediaBridge({ call, browser, thumbnail, now = () => perfor
     const time = now()
     // SMTC interpolates position. Publish an immediate correction after a
     // seek, tempo or state change, plus a periodic anchor while playing.
-    if (last && lastSeek === p.seekId && fields.every(field => last[field] === state[field])) {
+    if (last && last.line === state.line && lastSeek === p.seekId && fields.every(field => last[field] === state[field])) {
       const playing = state.status === 'playing'
       const expected = last.position + (playing ? (time - lastAt) * state.rate / 1000 : 0)
       if (Math.abs(state.position - expected) < (playing ? 0.8 : 0.01) && (!playing || time - lastAt < 5000)) return

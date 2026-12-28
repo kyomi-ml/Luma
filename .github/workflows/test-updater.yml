@@ -19,6 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         mode: [manual, auto]
+        baseline: ['3.2.2', '3.2.3']
+    env:
+      UPDATE_BASELINE: ${{ matrix.baseline }}
     timeout-minutes: 40
     defaults:
       run:
@@ -41,16 +44,20 @@ jobs:
             "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
             'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
           }
-      - name: Verify the previous stable MSI on a disposable runner
+      - name: Verify the baseline MSI on a disposable runner
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v3.2.2 --repo kyomi-ml/Luma --pattern Luma-3.2.2-x64.msi --dir release
+          $base = $env:UPDATE_BASELINE
+          $name = "Luma-$base-x64.msi"
+          $pin = (Import-PowerShellDataFile -LiteralPath 'scripts/msi-baselines.psd1')[$name]
+          if (!$pin -or $pin[0] -cne $base) { throw 'Unknown baseline' }
+          gh release download "v$base" --repo kyomi-ml/Luma --pattern $name --dir release
           if ($LASTEXITCODE) { throw 'Baseline download failed' }
-          if ((Get-FileHash release/Luma-3.2.2-x64.msi).Hash -ne '80a89ad8966d78c242fed18eb5b06a84787ff24fc68c4e9de96600419f22759e') {
+          if ((Get-FileHash -LiteralPath "release/$name").Hash -ne $pin[1]) {
             throw 'Unexpected baseline MSI'
           }
-      - name: Upgrade through the installed Luma 3.2.2 player and verify uninstall
+      - name: Upgrade through the installed Luma player and verify uninstall
         env:
           UPDATE_MODE: ${{ matrix.mode }}
           NOCTLUME_MSI_HASH: ${{ inputs.sha256 }}
@@ -62,7 +69,11 @@ jobs:
             if ($digest -notmatch '^[A-Fa-f0-9]{64}$') { throw 'Invalid checksum' }
           }
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          $msi = (Resolve-Path release/Luma-3.2.2-x64.msi).Path
+          $base = $env:UPDATE_BASELINE
+          $name = "Luma-$base-x64.msi"
+          $pin = (Import-PowerShellDataFile -LiteralPath 'scripts/msi-baselines.psd1')[$name]
+          $msi = (Resolve-Path -LiteralPath "release/$name").Path
+          if (!$pin -or $pin[0] -cne $base -or (Get-FileHash -LiteralPath $msi).Hash -ne $pin[1]) { throw 'Baseline mismatch' }
           $app = Join-Path $env:LOCALAPPDATA 'Programs\noctlume MSI\noctlume.exe'
           $dataRoot = Join-Path $env:LOCALAPPDATA 'nosociety-music'
           $result = Join-Path $dataRoot 'updates/result'
@@ -76,9 +87,9 @@ jobs:
           }
           $options = '/i "{0}" /qn /norestart STARTMENU_SHORTCUT=0 DESKTOP_SHORTCUT=1' -f $msi
           $before = Start-Process msiexec.exe -ArgumentList $options -WindowStyle Hidden -PassThru -Wait
-          if ($before.ExitCode -or (Get-ItemPropertyValue $key Version) -ne '3.2.2' -or
-              (Get-FileHash -LiteralPath $app).Hash -ne 'd0573df7f33d8c7c129cf9bfcde0ce0ee2e18f173ffb65f1a0f24759e8156c25') {
-            throw 'Invalid installed 3.2.2 player'
+          if ($before.ExitCode -or (Get-ItemPropertyValue $key Version) -ne $base -or
+              (Get-FileHash -LiteralPath $app).Hash -ne $pin[2]) {
+            throw "Invalid installed $base player"
           }
           if (!(Test-Path $desktop) -or (Test-Path $menu)) { throw 'Unexpected baseline shortcuts' }
           pwsh -NoProfile -File scripts/check-live-update.ps1
@@ -99,4 +110,4 @@ jobs:
           foreach ($db in 'device.sqlite3','profile-1.sqlite3') {
             if (!(Test-Path -LiteralPath (Join-Path $dataRoot "profile\v6\$db"))) { throw 'Uninstall removed the profile' }
           }
-          Write-Output "PASS 3.2.2 to $version via $env:UPDATE_MODE UI, checksums, desktop-only shortcut and uninstall"
+          Write-Output "PASS $base to $version via $env:UPDATE_MODE UI, checksums, desktop-only shortcut and uninstall"

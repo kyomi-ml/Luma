@@ -21,10 +21,10 @@ import { periodBounds, periods } from './replay.mjs'
 import { useMediaLinks } from './mediaLinks'
 export { PresenceSettings } from './PresenceSettings'
 
-export function useIntegrations(p, settings, notice) {
+export function useIntegrations(p, settings, notice, lyrics) {
   const [exclusive, setExclusive] = useState(false),
     [busy, setBusy] = useState(false)
-  const links = useMediaLinks(p, settings, notice)
+  const links = useMediaLinks(p, settings, notice, lyrics)
   const pending = useRef(false)
   async function toggle(value) {
     if (pending.current) return

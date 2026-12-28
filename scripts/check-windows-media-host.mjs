@@ -2,11 +2,91 @@
 // selects the build. --headless-fixture: no Windows host or system controls,
 // just the bundled UI, a fake Media Session and a muted in-memory WAV.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { promisify } from 'node:util'
+
+// Windows PowerShell 5.1 has the WinRT projection. Read the same fields as a
+// system widget, without opening Smooth, playing audio or issuing media commands.
+// Only inspect the synthetic track on a disposable desktop. Never log metadata.
+const readSession = `
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$task = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+  $_.Name -eq 'AsTask' -and $_.GetParameters().Length -eq 1 -and
+  $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'
+} | Select-Object -First 1
+function Read-MediaResult($request, [type]$kind) {
+  $pending = $task.MakeGenericMethod($kind).Invoke($null, @($request))
+  if (!$pending.Wait(2500)) { throw 'WinRT timeout' }
+  $pending.GetAwaiter().GetResult()
+}
+$managerType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime]
+$mediaType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime]
+$streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType=WindowsRuntime]
+$manager = Read-MediaResult ($managerType::RequestAsync()) $managerType
+$deadline = [DateTime]::UtcNow.AddSeconds(4)
+$found = $false
+do {
+  foreach ($session in $manager.GetSessions()) {
+    $found = $true
+    $media = Read-MediaResult ($session.TryGetMediaPropertiesAsync()) $mediaType
+    if ($media.Title -cne $env:LUMA_QA_TITLE -or $media.Artist -cne $env:LUMA_QA_ARTIST -or
+        $media.AlbumTitle -cne 'Local' -or !$media.Thumbnail) { continue }
+    if ($session.GetPlaybackInfo().PlaybackStatus.ToString() -cne $env:LUMA_QA_STATUS) { continue }
+    $image = Read-MediaResult ($media.Thumbnail.OpenReadAsync()) $streamType
+    # Windows PowerShell projects this interface as __ComObject. Bind the
+    # one-argument overload explicitly to obtain an owned .NET stream.
+    $asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object {
+      $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Length -eq 1
+    } | Select-Object -First 1
+    $stream = $asStream.Invoke($null, @($image))
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+      if ($stream.Length -lt 1 -or $stream.Length -gt 1048576) { throw 'Invalid thumbnail size' }
+      [Convert]::ToBase64String($sha.ComputeHash($stream))
+    } finally { $sha.Dispose(); $stream.Dispose() }
+    exit 0
+  }
+  Start-Sleep -Milliseconds 125
+} while ([DateTime]::UtcNow -lt $deadline)
+if (!$found) { 'absent'; exit 0 }
+throw 'The fixture title, artist, album, status or cover did not reach Windows'
+`
+
+async function observe(title, artist, status) {
+  const { stdout } = await promisify(execFile)('powershell.exe', [
+    '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(readSession, 'utf16le').toString('base64'),
+  ], {
+    windowsHide: true, timeout: 15000,
+    env: { ...process.env, LUMA_QA_TITLE: title, LUMA_QA_ARTIST: artist, LUMA_QA_STATUS: status },
+  })
+  return stdout.trim()
+}
 
 async function exerciseNative(page) {
   await page.locator('.shell').waitFor()
-  return page.evaluate(async () => {
+  const title = 'Fixture ' + randomUUID()
+  const canRead = process.env.TEST_REQUIRE_SMTC === '1' ||
+    (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted')
+  const lines = ['Строка 1', 'Строка 2']
+  let baseline
+  if (canRead) await page.exposeFunction('checkFixtureSession', async stage => {
+    assert.ok([0, 1, 2, 3].includes(stage))
+    if (baseline === 'absent') return
+    const cover = await observe(title, lines[stage - 1] ?? 'Synthetic', stage === 3 ? 'Paused' : 'Playing')
+    if (stage === 0 && cover === 'absent' && process.env.TEST_REQUIRE_SMTC !== '1') {
+      baseline = 'absent'
+      console.log('SKIP Windows did not expose a global media session on this runner')
+      return
+    }
+    assert.match(cover, /^[A-Za-z0-9+/]{43}=$/, 'Expected an observable 256 × 256 test cover')
+    if (stage === 0) baseline = cover
+    assert.equal(cover, baseline, 'Changing the current line or pausing must retain the thumbnail')
+    if (stage === 3) console.log('PASS Windows readback observed both lines, stable title and cover, and restored artist on pause')
+  })
+  return page.evaluate(async ({ title, lines, canRead }) => {
     const { call } = window.music
     const { epoch } = await call('profileInfo')
     if (!Number.isSafeInteger(epoch) || epoch < 1) throw Error('Missing test profile generation')
@@ -19,7 +99,7 @@ async function exerciseNative(page) {
     let revision = 40000
     const update = (patch = {}) => call('mediaSync', {
       epoch, revision: ++revision, serial: 40000, en: false, private: false,
-      title: 'Fixture', artist: 'Synthetic', album: 'Local', rate: 1, duration: 30,
+      title, artist: 'Synthetic', album: 'Local', rate: 1, duration: 30,
       position: 2, status: 'playing', canPlay: false, canPause: true,
       canPrevious: true, canNext: true, canSeek: true, ...patch,
     })
@@ -34,9 +114,17 @@ async function exerciseNative(page) {
       }
       result.malformed = await art('AAAA')
       result.cover = await art()
+      const readBack = canRead && result.first?.smtc && result.cover
+      if (readBack) await window.checkFixtureSession(0)
+      result.line = await update({ line: lines[0], position: 3 })
+      if (readBack) await window.checkFixtureSession(1)
+      result.nextLine = await update({ line: lines[1], position: 5 })
+      if (readBack) await window.checkFixtureSession(2)
       result.pause = await update({
+        line: lines[1], // A late line must not remain visible after pause.
         status: 'paused', canPlay: true, canPause: false, canNext: false, canSeek: false, position: 7,
       })
+      if (readBack) await window.checkFixtureSession(3)
       result.seek = await update({ position: 17, rate: 1.25, canNext: false })
       result.staleRevision = await update({ revision: 1 })
       result.oldProfile = await update({ epoch: epoch + 1 })
@@ -49,7 +137,7 @@ async function exerciseNative(page) {
       })
     }
     return result
-  })
+  }, { title, lines, canRead })
 }
 
 // After exercising real IPC, make the native transport unavailable on purpose.
@@ -157,7 +245,7 @@ function nativeReport(result) {
   assert.equal(result.staleRevision, null, 'The host must ignore a late revision')
   assert.equal(result.oldProfile, null, 'Only the open profile may update the session')
   assert.ok(result.staleArt === false || result.staleArt === null, 'A stale cover was accepted')
-  const steps = [result.first, result.pause, result.seek, result.private, result.stop]
+  const steps = [result.first, result.line, result.nextLine, result.pause, result.seek, result.private, result.stop]
   for (const step of steps) {
     assert.ok(step && ['smtc', 'active', 'thumbbar'].every(field => typeof step[field] === 'boolean'),
       'Expected host capability flags for every valid mediaSync request')
@@ -239,19 +327,20 @@ async function checkHeadless() {
   const { origin, serve } = await import('./web-audio-fixture.mjs')
   const server = { smtc: false, active: false, thumbbar: false }
   const result = {
-    first: server, pause: server, seek: server, private: server, stop: server, malformed: false,
+    first: server, line: server, nextLine: server, pause: server, seek: server, private: server, stop: server, malformed: false,
     staleRevision: null, oldProfile: null, cover: false, staleArt: false,
   }
   assert.deepEqual(nativeReport(result), { smtc: false, taskbar: false })
   assert.equal(nativeReport({ ...result, stop: { ...server, thumbbar: true } }).taskbar, false)
   assert.throws(() => nativeReport({ ...result, pause: null }), /capability flags/)
   const active = { ...server, smtc: true, active: true }
-  const all = { ...result, first: active, pause: active, seek: active, private: active,
+  const all = { ...result, first: active, line: active, nextLine: active, pause: active, seek: active, private: active,
     stop: { ...active, active: false }, cover: true }
   assert.deepEqual(nativeReport(all), { smtc: true, taskbar: false })
+  assert.throws(() => nativeReport({ ...all, nextLine: server }))
   assert.throws(() => nativeReport({ ...all, cover: false }), /must accept/)
   const ready = { ...active, thumbbar: true }
-  const interactive = { ...all, first: ready, pause: ready, seek: ready, private: ready,
+  const interactive = { ...all, first: ready, line: ready, nextLine: ready, pause: ready, seek: ready, private: ready,
     stop: { ...ready, active: false } }
   assert.deepEqual(nativeReport(interactive), { smtc: true, taskbar: true })
   assert.equal(nativeReport({ ...interactive, pause: active }).taskbar, false)

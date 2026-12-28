@@ -11,6 +11,31 @@ fn state() -> Snapshot {
 }
 
 #[test]
+fn current_line_is_a_display_override_only_while_playing() {
+    let data = json!({
+        "epoch": 3, "serial": 2, "revision": 4, "status": "playing",
+        "title":"Signal","artist":"Studio","line":"Caption 1?"
+    });
+    let active = Snapshot::parse(data.clone()).unwrap();
+    assert_eq!(active.display_artist(), "Caption 1?");
+    assert_eq!(active.artist, "Studio");
+    for (field, value, expected) in [
+        ("status", json!("paused"), "Studio"),
+        ("status", json!("loading"), "Studio"),
+        ("status", json!("stopped"), ""),
+        ("private", json!(true), ""),
+        ("line", json!("https://example.test/"), "Studio"),
+        ("line", json!(""), "Studio"),
+    ] {
+        let mut next = data.clone();
+        next[field] = value;
+        let next = Snapshot::parse(next).unwrap();
+        assert!(next.line.is_empty());
+        assert_eq!(next.display_artist(), expected);
+    }
+}
+
+#[test]
 fn old_profile_timeline_and_art_are_rejected() {
     let current = state();
     let mut next = current.clone();

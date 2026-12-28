@@ -54,7 +54,7 @@ const topic = {
   play: 'очередь позиция переход тишина пауза автопродолжение свои файлы коллекция каталог',
   look: 'прозрачность анимация фон обложки трей звуки виджеты расширения главная json язык русский английский',
   eco: 'экономичный режим память батарея диагностика кадры ввод запуск отчёт power saving memory battery diagnostics startup input frames report',
-  connect: 'горячие клавиши управление телефон discord obs last.fm lastfm listenbrainz скробблинг история keyboard shortcuts phone remote history scrobbling',
+  connect: 'горячие клавиши управление телефон discord smooth windows rainmeter виджеты строка песни текст статус widgets status lyrics obs last.fm lastfm listenbrainz скробблинг история keyboard shortcuts phone remote history scrobbling',
   data: 'кэш обновления автообновление скачать установить версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub',
 }
 export function SettingsRail({ tab, select, back }) {

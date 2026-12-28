@@ -215,23 +215,43 @@ function ListenFiles({ p }) {
   )
 }
 
+function WidgetFiles({ settings, change, integration: { widgets }, notice }) {
+  const folder = widgets?.folder
+  return (
+    <details>
+      <summary>{say('widgetFiles')}{widgets?.folder ? ' · ' + say('widgetActive') : ''}</summary>
+      <div className="mediaDetail">
+        <small className="muted">{say('widgetHelp')}</small>
+        <Switch label={say('widgetTrack')} value={settings.widgetNow === true}
+          onChange={(widgetNow) => change({ widgetNow })} />
+        {settings.widgetNow && (
+          <>
+            <Switch label={say('widgetLyrics')} value={settings.widgetLyrics === true}
+              onChange={(widgetLyrics) => change({ widgetLyrics })} />
+            {folder ? (
+              <>
+                <LocalAddress label="JSON" link={folder + '\\now-playing.json'} notice={notice} />
+                <LocalAddress label={say('widgetTitle')} link={folder + '\\now-playing.txt'} notice={notice} />
+                {settings.widgetLyrics && (
+                  <LocalAddress label={say('widgetLine')} link={folder + '\\lyrics.txt'} notice={notice} />
+                )}
+              </>
+            ) : (
+              <small role="status">{say(widgets ? 'widgetError' : 'widgetWaiting')}</small>
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  )
+}
+
 export function PresenceSettings(props) {
   const { settings, p, change, integration } = props
   const hidden = settings.privateMode ? 'hidden' : p.privateTrack ? 'hiddenSong' : null
   return (
     <>
       <h3>Discord Rich Presence</h3>
-      <label className="field">
-        Application ID
-        <input
-          className="filter discordId"
-          inputMode="numeric"
-          placeholder={tr('ID приложения Discord')}
-          value={settings.clientId || ''}
-          maxLength={20}
-          onChange={(e) => change({ clientId: e.target.value.replace(/\D/g, '') })}
-        />
-      </label>
       <Switch label={say('discord')} value={settings.discord} onChange={(discord) => change({ discord })} />
       {settings.discord && (
         <>
@@ -245,14 +265,45 @@ export function PresenceSettings(props) {
             value={settings.discordCover === true}
             onChange={(discordCover) => change({ discordCover })}
           />
+          <Switch label={say('discordLyrics')} value={settings.discordLyrics === true}
+            onChange={(discordLyrics) => change({ discordLyrics })} />
+          {settings.discordLyrics && <small className="muted">{say('discordLimit')}</small>}
         </>
       )}
       <small role="status" className="muted">
         {hidden
           ? say(hidden)
-          : tr(integration.status) ||
-            tr('Для подключения нужен запущенный Discord и ID вашего приложения Discord.')}
+          : tr(integration.status) || say('discordHelp')}
       </small>
+      <details>
+        <summary>{say('advanced')}</summary>
+        <div className="mediaDetail">
+          <label className="field">
+            Application ID
+            <input
+              className="filter discordId"
+              inputMode="numeric"
+              placeholder={tr('ID приложения Discord')}
+              value={settings.clientId || ''}
+              maxLength={20}
+              onChange={(e) => change({ clientId: e.target.value.replace(/\D/g, '') })}
+            />
+          </label>
+          <small className="muted">{say('ownApp')}</small>
+        </div>
+      </details>
+      <h3>{say('windows')}</h3>
+      <Switch label={say('smoothLyrics')} value={settings.smoothLyrics === true}
+        onChange={(smoothLyrics) => change({ smoothLyrics })} />
+      <small className="muted">{say('smoothHelp')}</small>
+      {!hidden && (settings.smoothLyrics || (settings.discord && settings.discordLyrics) ||
+        (settings.widgetNow && settings.widgetLyrics)) && (
+        <div className="mediaLinePreview">
+          <small>{say('currentLine')}</small>
+          <span>{integration.line || say('noLine')}</span>
+        </div>
+      )}
+      <WidgetFiles {...props} />
       <ObsPanel {...props} />
       {!settings.privateMode && <ListenFiles p={p} />}
     </>

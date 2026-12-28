@@ -2,6 +2,8 @@
 
 [Русский](WIDGETS.md) · [SDK](../src/widgetSdk.mjs) · [JSON validator](../scripts/validate-widget.mjs)
 
+For the current track and lyrics outside Luma, see [Smooth, OBS and widget files](WHATS-NEW-330.en.md#smooth-and-windows).
+
 A widget is a local card with a title, a short message and up to two navigation buttons. The player renders it and handles button presses. You can write a card in a text editor, then check it without opening the player or signing in.
 
 ## Example gallery

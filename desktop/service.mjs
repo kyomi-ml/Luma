@@ -9,6 +9,7 @@ import { createPersonalCloud } from './cloud-client.mjs'
 import { setupCatalog } from './catalog.mjs'
 import { helpers } from './bridge.mjs'
 import { obsSource } from './obs.mjs'
+import { widgetFiles } from './widgetNow.mjs'
 import { inspectAudio, folderTask, cancelFolder, pathKey, readCatalogTags } from './folders.mjs'
 import { inspectFlac } from './quality.mjs'
 import { phone, checkVersion } from './phone.mjs'
@@ -43,6 +44,7 @@ const audioTools = helpers({
 })
 const remote = phone(send)
 const obs = obsSource()
+const widgets = widgetFiles(data)
 const sources = new Map()
 const prefix = '/' + randomUUID() + '/'
 let base
@@ -153,6 +155,7 @@ const actions = {
   obsStart: obs.start,
   obsUpdate: obs.update,
   obsStop: obs.stop,
+  widgetNow: widgets.update,
   checkVersion,
   async init() {
     return ready
@@ -232,6 +235,7 @@ lines.on('line', async (line) => {
       personal.disconnect()
       sources.clear()
       remote.close()
+      await widgets.update(null).catch(() => {})
     }
     const value = await actions[msg.name](...msg.args)
     write({ id, value: value ?? null })
@@ -244,12 +248,13 @@ lines.on('line', async (line) => {
     })
   }
 })
-lines.on('close', () => {
+lines.on('close', async () => {
   obs.stop()
   remote.close()
   personal.disconnect(false)
   audioTools.cleanup()
   local.close()
+  await widgets.close().catch(() => {})
   process.exit(0)
 })
 const restoring = restore()

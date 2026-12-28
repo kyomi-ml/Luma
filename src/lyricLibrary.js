@@ -64,7 +64,7 @@ function trimCache(requests) {
 }
 
 // Mounted once per profile, before the startup snapshot is released. Only the
-// existing catalog reader can request provider lyrics, and only while viewed.
+// existing catalog reader requests lyrics for a view or opted-in integration.
 export function useLyricLibrary(player, settings, notice, change) {
   const track = player.selected
   const key = recordingKey(track)

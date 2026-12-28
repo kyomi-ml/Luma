@@ -317,6 +317,10 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
             "discord",
             "discordArtist",
             "discordCover",
+            "discordLyrics",
+            "smoothLyrics",
+            "widgetNow",
+            "widgetLyrics",
             "clientId",
         ] {
             if let Some(value) = current.get(key) {
@@ -571,7 +575,8 @@ mod tests {
     #[test]
     fn restore_keeps_missing_permissions_missing_and_respects_new_opt_outs() -> Result<()> {
         let (mut h, dir, profile) = fixture()?;
-        let old = json!({"settings":{"discord":true,"clientId":"old","discordCover":true}});
+        let old = json!({"settings":{"discord":true,"clientId":"old","discordCover":true,
+            "discordLyrics":true,"smoothLyrics":true,"widgetNow":true,"widgetLyrics":true}});
         h.run(&dir, "storageWrite", req(&profile, old))?;
         let copy = h.run(&dir, "backupCreate", profile.clone())?;
         let current = json!({"settings":{"discordArtist":false}});

@@ -41,6 +41,7 @@ struct Snapshot {
     status: Status,
     title: String,
     artist: String,
+    line: String,
     album: String,
     duration: f64,
     position: f64,
@@ -97,6 +98,17 @@ impl Snapshot {
         state.can_seek &=
             state.duration > 0.0 && !matches!(state.status, Status::Stopped | Status::Loading);
         state.title = label(&state.title);
+        if state.private
+            || state.title.is_empty()
+            || state.status != Status::Playing
+            || state.line.len() > 960
+            || state.line.contains(['\\', '/', '@', '='])
+            || state.line.chars().any(|c| c.is_control())
+        {
+            state.line.clear();
+        } else {
+            state.line = state.line.trim().chars().take(240).collect();
+        }
         if state.private || state.title.is_empty() || state.status == Status::Stopped {
             state.title = "Luma".into();
             state.artist.clear();
@@ -106,6 +118,13 @@ impl Snapshot {
             state.album = label(&state.album);
         }
         Some(state)
+    }
+    fn display_artist(&self) -> &str {
+        if self.line.is_empty() {
+            &self.artist
+        } else {
+            &self.line
+        }
     }
     fn accepts(&self, next: &Self) -> bool {
         self.epoch == next.epoch && self.revision < next.revision && self.serial <= next.serial

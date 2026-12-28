@@ -1235,8 +1235,7 @@ mod tests {
             .strip_prefix('v')
             .unwrap();
         assert!(valid_version(v).is_some());
-        let url =
-            format!("https://github.com/kyomi-ml/Luma/releases/download/v{v}/SHA256SUMS.txt");
+        let url = format!("https://github.com/kyomi-ml/Luma/releases/download/v{v}/SHA256SUMS.txt");
         let sums = small(&url, 65536, 0).unwrap();
         let msi = release["assets"]
             .as_array()

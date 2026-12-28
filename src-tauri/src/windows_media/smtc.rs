@@ -99,14 +99,20 @@ impl Controls {
             || old.title != view.title
             || old.artist != view.artist
             || old.album != view.album;
-        if changed {
+        if changed || old.line != view.line {
             let display = self.transport.DisplayUpdater()?;
-            display.ClearAll()?;
-            display.SetType(MediaPlaybackType::Music)?;
+            // A lyric update keeps the existing thumbnail, timeline and
+            // transport identity. A new recording still clears all fields.
+            if changed {
+                display.ClearAll()?;
+                display.SetType(MediaPlaybackType::Music)?;
+            }
             let music = display.MusicProperties()?;
-            music.SetTitle(&view.title.as_str().into())?;
-            music.SetArtist(&view.artist.as_str().into())?;
-            music.SetAlbumTitle(&view.album.as_str().into())?;
+            if changed {
+                music.SetTitle(&view.title.as_str().into())?;
+                music.SetAlbumTitle(&view.album.as_str().into())?;
+            }
+            music.SetArtist(&view.display_artist().into())?;
             display.Update()?;
         }
         let status = match view.status {
