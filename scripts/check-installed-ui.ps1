@@ -38,19 +38,30 @@ function Find-PlayerButton([string] $Name, [string] $English) {
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Accessible control not found: $English"
 }
-function Invoke-PlayerButton([string] $Name, [string] $English) {
+function Invoke-PlayerButton([string] $Name, [string] $English, [string] $ExpectedToggleState = '') {
     $button = Find-PlayerButton $Name $English
-    Write-Output "Invoking $English"
-    $button.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+    $pattern = $null
+    # WebView2 exposes aria-pressed buttons as Toggle, ordinary actions as Invoke.
+    if ($ExpectedToggleState -and $button.TryGetCurrentPattern([TogglePattern]::Pattern, [ref]$pattern)) {
+        $state = $pattern.Current.ToggleState.ToString()
+        if ($state -cne $ExpectedToggleState) { throw "Unexpected toggle state for $English ($state)" }
+        Write-Output "Toggling $English from $state"
+        $pattern.Toggle()
+    } elseif ($button.TryGetCurrentPattern([InvokePattern]::Pattern, [ref]$pattern)) {
+        Write-Output "Invoking $English"
+        $pattern.Invoke()
+    } else {
+        throw "No supported action pattern for $English"
+    }
     Start-Sleep -Milliseconds 400
 }
 function Test-WindowControls {
     $initial = [AutomationElement]::FromHandle($player.MainWindowHandle).Current.BoundingRectangle
-    Invoke-PlayerButton 'Во весь экран' 'Full screen'
+    Invoke-PlayerButton 'Во весь экран' 'Full screen' 'Off'
     [void](Find-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen')
     Invoke-PlayerButton 'Свернуть' 'Minimize'
     & (Join-Path $PSScriptRoot 'restore-test-window.ps1') -ProcessId $player.Id -Executable $player.Path
-    Invoke-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen'
+    Invoke-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen' 'On'
     [void](Find-PlayerButton 'Во весь экран' 'Full screen')
     Start-Sleep -Milliseconds 1100
     $player.Refresh()
