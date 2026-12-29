@@ -81,7 +81,24 @@ for (const value of [false, null, 'false', 0]) assert.equal(discordCoverEnabled(
 assert.equal(mediaCover(cover.replace('yandex.net', 'yandex.ru')), cover)
 assert.equal(mediaCover(cover.replace('avatars.', 'avatars.mds.')), cover)
 assert.equal(mediaCover(cover.replace('400x400', '%%')), cover)
+const mirror = cover.replace('avatars.', 'music-avatars.music.')
+assert.equal(mediaCover(mirror), cover)
+assert.equal(mediaCover(mirror.replace('400x400', '%%')), cover)
+assert.equal(mediaCover(mirror.replace('400x400', '100x100')), cover.replace('400x400', '100x100'))
+const mirrored = { ...player, active: { ...track, cover: mirror } }
+assert.equal(mediaState(mirrored).cover, cover)
+assert.equal(mediaState(mirrored, { privateMode: true }).cover, '')
 for (const input of [
+  mirror.replace('https:', 'http:'),
+  mirror.replace('https://', 'https://name@'),
+  mirror.replace('.net/', '.net.other/'),
+  mirror.replace('.net/', '.net:443/'),
+  mirror.replace('.net/', '.net@other/'),
+  mirror.replace('music-avatars', 'music-avatarſ'),
+  mirror.replace('get-music-content', 'get-yapic'),
+  mirror.replace('a.1', '%2e%2e'),
+  mirror + '?key=test',
+  mirror + '#extra',
   cover + '?id=3',
   cover + '#hash',
   cover.replace('net/', 'net.test/'),

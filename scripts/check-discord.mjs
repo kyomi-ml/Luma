@@ -55,6 +55,10 @@ async function advance(ms) {
   await flush()
 }
 try {
+  const cdn = peer()
+  await cdn.publish(app, { ...song, cover: 'https://music-avatars.music.yandex.net/get-music-content/100/a.1/100x100' })
+  assert.equal(cdn.writes[0].assets?.large_image, 'https://avatars.yandex.net/get-music-content/100/a.1/400x400')
+  cdn.close()
   const a = peer()
   await a.publish(app, { ...line(1), cover: 'https://avatars.mds.yandex.net/get-music-content/100/a.1/orig' })
   assert.deepEqual(a.writes[0], {

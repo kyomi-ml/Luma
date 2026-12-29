@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
-    time::Duration,
 };
 
 pub struct Core {
@@ -36,14 +35,7 @@ impl Core {
         tray: bool,
     ) -> std::io::Result<Self> {
         let service = Runtime::start(&profile, notify.clone()).await?;
-        let http = reqwest::Client::builder()
-            .https_only(true)
-            .pool_max_idle_per_host(3)
-            .timeout(Duration::from_secs(12))
-            .connect_timeout(Duration::from_secs(6))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| std::io::Error::other("Не удалось открыть сетевой клиент"))?;
+        let http = super::artwork::client()?;
         Ok(Self {
             window,
             notify,

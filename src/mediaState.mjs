@@ -33,7 +33,7 @@ export function mediaCover(url) {
   if (typeof url !== 'string' || url.length > 384) return ''
   // Old catalogue entries can use a mirror or an unexpanded size template.
   // Rebuild only the public artwork path, never a local URL or query string.
-  const parts = /^https:\/\/(?:avatars\.yandex\.(?:net|ru)|avatars\.mds\.yandex\.net)\/get-music-content\/(\d+)\/([a-z0-9._-]+)\/(\d{2,4}x\d{2,4}|orig|%%)$/i.exec(url)
+  const parts = /^https:\/\/(?:avatars\.yandex\.(?:net|ru)|avatars\.mds\.yandex\.net|music-avatars\.music\.yandex\.net)\/get-music-content\/(\d+)\/([a-z0-9._-]+)\/(\d{2,4}x\d{2,4}|orig|%%)$/i.exec(url)
   if (!parts || parts[2] === '..' || parts[2] === '.') return ''
   const [, bucket, key, size] = parts
   return 'https://avatars.yandex.net/get-music-content/' + bucket + '/' + key + '/' + (size === '%%' ? '400x400' : size)

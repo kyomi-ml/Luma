@@ -4,10 +4,26 @@ use super::Core;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use url::Url;
 
 const LIMIT: usize = 12 * 1024 * 1024;
+const AVATARS: &str = "avatars.yandex.net";
+const MUSIC_AVATARS: &str = "music-avatars.music.yandex.net";
+const CONTENT: &str = "/get-music-content/";
+const PLAYLIST: &str = "/get-music-user-playlist/";
+
+pub(super) fn client() -> std::io::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .https_only(true)
+        .pool_max_idle_per_host(3)
+        .timeout(Duration::from_secs(12))
+        .connect_timeout(Duration::from_secs(6))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| std::io::Error::other("Не удалось открыть сетевой клиент"))
+}
 
 fn remote(path: &str, pixels: u32) -> Option<Url> {
     if path.len() > 2048 {
@@ -18,41 +34,94 @@ fn remote(path: &str, pixels: u32) -> Option<Url> {
         || !url.username().is_empty()
         || url.password().is_some()
         || url.port().is_some()
-        || url.query().is_some()
         || url.fragment().is_some()
     {
         return None;
     }
-    match url.host_str()? {
-        "avatars.yandex.net"
-        | "avatars.yandex.ru"
-        | "avatars.mds.yandex.net"
-        | "avatars.mds.yandex.ru" => {
-            if ![
-                "/get-music-content/",
-                "/get-yapic/",
-                "/get-music-user-playlist/",
-                "/get-music-promo/",
-                "/get-music-misc/",
-            ]
+    let music = url.path().starts_with(CONTENT);
+    let playlist = url.path().starts_with(PLAYLIST);
+    // The playlist API appends a bare Unix timestamp as a cache revision.
+    // Never pass signed parameters, arbitrary query strings or URLs through.
+    if let Some(q) = url.query()
+        && !(playlist && matches!(q.len(), 10 | 13) && q.bytes().all(|c| c.is_ascii_digit()))
+    {
+        return None;
+    }
+    let host = url.host_str()?;
+    if !matches!(
+        host,
+        AVATARS
+            | MUSIC_AVATARS
+            | "avatars.yandex.ru"
+            | "avatars.mds.yandex.net"
+            | "avatars.mds.yandex.ru"
+    ) {
+        return None;
+    }
+    if music {
+        // Both domains occur in saved tracks. Resolve legacy .ru aliases
+        // here so that updating never requires a library rewrite.
+        if host.ends_with(".ru") {
+            url.set_host(Some(AVATARS)).ok()?;
+        }
+        let size = match pixels {
+            ..=100 => "100x100",
+            101..=200 => "200x200",
+            201..=400 => "400x400",
+            _ => "600x600",
+        };
+        url.path_segments_mut().ok()?.pop().push(size);
+    } else if !playlist
+        && !["/get-yapic/", "/get-music-promo/", "/get-music-misc/"]
             .iter()
             .any(|prefix| url.path().starts_with(prefix))
-            {
-                return None;
-            }
-            if url.path().starts_with("/get-music-content/") {
-                let size = match pixels {
-                    ..=100 => "100x100",
-                    101..=200 => "200x200",
-                    201..=400 => "400x400",
-                    _ => "600x600",
-                };
-                url.path_segments_mut().ok()?.pop().push(size);
-            }
-        }
-        _ => return None,
+    {
+        return None;
     }
     Some(url)
+}
+
+// On a missing thumbnail or an unreachable edge, try the other public CDN
+// once at the standard size. Never follow a server-supplied redirect.
+fn alternate(primary: &Url) -> Option<Url> {
+    if !primary.path().starts_with(CONTENT) {
+        return None;
+    }
+    let host = match primary.host_str()? {
+        MUSIC_AVATARS | "avatars.mds.yandex.net" => AVATARS,
+        AVATARS => MUSIC_AVATARS,
+        _ => return None,
+    };
+    let mut url = primary.clone();
+    url.set_host(Some(host)).ok()?;
+    url.path_segments_mut().ok()?.pop().push("400x400");
+    Some(url)
+}
+
+async fn request_image(http: &reqwest::Client, url: Url) -> Option<Vec<u8>> {
+    let mut response = http
+        .get(url)
+        .header(
+            reqwest::header::ACCEPT,
+            "image/jpeg,image/png,image/webp,image/gif",
+        )
+        .send()
+        .await
+        .ok()?;
+    if response.status() != reqwest::StatusCode::OK
+        || response.content_length().is_some_and(|n| n > LIMIT as u64)
+    {
+        return None;
+    }
+    let mut data = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        if data.len() + chunk.len() > LIMIT {
+            return None;
+        }
+        data.extend_from_slice(&chunk);
+    }
+    image::guess_format(&data).ok()?;
+    Some(data)
 }
 
 fn decode(data: Vec<u8>, size: u32) -> Option<DynamicImage> {
@@ -78,7 +147,7 @@ fn decode(data: Vec<u8>, size: u32) -> Option<DynamicImage> {
 }
 
 impl Core {
-    async fn image_data(&self, path: &str, size: u32) -> Option<Vec<u8>> {
+    async fn image_data(&self, epoch: u64, path: &str, size: u32) -> Option<Vec<u8>> {
         if path.starts_with("replay:") {
             return self.statistics.poster(path);
         }
@@ -96,23 +165,17 @@ impl Core {
                 .ok()?;
         } else {
             let url = remote(path, size)?;
-            let mut response = self
-                .http
-                .get(url)
-                .send()
-                .await
-                .ok()?
-                .error_for_status()
-                .ok()?;
-            if response.content_length().is_some_and(|n| n > LIMIT as u64) {
-                return None;
-            }
-            while let Some(chunk) = response.chunk().await.ok()? {
-                if data.len() + chunk.len() > LIMIT {
+            return tokio::time::timeout(Duration::from_secs(12), async {
+                if let Some(bytes) = request_image(&self.http, url.clone()).await {
+                    return Some(bytes);
+                }
+                if self.epoch.load(Ordering::Acquire) != epoch {
                     return None;
                 }
-                data.extend_from_slice(&chunk);
-            }
+                request_image(&self.http, alternate(&url)?).await
+            })
+            .await
+            .ok()?;
         }
         (data.len() <= LIMIT).then_some(data)
     }
@@ -129,7 +192,7 @@ impl Core {
             return None;
         }
         let size = size.clamp(48, 1024);
-        let bytes = self.image_data(path, size).await?;
+        let bytes = self.image_data(epoch, path, size).await?;
         let image = tokio::task::spawn_blocking(move || f(decode(bytes, size)?))
             .await
             .ok()??;
@@ -152,6 +215,90 @@ pub fn png(image: DynamicImage) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn saved_music_avatars_and_playlist_timestamps() {
+        let track = "https://music-avatars.music.yandex.net/get-music-content/42/ab.a.17-1/400x400";
+        assert_eq!(
+            remote(track, 100).as_ref().map(Url::as_str),
+            Some("https://music-avatars.music.yandex.net/get-music-content/42/ab.a.17-1/100x100")
+        );
+        let list = "https://avatars.yandex.net/get-music-user-playlist/42/ab/400x400?1712829665068";
+        assert_eq!(remote(list, 100).as_ref().map(Url::as_str), Some(list));
+    }
+    #[test]
+    fn fallback_stays_on_public_music_cdn() {
+        for (host, primary, other) in [
+            (MUSIC_AVATARS, MUSIC_AVATARS, AVATARS),
+            (AVATARS, AVATARS, MUSIC_AVATARS),
+            ("avatars.mds.yandex.net", "avatars.mds.yandex.net", AVATARS),
+            ("avatars.yandex.ru", AVATARS, MUSIC_AVATARS),
+            ("avatars.mds.yandex.ru", AVATARS, MUSIC_AVATARS),
+        ] {
+            let path = "/get-music-content/42/ab.a.17-1/";
+            for (px, suffix) in [
+                (96, "100x100"),
+                (200, "200x200"),
+                (256, "400x400"),
+                (720, "600x600"),
+            ] {
+                let url = remote(&format!("https://{host}{path}400x400"), px).unwrap();
+                assert_eq!(url.as_str(), format!("https://{primary}{path}{suffix}"));
+                assert_eq!(
+                    alternate(&url).unwrap().as_str(),
+                    format!("https://{other}{path}400x400")
+                );
+            }
+        }
+        let playlist =
+            "https://music-avatars.music.yandex.net/get-music-user-playlist/42/abc/400x400";
+        assert!(alternate(&remote(playlist, 200).unwrap()).is_none());
+        for q in [
+            "",
+            "key=123",
+            "1712829665068&key=1",
+            "1712829x65068",
+            "123",
+            "1712829665068#frag",
+        ] {
+            assert!(remote(&format!("{playlist}?{q}"), 100).is_none());
+        }
+        for path in [
+            "https://music-avatars.music.yandex.net.example.com/get-music-content/1/key/400x400",
+            "https://music-avatars.music.yandex.net/token",
+            "https://music-avatars.music.yandex.net/get-music-content/1/key/400x400?1712829665068",
+            "https://user@music-avatars.music.yandex.net/get-music-content/1/key/400x400",
+            "http://music-avatars.music.yandex.net/get-music-content/1/key/400x400",
+            "https://music-avatars.music.yandex.net:8800/get-music-content/1/key/400x400",
+        ] {
+            assert!(remote(path, 100).is_none());
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a public Yandex Music image on both CDNs"]
+    async fn public_yandex_image() {
+        let client = client().unwrap();
+        for size in [100, 200, 400, 720] {
+            let mut reference = None;
+            for host in [MUSIC_AVATARS, AVATARS] {
+                let path = format!(
+                    "https://{host}/get-music-content/20622967/df81d626.a.45533401-1/400x400"
+                );
+                let bytes = request_image(&client, remote(&path, size).unwrap())
+                    .await
+                    .expect("public image response");
+                let image = decode(bytes, size).expect("decoded artwork");
+                let expected = size.min(600);
+                assert_eq!((image.width(), image.height()), (expected, expected));
+                let pixels = pixels(image).expect("uploaded artwork");
+                if let Some(other) = &reference {
+                    assert_eq!(&pixels.size, other);
+                }
+                reference = Some(pixels.size);
+            }
+        }
+    }
+
     #[test]
     fn allowlist_and_size() {
         let src = "https://avatars.yandex.net/get-music-content/123/ab/400x400";

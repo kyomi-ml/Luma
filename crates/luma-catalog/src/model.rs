@@ -97,6 +97,7 @@ pub fn cover(v: &Value) -> String {
     let raw = uri
         .strip_prefix("https://")
         .or_else(|| uri.strip_prefix("http://"))
+        .or_else(|| uri.strip_prefix("//"))
         .unwrap_or(uri);
     format!("https://{}", raw.replacen("%%", "400x400", 1))
 }

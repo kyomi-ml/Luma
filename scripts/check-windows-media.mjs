@@ -23,13 +23,15 @@ const adapter = createMediaBridge({
   browser: (state, handler) => fallback.push([state, handler]),
   thumbnail: (url, signal) => new Promise((ok) => artwork.push({ url, signal, ok })),
 })
-adapter.sync(player, {}, 3)
+const mirror = track.cover.replace('avatars.', 'music-avatars.music.')
+adapter.sync({ ...player, active: { ...track, cover: mirror } }, {}, 3)
 await flush()
 const first = sent[0][1]
 assert.equal(first.title, 'Pulse')
 assert.equal(first.status, 'playing')
 assert.doesNotMatch(JSON.stringify(first), /secret-id|random-id|https|cover|mediaKey/)
 assert.equal(artwork.length, 1)
+assert.equal(artwork[0].url, track.cover)
 time = 100
 adapter.sync({ ...player, elapsed: 2.1 }, {}, 3)
 time = 200
@@ -185,9 +187,10 @@ const oldNext = handlers.nexttrack
 oldSeek({ seekTime: 50 })
 oldNext()
 assert.deepEqual(actions.slice(callsBefore), [['seek', 50], ['step', 1]])
-source = { ...source, playId: 2, active: { ...track, id: 'other' } }
+source = { ...source, playId: 2, active: { ...track, id: 'other', cover: mirror } }
 bridge.sync(source, {}, 7)
 await flush()
+assert.deepEqual(session.metadata.artwork, [{ src: track.cover }])
 oldSeek({ seekTime: 3 })
 oldNext()
 assert.equal(actions.length, callsBefore + 2, 'Delayed browser action targeted a different recording')

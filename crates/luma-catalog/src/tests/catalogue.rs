@@ -7,6 +7,75 @@ use crate::{
 };
 
 const UUID: &str = "00000000-0000-4000-8000-000000000001";
+const ART: &str = "music-avatars.music.yandex.net/get-music-content/42/ab.a.123-1/%%";
+const COVER: &str =
+    "https://music-avatars.music.yandex.net/get-music-content/42/ab.a.123-1/400x400";
+
+#[test]
+fn music_avatar_cover_works_with_and_without_a_scheme() {
+    for scheme in ["", "http://", "https://", "//"] {
+        let uri = format!("{scheme}{ART}");
+        let parent = json!({"id":91,"coverUri":uri});
+        assert_eq!(album(&parent)["cover"], COVER, "album, {scheme}");
+        assert_eq!(track_in(&json!({"id":3}), &parent)["cover"], COVER);
+        assert_eq!(
+            track_in(&json!({"id":3,"albums":[parent]}), &Value::Null)["cover"],
+            COVER
+        );
+        assert_eq!(
+            track_in(
+                &json!({"id":3,"coverUri":uri,"cover":{"uri":"ignored/%%"}}),
+                &parent
+            )["cover"],
+            COVER
+        );
+    }
+}
+
+#[tokio::test]
+async fn catalog_keeps_cover_priority_and_playlist_cache_version() {
+    let f = Fixture::new(|r| {
+        assert!(!r.authorized);
+        match r.path.as_str() {
+            "/landing3/chart" => Reply::result(json!({"chart":{"tracks":[
+                {"track":{"id":1,"coverUri":ART,"ogImage":"other/%%"}},
+                {"track":{"id":2,"coverUri":"","cover":{"uri":ART,"itemsUri":["other/%%"]}}},
+                {"track":{"id":3,"cover":{"itemsUri":[ART]},"ogImage":"other/%%"}},
+                {"track":{"id":4,"ogImage":ART}},
+                {"track":{"id":5,"albums":[{"coverUri":ART}]}},
+            ]}})),
+            "/albums/1/with-tracks" => Reply::result(json!({"id":1,"title":"Collection",
+                "coverUri":ART, "volumes":[[{"id":7}]]})),
+            "/search" => Reply::result(json!({
+                "tracks":{"results":[{"id":8,"coverUri":ART}]},
+                "artists":{"results":[{"id":9,"name":"Test","cover":{"uri":ART}}]},
+                "albums":{"results":[{"id":1,"coverUri":ART}]},
+                "playlists":{"results":[{"kind":3,"cover":{
+                    "uri":"avatars.yandex.net/get-music-user-playlist/1/2.3.4/%%?1712829665068"
+                }}]}
+            })),
+            _ => panic!("unexpected route"),
+        }
+    })
+    .await;
+    let chart = f.call("chart", &[]).await.unwrap();
+    assert_eq!(chart.as_array().unwrap().len(), 5);
+    for row in chart.as_array().unwrap() {
+        assert_eq!(row["cover"], COVER);
+    }
+    let result = f.call("album", &[json!(1)]).await.unwrap();
+    assert_eq!(result["cover"], COVER);
+    assert_eq!(result["tracks"][0]["cover"], COVER);
+    let search = f.call("search", &[json!("demo")]).await.unwrap();
+    for field in ["tracks", "artists", "albums"] {
+        assert_eq!(search[field][0]["cover"], COVER);
+    }
+    assert_eq!(
+        search["playlists"][0]["cover"],
+        "https://avatars.yandex.net/get-music-user-playlist/1/2.3.4/400x400?1712829665068"
+    );
+}
+
 #[test]
 fn track_album_and_id_contract() {
     let a = json!({"id":8,"title":"Collection","artists":[{"name":"First","id":9},{"name":"Second"}],

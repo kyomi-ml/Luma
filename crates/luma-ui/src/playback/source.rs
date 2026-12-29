@@ -70,10 +70,20 @@ impl Luma {
         }
         let track = self.resolve(row);
         let source = Requested::from(&track);
-        if self.player.versions.active.as_ref().map_or_else(
-            || Requested::from(&self.player.active) == source,
-            |old| *old == source,
-        ) {
+        let current = &self.player.active;
+        let same_recording = current["file"] == source.file && current["audio"] == source.audio;
+        if self
+            .player
+            .versions
+            .active
+            .as_ref()
+            .map_or(same_recording, |old| *old == source)
+        {
+            // Metadata can arrive after restoring the queue. Keep the playing
+            // source intact, including a catalog fallback for a failed override.
+            if same_recording && current.is_object() && current["cover"] != track["cover"] {
+                self.player.active["cover"] = track["cover"].clone();
+            }
             return;
         }
         let same_listen = self.player.started || self.player.versions.same_listen;
@@ -103,5 +113,93 @@ impl Luma {
             self.player.started = false;
             self.checkpoint();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Event, Luma};
+    use serde_json::{Value, json};
+
+    const ART: &str = "https://avatars.yandex.net/get-music-content/42/sample/400x400";
+
+    fn restored() -> Luma {
+        let mut a = Luma::with_context(Default::default(), Default::default());
+        a.ready = true;
+        a.epoch = 4;
+        a.data["queue"] = json!([{"id":"42","title":"Saved","seconds":125,"cover":""}]);
+        a.data["resume"] = json!({"id":"42","time":31.});
+        a.restore_player();
+        a.refresh_recording();
+        a.requests();
+        a
+    }
+
+    fn versions(a: &mut Luma, entry: Value) {
+        a.fetch("versions", json!([]), "versions");
+        let req = a
+            .requests()
+            .into_iter()
+            .find(|r| r.name == "versions")
+            .unwrap();
+        a.receive(Event::Result(req.id, Ok(json!({"tracks":{"42":entry}}))));
+        a.refresh_recording();
+    }
+
+    #[test]
+    fn delayed_versions_update_only_the_restored_dock_cover() {
+        let mut a = restored();
+        let queue = a.data["queue"].clone();
+        let mut expected = a.player.active.clone();
+        expected["cover"] = json!(ART);
+        versions(&mut a, json!({"cover":ART,"title":"Other","seconds":210}));
+        assert_eq!(a.player.active, expected);
+        assert_eq!(a.player.elapsed, 31.);
+        assert_eq!(a.player.serial, 0);
+        assert_eq!(a.data["queue"], queue);
+        assert!(a.storage.dirty.is_empty() && a.requests().is_empty());
+    }
+
+    #[test]
+    fn changing_and_resetting_a_private_current_cover_does_not_restart_the_track() {
+        let mut a = restored();
+        a.set("privateMode", true.into());
+        a.select_slot(0, 17.);
+        let serial = a.player.serial;
+        a.player_event(json!({"event":"started","serial":serial}));
+        a.set("privateMode", false.into());
+        a.requests();
+        for cover in [ART, ""] {
+            a.data["edits"]["42"] = json!({"cover":cover});
+            a.changed("edits");
+            a.refresh_recording();
+            assert_eq!(a.player.active["cover"], cover);
+            assert_eq!(a.player.elapsed, 17.);
+            assert_eq!(a.player.serial, serial);
+            assert!(a.player.playing && a.player.private);
+            assert!(a.requests().is_empty());
+        }
+    }
+
+    #[test]
+    fn delayed_cover_does_not_replace_pinned_or_fallback_artwork() {
+        let mut pinned = restored();
+        pinned.data["queue"][0]["pinned"] = true.into();
+        versions(&mut pinned, json!({"cover":ART}));
+        assert_eq!(pinned.player.active["cover"], "");
+        assert!(pinned.requests().is_empty());
+
+        let mut a = restored();
+        a.remote["versions"] = json!({"tracks":{"42":{"audio":true}}});
+        a.select_slot(0, 0.);
+        a.stream_ready(json!({"tag":"MP3"}));
+        assert_eq!(a.temp["streamFallback"]["catalog"], true);
+        a.requests();
+        // The transient fallback message can be dismissed before metadata arrives.
+        a.temp["streamFallback"] = Value::Null;
+        versions(&mut a, json!({"audio":true,"cover":ART}));
+        assert_eq!(a.player.active["cover"], "");
+        assert!(a.player.active["audio"].is_null());
+        assert!(a.requests().is_empty());
     }
 }

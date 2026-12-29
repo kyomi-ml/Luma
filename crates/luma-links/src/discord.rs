@@ -457,6 +457,9 @@ mod tests {
         );
         assert_eq!(a["state"], "Evening?");
         assert_eq!(a["details"], "Still — Maker");
+        t["cover"] =
+            json!("https://music-avatars.music.yandex.net/get-music-content/42/aa.1/100x100");
+        assert_eq!(activity(&t)["assets"], a["assets"]);
         t["line"] = json!("token=bad");
         t["cover"] = json!("file:///c:/private");
         let b = activity(&t);

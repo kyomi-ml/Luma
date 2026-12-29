@@ -10,8 +10,13 @@ static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static BAND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bac/dc\b").unwrap());
 static ART: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-    r"(?i)^https://(?:avatars\.yandex\.(?:net|ru)|avatars\.mds\.yandex\.net)/get-music-content/([0-9]+)/([a-z0-9._-]+)/(?:[0-9]{2,4}x[0-9]{2,4}|orig|%%)$").unwrap()
+    // Restrict case folding to ASCII for both the hostname and opaque key.
+    Regex::new(concat!(
+        r"(?i-u)^https://(?:avatars\.yandex\.(?:net|ru)|avatars\.mds\.yandex\.net|",
+        r"music-avatars\.music\.yandex\.net)/get-music-content/([0-9]+)/",
+        r"([a-z0-9._-]+)/(?:[0-9]{2,4}x[0-9]{2,4}|orig|%%)$"
+    ))
+    .unwrap()
 });
 
 fn clean(value: &Value, line: bool) -> String {
@@ -87,6 +92,41 @@ pub fn visible(value: &Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn music_cdn_projects_only_public_canonical_covers() {
+        let canonical = "https://avatars.yandex.net/get-music-content/42/aa.1/400x400";
+        let mirror = "https://music-avatars.music.yandex.net/get-music-content/42/aa.1/%%";
+        for src in [
+            mirror.to_owned(),
+            mirror.replace("%%", "orig"),
+            mirror.replace("%%", "100x100"),
+            canonical.to_owned(),
+            canonical.replace("avatars.", "avatars.mds."),
+            canonical.replace(".net", ".ru"),
+        ] {
+            let song = json!({"title":"Sample","cover":src});
+            assert_eq!(visible(&song).unwrap()["cover"], canonical);
+        }
+        assert!(visible(&json!({"title":"Sample","cover":mirror,"private":true})).is_none());
+        for bad in [
+            mirror.replace("https:", "http:"),
+            mirror.replace("https://", "https://name@"),
+            mirror.replace(".net/", ".net.other/"),
+            mirror.replace(".net/", ".net:443/"),
+            mirror.replace(".net/", ".net@other/"),
+            mirror.replace("music-avatars", "music-avatarſ"),
+            mirror.replace("get-music-content", "get-yapic"),
+            mirror.replace("aa.1", ".."),
+            mirror.replace("aa.1", "%2e%2e"),
+            mirror.replace("aa.1", "x/y"),
+            format!("{mirror}#extra"),
+            format!("{mirror}?key=test"),
+            format!("{mirror}\n"),
+        ] {
+            assert!(cover(&json!(bad)).is_none());
+        }
+    }
+
     #[test]
     fn no_file_data_or_signed_artwork() {
         for value in [
