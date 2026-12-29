@@ -320,7 +320,6 @@ impl Luma {
                             .show(ui, |ui| {
                                 self.library_shortcuts(ui);
                                 if self.nav.page == "library" {
-                                    self.catalog_playlist_status(ui);
                                     self.library_lists(ui);
                                 }
                             });

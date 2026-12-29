@@ -20,6 +20,7 @@ pub enum Deck {
     Current,
     Next,
     Preview,
+    Following,
 }
 struct FormatHint {
     serial: u64,
@@ -29,8 +30,8 @@ struct FormatHint {
 }
 #[derive(Default)]
 struct Generation {
-    versions: [u64; 3],
-    formats: [Option<FormatHint>; 3],
+    versions: [u64; 4],
+    formats: [Option<FormatHint>; 4],
 }
 impl Generation {
     fn change(&mut self, deck: Deck) -> u64 {
@@ -38,6 +39,8 @@ impl Generation {
         if matches!(deck, Deck::Current) {
             self.change(Deck::Next);
             self.change(Deck::Preview);
+        } else if matches!(deck, Deck::Next) {
+            self.change(Deck::Following);
         }
         let v = &mut self.versions[deck as usize];
         *v = v.wrapping_add(1);
@@ -65,6 +68,20 @@ impl Generation {
     fn transition(&mut self, to: u64) {
         if self.formats[1].as_ref().is_some_and(|h| h.serial == to) {
             self.formats[0] = self.formats[1].take();
+            self.formats[1] = self.formats[Deck::Following as usize].take();
+        }
+    }
+    // The first preload may have become current while we were waiting for
+    // metadata. Never attach a late reply to an unrelated predecessor.
+    fn following_slot(&self, predecessor: u64) -> Option<Deck> {
+        let is_predecessor = |hint: &FormatHint| hint.serial == predecessor;
+        if self.formats[1].as_ref().is_some_and(is_predecessor) {
+            Some(Deck::Following)
+        } else if self.formats[1].is_none() && self.formats[0].as_ref().is_some_and(is_predecessor)
+        {
+            Some(Deck::Next)
+        } else {
+            None
         }
     }
 }
@@ -73,7 +90,7 @@ pub struct Ticket(Deck, u64);
 pub struct Audio {
     engine: Engine,
     edits: Mutex<Generation>,
-    changes: watch::Sender<[u64; 3]>,
+    changes: watch::Sender<[u64; 4]>,
 }
 fn device(d: OutputDevice) -> Value {
     json!({"id":d.id,"name":d.name,"is_default":d.is_default})
@@ -88,13 +105,14 @@ impl Audio {
         Ok(Self {
             engine: engine.map_err(std::io::Error::other)?,
             edits: Mutex::default(),
-            changes: watch::channel([0; 3]).0,
+            changes: watch::channel([0; 4]).0,
         })
     }
     pub fn ticket(&self, op: &str) -> Option<Ticket> {
         let deck = match op {
             "playTrack" => Deck::Current,
             "prepareTrack" => Deck::Next,
+            "prepareFollowing" => Deck::Following,
             "previewTrack" => Deck::Preview,
             _ => return None,
         };
@@ -111,6 +129,7 @@ impl Audio {
             Deck::Next => {
                 let _ = self.engine.clear_next();
             }
+            Deck::Following => {}
         }
         Some(ticket)
     }
@@ -132,6 +151,18 @@ impl Audio {
             "resume" => engine.resume(),
             "configure" => engine.configure(Config::from_json(first, &args[1])),
             "seek" => engine.seek(num(first, 0.)),
+            "advanceTrack" => {
+                let from = first.as_u64().unwrap_or_default();
+                let to = args[1].as_u64().unwrap_or_default();
+                let mut edits = self.edits.lock().unwrap_or_else(|e| e.into_inner());
+                if !edits.formats[0]
+                    .as_ref()
+                    .is_some_and(|h| h.serial == from || h.serial == to)
+                {
+                    return Some(Err(AudioError::Unavailable.to_string()));
+                }
+                engine.advance(from, to).map(|()| edits.transition(to))
+            }
             "volume" => engine.volume(num(first, 0.7) as f32),
             "output" => {
                 let id = first.as_str().filter(|s| !s.is_empty()).map(String::from);
@@ -148,7 +179,6 @@ impl Audio {
                 )));
             }
             "calibration" => engine.calibration(first.as_u64().and_then(|v| u32::try_from(v).ok())),
-            "cue" => engine.play_cue(string(first)),
             "sleep" => engine.sleep(if first == "track" {
                 Sleep::EndOfTrack
             } else if let Some(s) = first.as_f64().filter(|s| (0.1..=86400.).contains(s)) {
@@ -156,7 +186,7 @@ impl Audio {
             } else {
                 Sleep::Off
             }),
-            "stop" | "stopPreview" | "clearNext" => {
+            "stop" | "stopPreview" | "clearNext" | "clearFollowing" => {
                 let mut edits = self.edits.lock().unwrap_or_else(|e| e.into_inner());
                 let result = match op {
                     "stop" => {
@@ -166,6 +196,10 @@ impl Audio {
                     "stopPreview" => {
                         edits.change(Deck::Preview);
                         engine.stop_preview()
+                    }
+                    "clearFollowing" => {
+                        edits.change(Deck::Following);
+                        engine.clear_following()
                     }
                     _ => {
                         edits.change(Deck::Next);
@@ -199,6 +233,8 @@ impl Audio {
             "serial":s.serial,"playback_end":d.playback_end,
             "level":d.level,"gain":d.gain,"preamp":d.preamp,"filters":d.filters,"volume":d.volume,
             "sleep":d.sleep,"pitch":d.pitch,"device":d.device.map(device),"underruns":d.underruns,
+            "read_ahead_ms":d.read_ahead_ms,"prepared_count":d.prepared_count,
+            "preload_ready":d.preload_ready,"preload_pressure":d.preload_pressure,
             "buffered_ms":d.buffered_ms,"preview":s.preview.map(|p|json!({"serial":p.serial,
             "elapsed":p.elapsed,"duration":p.duration,"playing":p.playing,"loading":p.loading}))}),
         })
@@ -253,6 +289,7 @@ impl Audio {
                 ));
             }
             Event::Started { serial } => json!({"event":"started","serial":serial}),
+            Event::AdvanceMissed { to } => json!({"event":"advanceMissed","serial":to}),
             Event::Ended { serial } => {
                 self.edits
                     .lock()
@@ -279,9 +316,9 @@ impl Audio {
             }
             Event::Failed { serial, error } => {
                 let mut edits = self.edits.lock().unwrap_or_else(|e| e.into_inner());
-                let hint = edits.formats[..2]
-                    .iter_mut()
-                    .find_map(|slot| slot.take_if(|h| h.serial == serial));
+                let hint = [Deck::Current, Deck::Next, Deck::Following]
+                    .into_iter()
+                    .find_map(|deck| edits.formats[deck as usize].take_if(|h| h.serial == serial));
                 let reason = match error {
                     AudioError::Missing => "missing",
                     AudioError::Login => "login",
@@ -292,6 +329,7 @@ impl Audio {
                 };
                 json!({"event":"failed","serial":serial,"message":error.to_string(),"reason":reason,
                     "preferred":hint.as_ref().is_some_and(|h|h.preferred),"original":hint.as_ref().is_some_and(|h|h.original),
+                    "refreshStream":hint.as_ref().is_some_and(|h|h._lease.is_some()) && matches!(error,AudioError::Login|AudioError::Expired),
                     "canRetryStream":matches!(error,AudioError::Unavailable|AudioError::Corrupt|AudioError::Unsupported)})
             }
             Event::Retrying {
@@ -340,6 +378,7 @@ impl Core {
         item: &Value,
         quality: &Value,
         serial: u64,
+        once: bool,
     ) -> Result<(Source, Value), String> {
         if let Some(key) = item["file"].as_str() {
             let file = tokio::time::timeout(SOURCE_TIMEOUT, self.service.file(key))
@@ -354,10 +393,11 @@ impl Core {
             Ok((Source::File(file), json!({"tag":label})))
         } else {
             let original = item["audio"] == true || !string(&item["audio"]).is_empty();
-            let delays: &[u32] = if matches!(deck, Deck::Current) {
-                &luma_queue::RETRY_DELAYS
-            } else {
-                &[]
+            let delays: &[u32] = match deck {
+                Deck::Current if once => &[],
+                Deck::Current => &luma_queue::RETRY_DELAYS,
+                Deck::Next | Deck::Following => &[350],
+                Deck::Preview => &[],
             };
             let response = stream_retry(
                 || {
@@ -394,7 +434,7 @@ impl Core {
         } else {
             &item["quality"]
         };
-        let lookup = self.resolve_source(ticket.0, &item, quality, serial);
+        let lookup = self.resolve_source(ticket.0, &item, quality, serial, args[4] == "once");
         let Some(result) = self.audio.while_current(ticket, lookup).await else {
             return Ok(Value::Null);
         };
@@ -403,6 +443,15 @@ impl Core {
             return Ok(Value::Null);
         }
         let (source, label) = result?;
+        let predecessor = args[4].as_u64().unwrap_or_default();
+        let slot = if matches!(ticket.0, Deck::Following) {
+            let Some(slot) = edits.following_slot(predecessor) else {
+                return Ok(Value::Null);
+            };
+            slot
+        } else {
+            ticket.0
+        };
         let lease = match &source {
             Source::File(_) => None,
             Source::LocalUrl(url) => Some(self.service.retain_stream(url)?),
@@ -415,15 +464,58 @@ impl Core {
             Deck::Current => e.play(track),
             Deck::Preview => e.preview(track, num(&args[3], 12.)),
             Deck::Next => e.prepare(track),
+            Deck::Following => e.prepare_after(predecessor, track),
         }
         .map_err(|e| e.to_string())?;
-        edits.remember(ticket.0, serial, &label, lease);
+        edits.remember(slot, serial, &label, lease);
         Ok(label)
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn two_preloads_move_forward_once_and_late_replies_require_a_match() {
+        let mut edits = Generation::default();
+        edits.remember(Deck::Current, 1, &Value::Null, None);
+        edits.remember(Deck::Next, 2, &Value::Null, None);
+        assert!(matches!(edits.following_slot(2), Some(Deck::Following)));
+        assert!(edits.following_slot(1).is_none());
+        edits.remember(Deck::Following, 3, &json!({"preferred":true}), None);
+        edits.transition(2);
+        edits.transition(2);
+        assert!(
+            edits.formats[1]
+                .as_ref()
+                .is_some_and(|h| h.serial == 3 && h.preferred)
+        );
+        edits.transition(3);
+        assert!(matches!(edits.following_slot(3), Some(Deck::Next)));
+        assert!(edits.following_slot(2).is_none());
+        edits.change(Deck::Current);
+        assert!(edits.following_slot(3).is_none());
+    }
+    #[tokio::test]
+    async fn cancelling_first_preload_also_drops_second_but_not_current_or_preview() {
+        let a = Audio::new().unwrap();
+        let current = a.ticket("playTrack").unwrap();
+        let preview = a.ticket("previewTrack").unwrap();
+        let next = a.ticket("prepareTrack").unwrap();
+        let following = a.ticket("prepareFollowing").unwrap();
+        a.command("clearNext", &Value::Null).unwrap().unwrap();
+        assert!(
+            a.while_current(next, async { panic!("cancelled") })
+                .await
+                .is_none()
+        );
+        assert!(
+            a.while_current(following, async { panic!("cancelled") })
+                .await
+                .is_none()
+        );
+        assert_eq!(a.while_current(current, async { 1 }).await, Some(1));
+        assert_eq!(a.while_current(preview, async { 2 }).await, Some(2));
+    }
     #[test]
     fn ordered_hints_survive_preview_and_preload_replacement() {
         let mut edits = Generation::default();

@@ -1112,7 +1112,15 @@ mod tests {
             {"id":"d","file":"d","title":"еж","seconds":1.0}
         ]);
         app.files.health.category = 1;
-        app.health_tick();
+        // A busy runner can exhaust the 3 ms work budget after the first row.
+        // Keep the same bounded, incremental scheduling as the actual view.
+        for _ in 0..=rows(&app.data["files"]).len() {
+            app.health_tick();
+            if app.files.health.ready {
+                break;
+            }
+        }
+        assert!(app.files.health.ready);
         assert_eq!(app.files.health.visible, [0, 2, 3]);
     }
 }

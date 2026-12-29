@@ -397,6 +397,16 @@ fn preload_obeys_transport_preferences_trimmed_endpoint_rate_and_quality() {
     app.player.serial = 7;
     app.player.duration = 240.;
     app.player.elapsed = 239.;
+    assert!(app.preload_due(), "new profiles preload by default");
+    app.data["settings"]
+        .as_object_mut()
+        .unwrap()
+        .remove("gapless");
+    assert!(
+        app.preload_due(),
+        "upgrades with no saved preference also preload"
+    );
+    app.data["settings"]["gapless"] = json!(false);
     assert!(
         !app.preload_due(),
         "disabled preload must not consume network data"
@@ -703,6 +713,7 @@ fn changed_next_recording_replaces_only_the_preloaded_deck() {
     app.enqueue(vec![json!({"id":"8","title":"Next","seconds":66})], true);
     app.data["settings"]["gapless"] = json!(true);
     app.player.elapsed = 155.;
+    app.player.details = json!({"serial":serial,"preload_ready":true});
     app.tick_player();
     let first = app
         .requests()
@@ -833,4 +844,24 @@ fn local_continuation_shares_large_snapshots_and_never_uses_private_history() {
         }
         assert_eq!(r.fields.contains_key("journal"), !private);
     }
+}
+
+#[test]
+fn polish_sliders_and_toggles_reserve_the_same_vertical_gap() {
+    let a = app();
+    let _ = a.context.run(
+        RawInput {
+            screen_rect: Some(rect(0., 0., 930., 700.)),
+            ..Default::default()
+        },
+        |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                let y = ui.next_widget_position().y;
+                widgets::Scale::GAIN.edit(ui, "bass-test", "Bass", &json!(0.0));
+                let dy = ui.next_widget_position().y - y;
+                let expected = 50. + ui.spacing().item_spacing.y;
+                assert!((dy - expected).abs() < 0.5, "row step {dy} vs {expected}");
+            });
+        },
+    );
 }

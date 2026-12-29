@@ -8,39 +8,6 @@ export const releaseRepo = 'kyomi-ml/Luma'
 // A blank repository used to mean local-only checks. Keep that opt-out on upgrade.
 export const automaticUpdates = (settings) =>
   settings.updates === true && [releaseRepo.toLowerCase(), 'kyomi-ml/noctlume'].includes(String(settings.repo).toLowerCase())
-let soundOptions = {},
-  last = 0
-// Bound decoder and media pipeline lifetime even when dozens of controls are used.
-const sounds = []
-let soundIndex = 0
-export function sound(id) {
-  if (soundOptions.sounds !== true || performance.now() - last < 75) return
-  last = performance.now()
-  const slot = soundIndex++ % 2
-  const a = (sounds[slot] ??= new Audio())
-  const src = '/sounds/' + id + '.mp3'
-  if (a.getAttribute('src') !== src) a.src = src
-  a.volume = soundOptions.soundVolume ?? 0.23
-  a.currentTime = 0
-  a.play().catch(() => {})
-}
-const mapping = {
-  Назад: 'back',
-  Вперёд: 'forward',
-  'Скопировать код': 'copy',
-  Войти: 'login',
-  Свернуть: 'minimize',
-  Развернуть: 'maximize',
-  'Во весь экран': 'fullscreen_enter',
-  'Выйти из полноэкранного режима': 'fullscreen_exit',
-  'Развернуть плеер': 'window_unpin',
-  Ещё: 'menu_open',
-  Закрыть: 'dialog_close',
-  'Добавить файлы': 'import_file',
-  Экспорт: 'export_file',
-  Импорт: 'import_file',
-  'Выйти из просмотра': 'fullscreen_exit',
-}
 // An artist response can be followed by a click before React commits it.
 // Both the timer and user actions must see the latest accepted value immediately.
 function useFeedState(key, initial) {
@@ -55,7 +22,6 @@ function useFeedState(key, initial) {
 }
 
 export function useExperience(settings, p, notice, change) {
-  soundOptions = settings
   const current = useRef()
   current.current = { settings, p, notice }
   const [hidden, setHidden] = useState(windowHidden)
@@ -68,41 +34,14 @@ export function useExperience(settings, p, notice, change) {
     if (alerts !== storedAlerts && alertsRef.current === storedAlerts) setAlerts(alerts)
   }, [storedAlerts])
   useEffect(() => {
-    const onClick = (e) => {
-      const b = e.target.closest('button,input,select,[role=radio],.track')
-      if (!b || b.disabled) return
-      const name = b.title || b.getAttribute('aria-label') || b.textContent.trim()
-      const effect =
-        b.type === 'checkbox'
-          ? b.checked
-            ? 'toggle_on'
-            : 'toggle_off'
-          : b.type === 'range'
-            ? null
-            : b.closest('nav,[role=radiogroup]')
-              ? 'tab_change'
-              : name === 'Лайк'
-                ? b.classList.contains('active')
-                  ? 'favorite_remove'
-                  : 'favorite_add'
-                : mapping[name] || 'glass_soft'
-      if (effect) sound(effect)
-    }
     const show = () => setHidden(windowHidden())
-    const keys = (e) => {
-      if (e.key === 'Escape') sound('dialog_close')
-    }
-    const handle = window.music.events((event, data) => {
+    const handle = window.music.events((event) => {
       if (event === 'window-suspended') show()
       if (event === 'overlayClosed') setOverlay(false)
-      if (event === 'sound') sound(data)
       if (event === 'remoteExpired') notice('Срок работы пульта истёк')
     })
     document.addEventListener('visibilitychange', show)
     show()
-    document.addEventListener('click', onClick, true)
-    document.addEventListener('keydown', keys)
-    sound('app_open')
     let busy = false,
       prior
     async function detect() {
@@ -130,8 +69,6 @@ export function useExperience(settings, p, notice, change) {
       clearInterval(timer)
       navigator.mediaDevices?.removeEventListener('devicechange', detect)
       document.removeEventListener('visibilitychange', show)
-      document.removeEventListener('click', onClick, true)
-      document.removeEventListener('keydown', keys)
     }
   }, [])
   useEffect(() => {
@@ -186,7 +123,6 @@ export function useExperience(settings, p, notice, change) {
       if (releaseSession.current !== session) return
       if (total) {
         notice('Новых релизов · ' + total)
-        sound('success')
       } else if (!silent) notice(failed ? 'Не все артисты доступны' : 'Новых релизов нет')
     } finally {
       session.busy = false

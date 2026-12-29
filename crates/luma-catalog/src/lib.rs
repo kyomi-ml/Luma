@@ -7,6 +7,7 @@ mod credentials;
 mod http;
 mod library;
 mod model;
+mod offline;
 mod playback;
 mod receipts;
 mod transfers;
@@ -125,6 +126,14 @@ impl Catalog {
                 return Ok(self.account());
             }
             "account" => return Ok(self.account()),
+            "reconnect" => return core.reconnect(arg(0)).await,
+            "cancelCatalogCache" => {
+                let session = core.session();
+                if model::id_text(arg(1)) == model::id_text(&session.account["uid"]) {
+                    session.cache.cancel(arg(0).as_u64().unwrap_or_default());
+                }
+                return Ok(Value::Null);
+            }
             "login" => {
                 core.login(arg(0)["requestId"].as_u64().filter(|n| *n > 0));
                 return Ok(Value::Null);
@@ -172,19 +181,24 @@ impl Catalog {
                 "sharedTracks" => api.shared_tracks(arg(0)).await,
                 "album" => api.album(arg(0), enabled).await,
                 "artist" => api.artist(arg(0), enabled).await,
-                "playlist" => api.playlist(arg(0), arg(1)).await,
+                "playlist" | "playlistWarm" => {
+                    api.playlist(arg(0), arg(1), arg(2), name == "playlistWarm")
+                        .await
+                }
                 "avatar" => api.avatar().await,
                 "favorites" => api.favorites(arg(0)).await,
-                "playlists" => api.playlists().await,
+                "playlists" => api.playlists(arg(0)).await,
+                "playlistSnapshot" => api.playlist_snapshot(arg(0)).await,
                 "library" => {
                     let (tracks, mut lists) =
-                        tokio::try_join!(api.favorites(&Value::Null), api.playlists())?;
+                        tokio::try_join!(api.favorites(&Value::Null), api.playlists(&Value::Null))?;
                     let mut result = json!({});
                     result["tracks"] = tracks;
                     result["playlists"] = lists["items"].take();
                     Ok(result)
                 }
                 "like" => api.like(arg(0), enabled).await,
+                "cacheFavorite" => api.cache_favorite(arg(0), enabled, arg(2)).await,
                 "wave" => api.wave(arg(0)).await,
                 "similar" => api.similar(arg(0)).await,
                 "lyrics" => api.lyrics(arg(0), enabled).await,

@@ -18,6 +18,7 @@ CheckCircle2
 ChevronDown
 ChevronLeft
 ChevronRight
+ChevronUp
 CircleMinus
 CirclePlus
 Clock3
@@ -39,6 +40,7 @@ FileMusic
 FileOutput
 FilePlus2
 FileUp
+Folder
 FolderOpen
 FolderPlus
 FolderSearch

@@ -220,6 +220,12 @@ impl Luma {
     }
 
     pub(crate) fn file_display(&self, row: &mut Value) {
+        Self::strip_track_appearance(row);
+        self.file_metadata(row);
+        self.apply_track_appearance(row);
+    }
+
+    pub(crate) fn file_metadata(&self, row: &mut Value) {
         if !row["file"].is_string() || row["pinned"] == true {
             return;
         }
@@ -289,6 +295,14 @@ impl Luma {
 
     pub(super) fn file_overrides(&mut self) {
         self.files.overrides.clear();
+        let index = &self.temp["filesIndex"];
+        if let Some(items) = self.data["trackAppearance"].as_object() {
+            for id in items.keys() {
+                if let Some(i) = index[id].as_u64() {
+                    self.files.overrides.insert(i as usize);
+                }
+            }
+        }
         let matches = &self.data["fileMatches"]["entries"];
         let tags = &self.data["fileTags"];
         let total =
@@ -297,7 +311,6 @@ impl Luma {
             return;
         }
         let files = rows(&self.data["files"]);
-        let index = &self.temp["filesIndex"];
         // The vast majority of libraries have only a handful of personal
         // overrides. Resolve those keys directly. Older rows may use a
         // non-canonical id, so fall back to a scan on the first mismatch.

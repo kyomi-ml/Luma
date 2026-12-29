@@ -383,6 +383,7 @@ impl Luma {
             dock: scene::lens(l.dock),
             tab: scene::lens(highlight),
             search: scene::lens(l.search),
+            menu: [0.; 4],
             tone: [
                 if solid {
                     0.
@@ -402,7 +403,7 @@ impl Luma {
         if !self.nav.stage {
             panel(p, l.rail, 22.);
         }
-        panel(p, l.dock, 20.);
+        panel(p, l.dock, DOCK_RADIUS);
     }
 
     fn hotkeys(&mut self, ctx: &Context) {
@@ -953,7 +954,7 @@ impl Luma {
                             -1.
                         });
                     self.nav.prefs = key.into();
-                    self.cue("glass_soft");
+
                     self.settings_entry();
                 }
             } else {

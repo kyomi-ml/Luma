@@ -30,7 +30,6 @@ pub(crate) enum Shape {
     HighShelf,
     LowPass,
     HighPass,
-    BandPass,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -319,8 +318,7 @@ pub struct Config {
     pub(crate) level: Level,
     pub(crate) sleep_fade: f64,
     pub(crate) pause_disconnect: bool,
-    pub(crate) cues: bool,
-    pub(crate) cue_volume: f32,
+
     pub(crate) equal_power: bool,
     fade: f64,
     gapless: bool,
@@ -371,8 +369,7 @@ impl Config {
             level,
             sleep_fade: number(&s["sleepFade"], 0.0..=12.0, 5.),
             pause_disconnect: s["pauseDisconnect"] == true,
-            cues: s["sounds"] == true,
-            cue_volume: number(&s["soundVolume"], 0.0..=1.0, 0.23) as f32,
+
             equal_power: adaptive || s["fadeCurve"] == "equalPower",
             fade: s["fade"].as_f64().unwrap_or(0.).clamp(0., 8.),
             gapless: s["gapless"] == true,
@@ -607,6 +604,5 @@ mod tests {
         assert_eq!(config.eq.preamp, None);
         assert_eq!(config.speed.tempo, 2.);
         assert_eq!(config.level, Level::Loudness(-16.));
-        assert!(!config.cues);
     }
 }

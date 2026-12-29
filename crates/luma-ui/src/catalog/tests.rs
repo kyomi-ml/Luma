@@ -55,7 +55,7 @@ pub(super) fn take(app: &mut Luma, name: &str) -> Request {
 pub(super) fn ok(app: &mut Luma, id: u64, v: Value) {
     app.receive(HostEvent::Result(id, Ok(v)))
 }
-fn frame(app: &mut Luma, width: f32, events: Vec<eframe::egui::Event>) -> f32 {
+pub(super) fn frame(app: &mut Luma, width: f32, events: Vec<eframe::egui::Event>) -> f32 {
     let ctx = app.context.clone();
     let mut used = 0.;
     let output = ctx.run(

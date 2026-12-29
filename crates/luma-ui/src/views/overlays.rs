@@ -1,4 +1,4 @@
-use crate::{Luma, kit::*, num, string};
+use crate::{Luma, kit::*};
 use eframe::egui::*;
 use serde_json::{Value, json};
 
@@ -120,46 +120,7 @@ impl Luma {
                                     "signal" => self.sound_view(ui, "signal"),
                                     "compare" => self.sound_view(ui, "compare"),
                                     "wave" | "mix" => self.discovery_view(ui, &page),
-                                    _ => {
-                                        if t.is_null() {
-                                            message(ui, "Выберите трек");
-                                            return;
-                                        }
-                                        let size = ui.available_width().min(280.);
-                                        let (area, _) = ui
-                                            .allocate_exact_size(Vec2::splat(size), Sense::hover());
-                                        self.cover(ui.painter(), area, &t, 17.);
-                                        ui.heading(string(&t["title"]));
-                                        raw_message(ui, string(&t["artist"]));
-                                        raw_message(ui, string(&t["album"]));
-                                        message(ui, &self.player.label);
-                                        message(
-                                            ui,
-                                            &clock(num(&t["seconds"], self.player.duration)),
-                                        );
-                                        for (k, label) in [
-                                            ("genre", "Жанр"),
-                                            ("format", "Формат"),
-                                            ("year", "Год"),
-                                            ("bitrate", "Битрейт"),
-                                            ("sampleRate", "Частота дискретизации"),
-                                        ] {
-                                            if !t[k].is_null() {
-                                                ui.label(format!(
-                                                    "{} · {}",
-                                                    tr(label),
-                                                    t[k].to_string().trim_matches('"')
-                                                ));
-                                            }
-                                        }
-                                        if action(ui, "Поделиться моментом") {
-                                            self.share_time();
-                                        }
-                                        if action(ui, "Ещё") {
-                                            self.temp["selected"] = t;
-                                            self.modal("track");
-                                        }
-                                    }
+                                    _ => self.track_sheet(ui, &t, true),
                                 }
                             });
                     },
@@ -167,6 +128,13 @@ impl Luma {
             });
     }
     pub(crate) fn dialog(&mut self, ctx: &Context) {
+        if matches!(
+            self.nav.modal.as_str(),
+            "track" | "track-edit" | "track-playlist"
+        ) {
+            self.track_modal(ctx);
+            return;
+        }
         if self.nav.modal == "replay" {
             self.replay_dialog(ctx);
             return;
@@ -183,7 +151,6 @@ impl Luma {
                         "legacy" => "Перенос библиотеки",
                         "login" => "Войти через Яндекс",
                         "save-error" => "Не удалось сохранить данные",
-                        "track" => "О треке",
                         "create" => "Создать плейлист",
                         "playlist-edit" => "Параметры плейлиста",
                         "import" => "Импорт",
@@ -218,7 +185,6 @@ impl Luma {
                     "login" => self.login_view(ui),
                     "create" => self.playlist_create_ui(ui),
                     "playlist-edit" => self.playlist_edit_ui(ui),
-                    "track" => self.track_dialog(ui),
                     "import" if action(ui, "Открыть плейлист") => {
                         self.temp["transferMode"] = json!("local");
                         self.nav.modal.clear();
@@ -244,52 +210,5 @@ impl Luma {
             }
             self.modal("");
         }
-    }
-    fn track_dialog(&mut self, ui: &mut Ui) {
-        let t = self.temp["selected"].clone();
-        ui.horizontal(|ui| {
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(56.), Sense::hover());
-            self.cover(ui.painter(), r, &t, 9.);
-            ui.vertical(|ui| {
-                ui.strong(string(&t["title"]));
-                raw_message(ui, string(&t["artist"]));
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            if action(ui, "Слушать") {
-                self.play_rows(json!([t]), 0, false);
-                ui.close();
-            }
-            if action(ui, "Следующим") {
-                self.enqueue(vec![t.clone()], true);
-                ui.close();
-            }
-            if action(ui, "В очередь") {
-                self.enqueue(vec![t.clone()], false);
-                ui.close();
-            }
-            if action(ui, "Мне нравится") {
-                self.toggle_like(t.clone());
-                ui.close();
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            if (!t["albumId"].is_null() || !string(&t["album"]).is_empty()) && action(ui, "Альбом")
-            {
-                self.open_track_collection(&t, false);
-            }
-            if (!t["artistId"].is_null() || !string(&t["artist"]).is_empty())
-                && action(ui, "Исполнитель")
-            {
-                self.open_track_collection(&t, true);
-            }
-            if !t["file"].is_string() && action(ui, "Похожие треки") {
-                self.start_wave(Some(t.clone()));
-                ui.close();
-            }
-        });
-        ui.separator();
-        self.file_track_actions(ui, &t);
-        self.playlist_add_ui(ui, &t);
     }
 }

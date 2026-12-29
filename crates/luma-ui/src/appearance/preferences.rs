@@ -3,7 +3,7 @@
 use super::*;
 use crate::sound::{neutral_eq, portable_eq};
 
-const FLAGS: [&str; 22] = [
+const FLAGS: [&str; 21] = [
     "autoplay",
     "motion",
     "backgroundMotion",
@@ -22,7 +22,6 @@ const FLAGS: [&str; 22] = [
     "eco",
     "fullscreenSaver",
     "batterySaver",
-    "sounds",
     "pauseDisconnect",
     "skipUnavailable",
     "vinylArtwork",
@@ -60,7 +59,6 @@ fn portable(settings: &Value, eq: &Value) -> Option<Value> {
         ("sleepFade", 0., 12.),
         ("lufsTarget", -23., -10.),
         ("rate", 0.5, 2.),
-        ("soundVolume", 0., 1.),
         ("noRepeat", 0., 365.),
     ] {
         if settings[key]
@@ -224,7 +222,7 @@ mod tests {
         assert_eq!(app.settings()["language"], "en");
         assert_eq!(app.settings()["outputs"]["dev"], "safe");
         assert_eq!(app.settings()["discord"], false);
-        assert_eq!(app.settings()["sounds"], true);
+        assert!(app.settings().get("sounds").is_none());
         assert!(app.requests().iter().all(|r| r.name == "configure"));
     }
 }

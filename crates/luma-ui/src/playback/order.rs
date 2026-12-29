@@ -54,7 +54,20 @@ impl Luma {
         self.temp["mixGoal"] = Value::Null;
         self.temp["filterKey"] = Value::Null;
     }
-    pub fn play_rows(&mut self, tracks: Value, index: usize, wave: bool) {
+    fn original_rows(&self, tracks: &mut [Value]) {
+        if ["trackAppearance", "edits"]
+            .iter()
+            .any(|key| self.data[*key].as_object().is_some_and(|m| !m.is_empty()))
+        {
+            for track in tracks {
+                Self::strip_track_appearance(track);
+            }
+        }
+    }
+    pub fn play_rows(&mut self, mut tracks: Value, index: usize, wave: bool) {
+        if let Some(rows) = tracks.as_array_mut() {
+            self.original_rows(rows);
+        }
         self.play_snapshot(std::sync::Arc::new(tracks), index, wave, None);
     }
     pub(crate) fn play_snapshot(
@@ -95,7 +108,8 @@ impl Luma {
     pub fn insert_tracks(&mut self, tracks: &[Value], next: bool, radio: bool) {
         self.insert_owned_tracks(tracks.to_vec(), next, radio);
     }
-    fn insert_owned_tracks(&mut self, tracks: Vec<Value>, next: bool, radio: bool) {
+    fn insert_owned_tracks(&mut self, mut tracks: Vec<Value>, next: bool, radio: bool) {
+        self.original_rows(&mut tracks);
         let mut before = Edit::new(self, Inverse::Batch(0..0));
         let Some(queue) = self.data["queue"].as_array_mut() else {
             return;
@@ -183,25 +197,46 @@ impl Luma {
         self.next_with_repeat(repeat, automatic)
     }
     pub(super) fn next_with_repeat(&mut self, repeat: u8, automatic: bool) -> Option<usize> {
+        self.upcoming(repeat, automatic, None)
+    }
+    pub(super) fn upcoming(
+        &mut self,
+        repeat: u8,
+        automatic: bool,
+        after: Option<usize>,
+    ) -> Option<usize> {
         let queue = rows(&self.data["queue"]);
         if self.temp["finiteMix"] == true {
-            return (self.player.index + 1 < queue.len()).then_some(self.player.index + 1);
+            let index = after.unwrap_or(self.player.index) + 1;
+            return (index < queue.len()).then_some(index);
         }
         let days = num(&self.settings()["noRepeat"], 0.);
         if !self.player.wave || days <= 0. || self.player.private {
-            return self.player.order.next(repeat, automatic, |_| true);
+            return match after {
+                Some(i) => self.player.order.after_next(i, repeat, |_| true),
+                None => self.player.order.next(repeat, automatic, |_| true),
+            };
         }
         let cutoff = millis() as f64 - days * 86400000.;
-        let recent = rows(&self.data["journal"])
+        let mut recent = rows(&self.data["journal"])
             .iter()
             .filter(|v| num(&v["at"], 0.) > cutoff)
             .map(fingerprint)
             .collect::<std::collections::HashSet<_>>();
-        self.player.order.next(repeat, automatic, |i| {
+        if let Some(i) = after
+            && let Some(item) = queue.get(i)
+        {
+            recent.insert(fingerprint(item));
+        }
+        let eligible = |i| {
             queue
                 .get(i)
                 .is_some_and(|t| !recent.contains(&fingerprint(t)))
-        })
+        };
+        match after {
+            Some(i) => self.player.order.after_next(i, repeat, eligible),
+            None => self.player.order.next(repeat, automatic, eligible),
+        }
     }
     pub(super) fn step(&mut self, delta: i32, automatic: bool) {
         if delta < 0 && !self.player.order.is_shuffle() && self.player.elapsed > 4. {
@@ -220,6 +255,9 @@ impl Luma {
         if let Some(i) = next {
             if !automatic && delta > 0 {
                 self.mark_skipped();
+                if self.advance_preloaded(i) {
+                    return;
+                }
             }
             if i != self.player.index {
                 self.player.at_end = false;

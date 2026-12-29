@@ -229,7 +229,9 @@ impl Luma {
         let end = (work.cursor + PAGE).min(work.count);
         while work.cursor < end {
             let slot = work.cursor;
-            let mut item = candidate(&self.resolve(&tracks[slot]));
+            let mut resolved = self.resolve_source(&tracks[slot]);
+            Self::strip_uploaded_source(&mut resolved);
+            let mut item = candidate(&resolved);
             let encoded = item.to_string();
             if let Some(selection) = &work.approval {
                 if self.files.catalog.snapshot.get(slot) != Some(&encoded) {
@@ -316,11 +318,19 @@ impl Luma {
                 && let Some(n) = result["added"].as_u64()
             {
                 e.complete = Some(n as usize);
+                let account = e.account.clone();
+                let mut changed = false;
+                for row in rows(&result["uploaded"]) {
+                    changed |= app.bind_upload(&account, string(&row["key"]), row);
+                }
+                if changed {
+                    app.changed("edits");
+                }
                 app.notice(format!(
                     "{} · {n}",
                     local("Добавлено в Яндекс Музыку", "Added to Yandex Music")
                 ));
-                app.fetch("playlists", json!([]), "playlists");
+                app.refresh_catalog_lists();
             } else {
                 e.failed = true;
                 app.notice(local(

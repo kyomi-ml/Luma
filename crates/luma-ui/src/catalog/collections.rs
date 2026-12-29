@@ -405,6 +405,7 @@ impl Luma {
                 || self.data["fileTags"].get(file).is_some()
                 || self.data["fileMatches"]["entries"].get(file).is_some()))
             || self.data["edits"].get(id).is_some()
+            || self.data["trackAppearance"].get(id).is_some()
             || self.data["choices"].get(id).is_some()
             || self.remote["versions"]["tracks"].get(id).is_some();
         let resolved;

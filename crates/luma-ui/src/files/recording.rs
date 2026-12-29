@@ -67,9 +67,9 @@ impl Luma {
             return;
         }
         self.files.track = t.clone();
-        let visible = self.resolve(t);
+        let visible = self.resolve_source(t);
         let mut draft = self.data["edits"][&id].clone();
-        if !draft.is_object() {
+        if !draft.is_object() || draft["uploadedSource"] == true {
             draft = json!({})
         }
         self.files.record = Recording {
@@ -282,6 +282,10 @@ impl Luma {
             return;
         }
         let custom = self.data["edits"][&id].is_object();
+        let linked = self.data["edits"][&id]["uploadedSource"] == true;
+        if track_row(ui, "Pencil", local("Название и обложка", "Title and cover")) {
+            self.begin_track_edit(&current);
+        }
         let catalog =
             !original["file"].is_string() && self.remote["versions"]["tracks"][&id].is_object();
         let selected = string(&self.data["choices"][&id]).to_owned();
@@ -300,7 +304,15 @@ impl Luma {
                         true,
                     ),
                     ("original", local("Оригинал", "Original"), catalog),
-                    ("custom", local("Моя версия", "My version"), custom),
+                    (
+                        "custom",
+                        if linked {
+                            local("На устройстве", "On this device")
+                        } else {
+                            local("Моя версия", "My version")
+                        },
+                        custom,
+                    ),
                 ] {
                     if available
                         && button(
@@ -317,6 +329,15 @@ impl Luma {
                     }
                 }
             });
+            if linked {
+                note(
+                    ui,
+                    local(
+                        "После загрузки в Яндекс Luma использует ваш локальный файл. Выберите «Каталог», чтобы слушать версию Яндекса.",
+                        "Luma uses your original file after upload. Choose Catalog to play the Yandex version.",
+                    ),
+                );
+            }
             note(
                 ui,
                 local(
@@ -391,6 +412,15 @@ impl Luma {
             });
         });
         if let Some(index) = local_index {
+            if track_row(
+                ui,
+                "CloudUpload",
+                local("Загрузить в Яндекс Музыку", "Upload to Yandex Music"),
+            ) && !pending
+            {
+                self.file_upload_open(Some(&original));
+                return;
+            }
             ui.horizontal_wrapped(|ui| {
                 if button(
                     ui,
@@ -478,5 +508,26 @@ impl Luma {
         if let Some(t) = play {
             self.play_rows(Value::Array(vec![t]), 0, false)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::fixture;
+    use super::*;
+    #[test]
+    fn changing_an_automatic_link_into_a_manual_version_removes_its_fallback() {
+        let mut a = fixture();
+        let receipt = json!({"id":"b".repeat(64),"track":"456","accepted":1});
+        assert!(a.bind_upload("18", "two", &receipt));
+        let track = json!({"id":"456","title":"Cloud"});
+        a.file_details(&track);
+        assert!(a.files.record.draft.get("uploadedSource").is_none());
+        a.files.record.draft["file"] = "mine".into();
+        a.recording_save(false);
+        assert_eq!(a.resolve(&track)["file"], "mine");
+        assert!(a.data["edits"]["456"].get("uploadedSource").is_none());
+        assert!(a.data["edits"]["456"].get("uploader").is_none());
+        assert!(!a.bind_upload("18", "two", &receipt));
     }
 }

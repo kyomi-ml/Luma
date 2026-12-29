@@ -5,14 +5,15 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Session {
     owner: String,
-    ticket: Option<String>,
+    ticket: Option<Value>,
     changes: Vec<(Value, bool)>,
     writes: std::collections::HashMap<String, u64>,
     latest: u64,
     pub(super) pending: Vec<(Value, bool)>,
     failed: Option<(Value, bool)>,
     list_request: u64,
-    partial: bool,
+    pub(super) partial: bool,
+    pub(super) restricted: bool,
     pub(super) revision: u64,
 }
 
@@ -110,11 +111,7 @@ impl Luma {
         let mut track = self.favorite_source(track);
         let owner = key(&self.remote["account"]["uid"]);
         let provider = !owner.is_empty() && !track["file"].is_string() && service_id(&id);
-        self.cue(if add {
-            "favorite_add"
-        } else {
-            "favorite_remove"
-        });
+
         track["likedAt"] = json!(millis());
         let session = &mut self.catalog_state.provider;
         session.latest = session.latest.wrapping_add(1);
@@ -140,6 +137,9 @@ impl Luma {
         session.pending.push((track.clone(), add));
         self.temp["pendingLikes"][&id] = json!(add);
         self.pending_favorites_changed();
+        let cache = self
+            .cache_options()
+            .filter(|_| self.catalog_state.network.epoch != 0);
         self.call("like", json!([track["id"], add]), move |app, response| {
             let session = &mut app.catalog_state.provider;
             if session.writes.get(&id) != Some(&write)
@@ -154,7 +154,14 @@ impl Luma {
                 obj.remove(&id);
             }
             match response {
-                Ok(_) => app.catalog_like_changed(&track, add, true, newest),
+                Ok(_) => {
+                    if let Some(options) = cache
+                        && app.cache_options().as_ref() == Some(&options)
+                    {
+                        app.fire("cacheFavorite", json!([options, add, track]));
+                    }
+                    app.catalog_like_changed(&track, add, true, newest)
+                }
                 Err(error) => {
                     app.pending_favorites_changed();
                     if newest {
@@ -226,6 +233,7 @@ impl Luma {
         self.cancel_favorites();
         let owner = key(&self.remote["account"]["uid"]);
         if self.catalog_state.provider.owner != owner {
+            self.reset_catalog_network();
             let replace = !self.catalog_state.provider.owner.is_empty();
             self.catalog_state.provider.owner = owner.clone();
             self.catalog_state.provider.writes.clear();
@@ -233,6 +241,7 @@ impl Luma {
             self.temp["pendingLikes"] = Value::Null;
             self.catalog_state.provider.failed = None;
             self.catalog_state.provider.partial = false;
+            self.catalog_state.provider.restricted = false;
             self.temp["errors"]["favorites"] = Value::Null;
             self.temp["errors"]["playlists"] = Value::Null;
             if replace {
@@ -247,28 +256,74 @@ impl Luma {
                 self.likes_changed();
             }
         }
-        if owner.is_empty() || self.remote["account"]["offline"] == true {
+        let offline = self.remote["account"]["offline"] == true;
+        if !offline
+            && (self.catalog_state.network.index_cached || self.catalog_state.network.likes_cached)
+        {
+            self.artwork_reconnected();
+        }
+        if owner.is_empty() || offline {
             let provider = &mut self.catalog_state.provider;
             provider.list_request = provider.list_request.wrapping_add(1);
             self.temp["retrieving"]["playlists"] = Value::Null;
-            return;
+            self.stop_playlist_warm();
+            if owner.is_empty() {
+                return;
+            }
+            self.schedule_catalog_recovery();
+            if self.updates_private() {
+                return;
+            }
         }
         self.refresh_catalog_lists();
-        let ticket = uuid::Uuid::new_v4().to_string();
+        if offline && self.remote["favorites"].is_array() {
+            self.catalog_state.network.likes_cached = true;
+            return;
+        }
+        let token = uuid::Uuid::new_v4().to_string();
+        let ticket = if let Some(mut opts) = self.cache_options() {
+            opts["requestId"] = json!(token);
+            opts
+        } else {
+            json!(token)
+        };
         self.catalog_state.provider.ticket = Some(ticket.clone());
-        self.temp["retrieving"]["favorites"] = json!(ticket);
+        self.temp["retrieving"]["favorites"] = json!(token);
         self.temp["errors"]["favorites"] = Value::Null;
         self.call("favorites", json!([ticket]), move |app, result| {
             let session = &mut app.catalog_state.provider;
-            if session.ticket.as_deref() != Some(&ticket)
+            if session.ticket.as_ref() != Some(&ticket)
                 || key(&app.remote["account"]["uid"]) != owner
             {
                 return;
             }
             match result {
                 Ok(Value::Array(rows)) => {
+                    app.catalog_state.network.likes_cached = false;
                     app.start_incoming_favorites(rows);
                     return;
+                }
+                Ok(data) if data["restricted"] == true => {
+                    session.changes.clear();
+                    session.pending.clear();
+                    session.writes.clear();
+                    session.failed = None;
+                    app.temp["pendingLikes"] = Value::Null;
+                    app.catalog_state.network.likes_cached = false;
+                    app.temp["errors"]["favorites"] = json!(say(
+                        "Яндекс не подтвердил доступ к любимым трекам.",
+                        "Yandex didn’t confirm access to favorites."
+                    ));
+                    app.start_incoming_favorites(Vec::new());
+                    return;
+                }
+                Ok(mut data) if data["cached"] == true && data["items"].is_array() => {
+                    if let Value::Array(rows) = data["items"].take() {
+                        app.catalog_state.network.likes_cached = true;
+                        app.start_incoming_favorites(rows);
+                        app.schedule_catalog_recovery();
+                        return;
+                    }
                 }
                 Ok(_) => {
                     app.temp["errors"]["favorites"] = json!(say(
@@ -281,6 +336,7 @@ impl Luma {
             session.ticket = None;
             session.changes.clear();
             app.temp["retrieving"]["favorites"] = Value::Null;
+            app.schedule_catalog_recovery();
         });
     }
 
@@ -291,16 +347,42 @@ impl Luma {
         std::mem::take(&mut session.changes)
     }
 
-    fn refresh_catalog_lists(&mut self) {
+    pub(crate) fn refresh_catalog_lists(&mut self) {
         let owner = key(&self.remote["account"]["uid"]);
-        if owner.is_empty() || self.remote["account"]["offline"] == true {
+        let offline = self.remote["account"]["offline"] == true;
+        let options = self.cache_options();
+        if owner.is_empty()
+            || (offline && (options.is_none() || self.remote["playlists"].is_array()))
+        {
+            self.catalog_state.network.index_cached =
+                offline && self.remote["playlists"].is_array();
             return;
         }
+        self.stop_playlist_warm();
         let request = self.catalog_state.provider.list_request.wrapping_add(1);
         self.catalog_state.provider.list_request = request;
         self.temp["retrieving"]["playlists"] = json!(request);
         self.temp["errors"]["playlists"] = Value::Null;
-        self.call("playlists", json!([]), move |app, result| {
+        if let Some(opts) = &options
+            && !offline
+            && !self.catalog_state.provider.restricted
+            && !self.remote["playlists"].is_array()
+        {
+            let current = owner.clone();
+            self.call("playlistSnapshot", json!([opts]), move |app, result| {
+                if key(&app.remote["account"]["uid"]) == current
+                    && app.temp["retrieving"]["playlists"] == request
+                    && !app.updates_private()
+                    && let Ok(mut data) = result
+                    && data["items"].is_array()
+                {
+                    app.remote["playlists"] = data["items"].take();
+                    app.catalog_state.network.index_cached = true;
+                }
+            });
+        }
+        let args = options.map_or_else(|| json!([]), |opts| json!([opts]));
+        self.call("playlists", args, move |app, result| {
             if app.catalog_state.provider.list_request != request
                 || key(&app.remote["account"]["uid"]) != owner
             {
@@ -309,11 +391,17 @@ impl Luma {
             app.temp["retrieving"]["playlists"] = Value::Null;
             match result {
                 Ok(mut data) if data["items"].is_array() => {
+                    app.index_received(&mut data);
                     let Value::Array(mut items) = data["items"].take() else {
                         return;
                     };
                     let partial = data["partial"] == true;
-                    if partial {
+                    if data["restricted"] == true {
+                        app.restrict_catalog_lists(&items);
+                    } else if !partial && data["cached"] != true {
+                        app.catalog_state.provider.restricted = false;
+                    }
+                    if partial && data["restricted"] != true {
                         let mut seen: HashSet<_> = items.iter().map(playlist_keys).collect();
                         items.extend(
                             rows(&app.remote["playlists"])
@@ -324,6 +412,15 @@ impl Luma {
                     }
                     app.catalog_state.provider.partial = partial;
                     app.remote["playlists"] = Value::Array(items);
+                    if app.nav.page == "playlist"
+                        && !partial
+                        && data["cached"] != true
+                        && app.temp["retrieving"]["collection"].is_null()
+                        && (app.remote["collection"]["cached"] == true
+                            || app.temp["errors"]["collection"].is_string())
+                    {
+                        app.catalog_enter();
+                    }
                 }
                 Ok(_) => {
                     app.temp["errors"]["playlists"] = json!(say(
@@ -331,9 +428,40 @@ impl Luma {
                         "Playlists are unavailable"
                     ))
                 }
-                Err(error) => app.temp["errors"]["playlists"] = json!(error),
+                Err(error) => {
+                    app.temp["errors"]["playlists"] = json!(error);
+                    app.schedule_catalog_recovery();
+                }
             }
         });
+    }
+
+    fn restrict_catalog_lists(&mut self, allowed: &[Value]) {
+        self.catalog_state.provider.restricted = true;
+        self.catalog_state.network.index_cached = false;
+        if self.nav.page != "playlist" {
+            return;
+        }
+        let current = page_query(
+            "playlist",
+            &self.nav.target,
+            rows(&self.remote["playlists"]),
+        );
+        if let Some(args) = current
+            && allowed
+                .iter()
+                .any(|item| key(&item["uid"]) == args[1] && id_of(item) == args[0])
+        {
+            return;
+        }
+        // Stop an old local read, even if it is en route to this very page.
+        self.catalog_state.serial = self.catalog_state.serial.wrapping_add(1);
+        self.release_catalog_source();
+        self.temp["retrieving"]["collection"] = Value::Null;
+        self.temp["errors"]["collection"] = json!(say(
+            "Яндекс не подтвердил доступ к этому плейлисту.",
+            "Yandex didn’t confirm access to this playlist."
+        ));
     }
 
     pub(crate) fn catalog_playlist_status(&mut self, ui: &mut Ui) {
@@ -341,6 +469,7 @@ impl Luma {
             return;
         }
         ui.horizontal_wrapped(|ui| {
+            self.cache_status(ui, false);
             if self.remote["account"]["offline"] == true {
                 if pill(
                     ui,
@@ -356,6 +485,14 @@ impl Luma {
             } else {
                 if let Some(e) = self.temp["errors"]["playlists"].as_str() {
                     message(ui, e)
+                } else if self.catalog_state.provider.restricted {
+                    message(
+                        ui,
+                        say(
+                            "Яндекс ограничил доступ к плейлистам.",
+                            "Yandex restricted access to playlists.",
+                        ),
+                    );
                 } else if self.catalog_state.provider.partial {
                     message(
                         ui,
@@ -379,6 +516,7 @@ impl Luma {
 
     pub(crate) fn catalog_likes(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
+            self.cache_status(ui, true);
             if self.remote["account"].is_null() || self.remote["account"]["offline"] == true {
                 if pill(
                     ui,

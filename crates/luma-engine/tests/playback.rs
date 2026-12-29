@@ -6,6 +6,72 @@ use serde_json::json;
 use std::time::Duration;
 
 #[test]
+fn next_uses_prepared_audio_and_never_promotes_a_stale_request() {
+    let f = File::new(wav(48_000, 2, 48_000 * 4));
+    let engine = Engine::silent(48_000).unwrap();
+    assert_eq!(engine.advance(0, 51), Err(AudioError::InvalidValue));
+    assert_eq!(engine.advance(50, 50), Err(AudioError::InvalidValue));
+    engine.play(f.track(50)).unwrap();
+    engine.prepare(f.track(51)).unwrap();
+    engine.prepare_after(51, f.track(52)).unwrap();
+    started(&engine, 50);
+    until(&engine, |s| s.diagnostics.prepared_count == 2);
+    engine.advance(50, 51).unwrap();
+    event(&engine, |e| {
+        matches!(e, Event::Transition { from: 50, to: 51 })
+    });
+    started(&engine, 51);
+    until(&engine, |s| {
+        s.serial == 51 && s.diagnostics.prepared_count == 1
+    });
+    engine.advance(50, 52).unwrap();
+    event(&engine, |e| matches!(e, Event::AdvanceMissed { to: 52 }));
+    assert_eq!(engine.snapshot().serial, 51);
+    engine.advance(51, 52).unwrap();
+    event(&engine, |e| {
+        matches!(e, Event::Transition { from: 51, to: 52 })
+    });
+    started(&engine, 52);
+    let s = until(&engine, |s| s.serial == 52 && s.playing);
+    assert!(s.elapsed < 1.);
+}
+
+#[test]
+fn two_preloaded_tracks_play_in_order_and_clear_drops_both() {
+    let f = File::new(wav(48_000, 2, 48_000 * 4));
+    let short = File::new(wav(44_100, 1, 22_050));
+    let e = Engine::silent(48_000).unwrap();
+    e.play(f.track(31)).unwrap();
+    started(&e, 31);
+    e.prepare(f.track(32)).unwrap();
+    e.prepare_after(32, f.track(33)).unwrap();
+    until(&e, |s| s.serial == 31 && s.diagnostics.prepared_count == 2);
+    e.clear_next().unwrap();
+    e.prepare_after(32, f.track(99)).unwrap();
+    until(&e, |s| s.serial == 31 && s.diagnostics.prepared_count == 0);
+    e.prepare(short.track(34)).unwrap();
+    e.prepare_after(34, f.track(35)).unwrap();
+    until(&e, |s| s.serial == 31 && s.diagnostics.prepared_count == 2);
+    e.seek(3.75).unwrap();
+    for (from, to) in [(31, 34), (34, 35)] {
+        let next = event(&e, |e| {
+            matches!(
+                e,
+                Event::Transition { .. } | Event::Ended { .. } | Event::Failed { .. }
+            )
+        });
+        assert!(
+            matches!(next, Event::Transition{from:i,to:j} if (i,j)==(from,to)),
+            "{next:?}"
+        );
+        started(&e, to);
+    }
+    let s = until(&e, |s| s.serial == 35 && s.playing);
+    assert_eq!(s.diagnostics.prepared_count, 0);
+    assert_eq!(s.diagnostics.source_rate, 48_000);
+}
+
+#[test]
 fn reading_changed_meter_values_never_consumes_the_events_or_prior_snapshot() {
     let e = Engine::silent(48000).unwrap();
     e.restore_device(None).unwrap();
@@ -37,8 +103,6 @@ fn rejects_bad_inputs_without_starting_output() {
         )),
         Err(AudioError::InvalidSource)
     );
-    assert_eq!(e.play_cue("random/path"), Err(AudioError::InvalidValue));
-    e.play_cue("app_open").unwrap();
     e.refresh_devices().unwrap();
     event(&e, |x| matches!(x, Event::DevicesUpdated));
     let devices = e.devices();
@@ -161,18 +225,16 @@ fn handover_uses_the_prepared_entry_once_and_sleep_suppresses_it() {
 }
 
 #[test]
-fn cues_keep_the_media_clock_and_stop_when_disabled_or_muted() {
+fn calibration_obeys_mute_and_keeps_the_media_clock() {
     let f = File::new(wav(48000, 2, 96000));
     let e = Engine::silent(48000).unwrap();
-    let cues = Config::from_json(&json!({"sounds":true,"soundVolume":0.2}), &json!({}));
-    e.configure(cues).unwrap();
     e.volume(0.).unwrap();
-    e.play_cue("glass_soft").unwrap();
+    e.calibration(Some(500)).unwrap();
     e.refresh_devices().unwrap();
     event(&e, |evt| matches!(evt, Event::DevicesUpdated));
     assert_eq!(e.snapshot().diagnostics.rate, 0);
     e.volume(0.3).unwrap();
-    e.play_cue("glass_soft").unwrap();
+    e.calibration(Some(500)).unwrap();
     event(&e, |evt| {
         matches!(
             evt,
@@ -185,8 +247,7 @@ fn cues_keep_the_media_clock_and_stop_when_disabled_or_muted() {
     assert_eq!(e.snapshot().serial, 0);
     e.play(f.track(4)).unwrap();
     started(&e, 4);
-    e.play_cue("app_open").unwrap();
-    e.play_cue("toggle_off").unwrap();
+    e.calibration(None).unwrap();
     let s = until(&e, |s| s.playing && s.elapsed > 0.12);
     assert_eq!(s.serial, 4);
     e.configure(Config::default()).unwrap();

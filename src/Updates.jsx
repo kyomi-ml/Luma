@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { call } from './player'
-import { automaticUpdates, releaseRepo, sound } from './events'
+import { automaticUpdates, releaseRepo } from './events'
 import { Button, Switch } from './panels'
 import { tr, trStatus, uiLocale } from './uiText.mjs'
 import { bounded, retryWait } from './transportPlan.mjs'
@@ -115,7 +115,6 @@ export function useUpdates(settings, notice, closePlayer) {
       show(result)
       if (!result?.update) return
       if (background) {
-        sound('update_ready')
         current.current.notice(tr('Доступна версия ') + result.latest + tr(' · Настройки → Хранилище'))
       }
       if (current.current.auto && result.sha256) await run('updateDownload', result.latest)

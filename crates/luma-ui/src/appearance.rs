@@ -7,7 +7,7 @@ use crate::{
     home::{BLOCKS, layout},
     kit::*,
     merge, num, rows,
-    sound::widgets::{Scale, body, caption, heading, number, percent},
+    sound::widgets::{Scale, body, caption, heading, number},
     string,
 };
 use eframe::egui::*;
@@ -135,24 +135,6 @@ impl Luma {
             say("Живые обложки", "Animated artwork"),
             true,
         );
-        heading(ui, say("Звуки Luma", "Luma sounds"));
-        self.preference(
-            ui,
-            "sounds",
-            say("Звуки интерфейса", "Interface sounds"),
-            false,
-        );
-        if self.settings()["sounds"] == true {
-            self.setting_level(
-                ui,
-                "soundVolume",
-                say("Громкость звуков", "Sound volume"),
-                Scale::new(0., 1., 0.01, 0.23, percent),
-            );
-            if action(ui, say("Послушать", "Listen")) {
-                self.cue("success");
-            }
-        }
     }
 
     fn look_controls(&mut self, ui: &mut Ui) {

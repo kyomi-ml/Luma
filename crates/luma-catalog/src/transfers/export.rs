@@ -50,17 +50,19 @@ impl Api<'_> {
         let key = text(&item["file"]);
         let path = self.path(key).ok_or(STALE)?;
         let source = self
-            .source(key, path, false, self.session.stop.child_token())
+            .source(key, path, true, self.session.stop.child_token())
             .await?;
         if item["stamp"] != source.stamp {
             return Err(STALE.into());
         }
+        let digest = source.digest.clone();
         let id = self.send_file(uid, kind, item, source, None).await?;
-        Ok(json!({"id":id}))
+        Ok(json!({"track":id,"id":digest,"key":key}))
     }
 
     async fn fill(&self, uid: &str, kind: &str, items: &[Value]) -> Result<Value> {
         let mut entries = Vec::with_capacity(items.len());
+        let mut uploaded = Vec::new();
         let mut skipped = 0;
         for (index, item) in items.iter().enumerate() {
             if present(&item["file"]) {
@@ -69,7 +71,11 @@ impl Api<'_> {
                     json!(format!("Загрузка · {} из {}", index + 1, items.len())),
                 );
                 match self.export_track(uid, kind, item).await {
-                    Ok(uploaded) => entries.push(uploaded),
+                    Ok(link) => {
+                        // Only the provider ID belongs in the remote playlist.
+                        entries.push(json!({"id":link["track"]}));
+                        uploaded.push(link);
+                    }
                     Err(_) => skipped += 1,
                 }
             } else {
@@ -117,6 +123,6 @@ impl Api<'_> {
                 }
             }
         }
-        Ok(json!({"added":entries.len(),"skipped":skipped}))
+        Ok(json!({"added":entries.len(),"skipped":skipped,"uploaded":uploaded}))
     }
 }

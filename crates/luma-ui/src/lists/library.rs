@@ -256,30 +256,13 @@ impl Luma {
         }
         if self.remote["account"].is_object() {
             ui.add_space(4.);
-            let loading = !self.temp["retrieving"]["playlists"].is_null();
-            ui.horizontal_wrapped(|ui| {
-                heading(ui, local("Яндекс Музыка", "Yandex Music"));
-                if button(
-                    ui,
-                    "RefreshCw",
-                    local("Обновить", "Refresh"),
-                    false,
-                    !loading,
-                ) {
-                    self.fetch("playlists", json!([]), "playlists");
-                }
-            });
-            if loading {
-                note(ui, local("Загрузка плейлистов…", "Loading playlists…"));
-            } else if self.temp["errors"]["playlists"].is_string() {
-                note(
-                    ui,
-                    local(
-                        "Не удалось обновить плейлисты. Попробуйте ещё раз.",
-                        "Unable to refresh playlists. Try again.",
-                    ),
-                );
-            } else if rows(&self.remote["playlists"]).is_empty() {
+            heading(ui, local("Яндекс Музыка", "Yandex Music"));
+            self.catalog_playlist_status(ui);
+            if self.temp["retrieving"]["playlists"].is_null()
+                && self.temp["errors"]["playlists"].is_null()
+                && rows(&self.remote["playlists"]).is_empty()
+                && self.remote["account"]["offline"] != true
+            {
                 note(
                     ui,
                     local(

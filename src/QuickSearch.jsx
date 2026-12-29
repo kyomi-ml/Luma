@@ -364,19 +364,6 @@ export const QuickSearch = forwardRef(function QuickSearch(
         command ? tabs.length : 3,
       ))
         add('Настройки', Settings2, item.title, () => configure(item.tab))
-    } else {
-      add(
-        'Действия',
-        Command,
-        tr('Все команды'),
-        () => {
-          setQuery('> ')
-          setOpen(true)
-          setCursor(null)
-          focusInput()
-        },
-        '>',
-      )
     }
   }
   const visible = enabled && !!bounds && rows.length > 0

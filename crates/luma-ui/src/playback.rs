@@ -7,6 +7,7 @@ mod edits;
 mod links;
 mod listening;
 mod order;
+mod preload;
 #[cfg(test)]
 mod privacy_tests;
 mod source;
@@ -43,6 +44,8 @@ pub(super) struct Player {
     pub peak: f32,
     pub spectrum: [f32; 64],
     pub prepared: Option<(u64, usize)>,
+    ahead: preload::Ahead,
+    renewed: bool,
     pub sleep: Option<Instant>,
     pub at_end: bool,
     pub details: Value,
@@ -84,6 +87,8 @@ impl Default for Player {
             peak: 0.,
             spectrum: [0.; 64],
             prepared: None,
+            ahead: Default::default(),
+            renewed: false,
             sleep: None,
             at_end: false,
             details: Value::Null,
@@ -147,8 +152,15 @@ pub fn select_version(source: &Value, choice: &Value, catalog: &Value, patch: &V
 
 impl Luma {
     pub fn resolve(&self, item: &Value) -> Value {
+        let mut track = self.resolve_source(item);
+        self.apply_track_appearance(&mut track);
+        track
+    }
+
+    pub(crate) fn resolve_source(&self, item: &Value) -> Value {
         let id = id_of(item);
         let mut track = item.clone();
+        Self::strip_track_appearance(&mut track);
         if item["pinned"] != true
             && item["file"].is_string()
             && let Some(n) = self.temp["filesIndex"][&id].as_u64()
@@ -158,13 +170,18 @@ impl Luma {
         {
             merge(&mut track, f.clone());
         }
-        self.file_display(&mut track);
+        self.file_metadata(&mut track);
+        let patch = &self.data["edits"][&id];
+        let uploaded = patch["uploadedSource"] == true;
         let mut result = select_version(
             &track,
             &self.data["choices"][&id],
             &self.remote["versions"]["tracks"][&id],
-            &self.data["edits"][&id],
+            if uploaded { &Value::Null } else { patch },
         );
+        if uploaded {
+            self.apply_uploaded_source(&mut result, patch, &self.data["choices"][&id]);
+        }
         if let Some(key) = result["digest"].as_str().filter(|s| s.len() == 64)
             && result["changed"] != true
         {
@@ -195,7 +212,13 @@ impl Luma {
             && self.data["resume"]["id"] == self.player.active["id"]
             && self.settings()["privateMode"] != true
         {
-            self.player.elapsed = num(&self.data["resume"]["time"], 0.);
+            let saved = num(&self.data["resume"]["time"], 0.);
+            self.player.elapsed =
+                if saved > 0. && (self.player.duration <= 0. || saved < self.player.duration) {
+                    saved
+                } else {
+                    0.
+                };
         }
         self.action("output", json!([self.settings()["outputDevice"]]));
         self.fetch("devices", json!([]), "devices");
@@ -348,13 +371,17 @@ impl Luma {
         self.open_recording(track, at, false);
     }
     fn open_recording(&mut self, track: Value, at: f64, same_listen: bool) {
+        self.open_recording_with_policy(track, at, same_listen, false);
+    }
+    fn open_recording_with_policy(&mut self, track: Value, at: f64, same_listen: bool, once: bool) {
         self.player.continuation = None;
         let serial = self.serial();
         self.player.playing = false;
         self.player.loading = true;
         self.player.started = false;
         self.player.serial = serial;
-        self.player.prepared = None;
+        self.discard_preloads();
+        self.player.renewed = once;
         self.player.versions.request(&track, same_listen);
         self.player.active = track.clone();
         self.player.label.clear();
@@ -365,25 +392,31 @@ impl Luma {
         self.checkpoint();
         self.configure();
         self.remote["stream"] = Value::Null;
-        self.call(
-            "playTrack",
-            json!([serial, track, at, self.settings()["quality"]]),
-            move |app, result| {
-                if app.player.serial != serial {
-                    return;
-                }
-                match result {
-                    Ok(data) => app.stream_ready(data),
-                    Err(message) => app.play_failure(message),
-                }
-            },
-        );
+        let mut args = vec![
+            json!(serial),
+            track,
+            json!(at),
+            self.settings()["quality"].clone(),
+        ];
+        if once {
+            args.push(json!("once"));
+        }
+        self.call("playTrack", Value::Array(args), move |app, result| {
+            if app.player.serial != serial {
+                return;
+            }
+            match result {
+                Ok(data) => app.stream_ready(data),
+                Err(message) => app.play_failure(message),
+            }
+        });
         self.restore_sleep();
     }
     pub(crate) fn cancel_next(&mut self) {
-        if self.player.prepared.take().is_some() {
+        if self.player.prepared.is_some() {
             self.fire("clearNext", json!([]));
         }
+        self.discard_preloads();
     }
     fn play_failure(&mut self, msg: String) {
         self.play_failure_kind(&msg, "");
@@ -392,8 +425,12 @@ impl Luma {
         if self.player.serial == 0 {
             return;
         }
+        if self.try_uploaded_copy(msg, reason) {
+            return;
+        }
         self.player.versions.same_listen = false;
         self.player.continuation = None;
+        self.checkpoint();
         self.end_listening();
         self.record_failure();
         self.temp["failedOccurrence"] = json!({"occurrence":self.player.order.occurrence(),
@@ -403,7 +440,7 @@ impl Luma {
         self.player.playing = false;
         self.player.started = false;
         self.player.consecutive += 1;
-        self.player.prepared = None;
+        self.cancel_next();
         self.present_failure(msg, reason);
     }
     pub fn start_wave(&mut self, seed: Option<Value>) {
@@ -480,7 +517,8 @@ impl Luma {
         self.player.loading = false;
         self.player.serial = 0;
         self.player.started = false;
-        self.player.prepared = None;
+        self.discard_preloads();
+        self.remote["stream"] = Value::Null;
         self.fire("stop", json!([]));
         self.clear_links();
     }
@@ -493,10 +531,11 @@ impl Luma {
         self.player.began = at;
         self.player.event_id = Uuid::new_v4().to_string();
         let mut history = t.clone();
+        Self::strip_track_appearance(&mut history);
         history["at"] = json!(at);
         history["source"] = json!(self.player.label);
         history["failed"] = json!(false);
-        let mut journal = json!({"at":at,"title":t["title"],"artist":t["artist"],"seconds":self.player.duration,"eventId":self.player.event_id,"skipped":false});
+        let mut journal = json!({"at":at,"title":history["title"],"artist":history["artist"],"seconds":self.player.duration,"eventId":self.player.event_id,"skipped":false});
         if luma_links::media::hidden(t) {
             journal["titleFromFile"] = json!(true);
         }
@@ -524,6 +563,9 @@ impl Luma {
     pub(super) fn player_event(&mut self, value: Value) {
         let serial = value["serial"].as_u64().unwrap_or(0);
         if serial != self.player.serial || serial == 0 {
+            if value["event"] == "failed" {
+                self.failed_preload(serial);
+            }
             return;
         }
         match string(&value["event"]) {
@@ -549,15 +591,21 @@ impl Luma {
                     self.begin_interval();
                 }
                 if new {
+                    if let Some((_, index)) = self.player.prepared
+                        && self.next_slot(true) != Some(index)
+                    {
+                        self.cancel_next();
+                    }
                     self.load_lyrics(false);
                 }
             }
             "transition" => {
-                if let Some((next, index)) = self.player.prepared.take()
+                if let Some((next, index)) = self.player.prepared
                     && value["to"] == next
                 {
                     self.end_listening();
                     self.player.serial = next;
+                    self.player.renewed = false;
                     self.player.undo = None;
                     self.player.order.select(index, "next", true);
                     self.player.index = index;
@@ -570,7 +618,9 @@ impl Luma {
                     self.player.private = self.settings()["privateMode"] == true;
                     self.player.started = false;
                     let prepared = self.remote["prepared"].take();
+                    self.remote["stream"] = Value::Null;
                     self.stream_ready(prepared);
+                    self.promote_preload();
                     self.temp["lyricDoc"] = Value::Null;
                     self.configure();
                     self.checkpoint();
@@ -578,6 +628,7 @@ impl Luma {
             }
             "ended" => {
                 self.player.transport = None;
+                self.cancel_next();
                 self.end_listening();
                 self.player.playing = false;
                 self.player.started = false;
@@ -590,8 +641,11 @@ impl Luma {
                     self.step(1, true);
                 }
             }
-            "failed" if self.retry_format(&value) => {}
+            "failed"
+                if self.renew_stream(&value)
+                    || (!self.player.renewed && self.retry_format(&value)) => {}
             "failed" => self.play_failure_kind(string(&value["message"]), string(&value["reason"])),
+            "advanceMissed" => self.advance_missed(serial),
             "retrying" => {
                 self.pause_interval();
                 self.player.loading = true;
@@ -603,6 +657,7 @@ impl Luma {
             "analysis" => self.measured(value["measurement"].clone()),
             "sleep" => {
                 self.player.transport = None;
+                self.cancel_next();
                 self.pause_interval();
                 self.player.at_end = false;
                 self.player.playing = false;
@@ -653,32 +708,7 @@ impl Luma {
             self.checkpoint();
         }
         self.publish_links();
-        if self.player.playing
-            && self.player.started
-            && self.player.prepared.is_none()
-            && !self.player.at_end
-            && self.preload_due()
-            && let Some(n) = self.next_slot(true)
-            && n != self.player.index
-        {
-            let serial = self.serial();
-            self.player.prepared = Some((serial, n));
-            let next = self.resolve(&self.data["queue"][n]);
-            self.player.versions.prepare(&next);
-            self.remote["prepared"] = Value::Null;
-            self.temp["preloadQuality"] = self.settings()["quality"].clone();
-            self.call(
-                "prepareTrack",
-                json!([serial, next, 0, self.settings()["quality"]]),
-                move |app, result| {
-                    if app.player.prepared == Some((serial, n))
-                        && let Ok(v) = result
-                    {
-                        app.remote["prepared"] = v;
-                    }
-                },
-            );
-        }
+        self.tick_preload();
     }
     fn measured(&mut self, info: Value) {
         self.temp["measurement"] = info.clone();

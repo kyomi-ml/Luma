@@ -6,7 +6,6 @@ mod meter;
 
 use super::{Frame, config::Equalizer};
 use effect::Space;
-pub(crate) use filter::Filter;
 use filter::Tone;
 use level::Compressor;
 pub(crate) use level::Normalizer;

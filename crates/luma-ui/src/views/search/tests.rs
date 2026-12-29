@@ -568,3 +568,23 @@ fn library_list_artist_and_owned_provider_playlist_restore_separate_views() {
     app.history_go(true);
     assert_eq!(take(&mut app, "playlist").args, json!(["42", "9"]));
 }
+
+#[test]
+fn polish_empty_search_does_not_cover_the_page_with_a_commands_card() {
+    for raw in ["", "   "] {
+        let mut app = fixture();
+        app.nav.page = "search".into();
+        app.nav.query = raw.into();
+        app.temp["quick"] = json!(true);
+        panel(&mut app, 710., vec![]);
+        panel(&mut app, 710., vec![]);
+        let menu = Id::new("quick-results");
+        assert!(
+            app.context.memory(|m| m.area_rect(menu)).is_none(),
+            "Unsolicited popover on {raw:?}"
+        );
+        app.nav.query = ">".into();
+        panel(&mut app, 710., vec![]);
+        assert!(app.context.memory(|m| m.area_rect(menu)).is_some());
+    }
+}

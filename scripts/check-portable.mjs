@@ -34,24 +34,15 @@ for (const pass of [0, 1])
       }
       for (const old of ['noctlume-output.exe','node.exe','service.cjs','dpapi.node'])
         assert(!existsSync(join(data, 'runtime', dirs[0], old)))
-      const sounds = readdirSync('public/sounds')
-      const decoded = await p.evaluate(async (names) => {
-        const ac = new OfflineAudioContext(1, 1, 16000)
-        for (const name of names) {
-          const r = await fetch('/sounds/' + name)
-          if (!r.ok || !(await ac.decodeAudioData(await r.arrayBuffer())).length) return false
-        }
-        localStorage.setItem('portable-check', 'ok')
-        return true
-      }, sounds)
-      assert(decoded)
+      assert(!existsSync('public/sounds'))
+      await p.evaluate(() => localStorage.setItem('portable-check', 'ok'))
       await p.locator('.customButton').click()
       await p.getByTitle('Скрыть · Моя волна').click()
       await p.locator('.customize').getByText('Готово').click()
       await waitForHost(p, async () =>
         (await window.music.call('storageRead')).homeLayout?.hidden.includes('wave'),
       )
-      console.log('PASS portable', version, 'clean profile, files and', sounds.length, 'sounds')
+      console.log('PASS portable', version, 'clean profile, files and no interface sounds')
     } else {
       assert.equal(await p.locator('.hero').count(), 0)
       await p.locator('.customButton').click()

@@ -173,7 +173,12 @@ impl Api<'_> {
         let digest = source.digest.clone();
         let (receipt, destination) = ledger.lookup(&digest).await?;
         let prior = match receipt {
-            Receipt::Accepted => return Ok(json!({"id":digest,"existing":true})),
+            Receipt::Accepted(track) => {
+                if !crate::model::valid_track(&track) {
+                    return Err(UNCERTAIN.into());
+                }
+                return Ok(json!({"id":digest,"track":track,"existing":true}));
+            }
             Receipt::Pending(_) if automatic || q["retryUnconfirmed"] != true => {
                 return Err(UNCERTAIN.into());
             }
@@ -199,18 +204,19 @@ impl Api<'_> {
         };
         self.current(&source.key, &source.path)?;
         ledger.destination(&kind).await?;
-        self.send_file(
-            uid,
-            &kind,
-            q,
-            source,
-            Some(ReceiptWrite {
-                ledger: &ledger,
-                prior: prior.as_deref(),
-            }),
-        )
-        .await?;
-        Ok(json!({"id":digest}))
+        let track = self
+            .send_file(
+                uid,
+                &kind,
+                q,
+                source,
+                Some(ReceiptWrite {
+                    ledger: &ledger,
+                    prior: prior.as_deref(),
+                }),
+            )
+            .await?;
+        Ok(json!({"id":digest,"track":track}))
     }
 
     async fn create_private(&self, uid: &str, title: &str) -> Result<String> {

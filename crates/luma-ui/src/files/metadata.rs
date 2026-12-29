@@ -229,10 +229,18 @@ impl Luma {
                     if let Some(n) = self.temp["filesIndex"][format!("local-{id}")].as_u64()
                         && self.data["files"][n as usize]["file"] == id
                     {
-                        self.files.overrides.remove(&(n as usize));
+                        if self.data["trackAppearance"]
+                            .get(format!("local-{id}"))
+                            .is_none()
+                        {
+                            self.files.overrides.remove(&(n as usize));
+                        }
                     } else {
                         let files = &self.data["files"];
-                        self.files.overrides.retain(|i| files[*i]["file"] != id);
+                        let display = &self.data["trackAppearance"];
+                        self.files.overrides.retain(|i| {
+                            files[*i]["file"] != id || display.get(id_of(&files[*i])).is_some()
+                        });
                     }
                 }
             }
@@ -241,7 +249,11 @@ impl Luma {
         if has_match {
             m.matched += 1;
             self.files.overrides.insert(i);
-        } else if self.data["fileTags"].get(&key).is_none() {
+        } else if self.data["fileTags"].get(&key).is_none()
+            && self.data["trackAppearance"]
+                .get(id_of(&self.data["files"][i]))
+                .is_none()
+        {
             self.files.overrides.remove(&i);
         }
         m.pending += 1;
@@ -251,12 +263,16 @@ impl Luma {
             m.first = true;
             self.changed("fileMatches")
         }
-        if has_match && self.player.active["file"] == key {
+        if has_match
+            && self.player.active["file"] == key
+            && self.player.active["id"] == self.data["files"][i]["id"]
+        {
             let track = self.resolve(&self.data["files"][i]);
             for k in [
                 "title",
                 "artist",
                 "cover",
+                "_appearance",
                 "lyricCatalogId",
                 "album",
                 "genre",

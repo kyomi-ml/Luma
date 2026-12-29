@@ -1,4 +1,4 @@
-//! One clock owns deck transitions, sleep fades, UI cues and gain ramps.
+//! One clock owns deck transitions, sleep fades and gain ramps.
 mod deck;
 mod preview;
 mod sleep;
@@ -6,7 +6,7 @@ mod sleep;
 use super::{
     AudioError, Config, Diagnostics, Event, Frame, Result, Sleep, Snapshot, Track,
     analysis::Analyzer,
-    cue::Voices,
+    calibration::Calibration,
     dsp::{Meters, Processor, crossfade, smoothing},
     stream::{Pool, State},
 };
@@ -29,9 +29,10 @@ pub(crate) struct Mixer {
     meters: Meters,
     current: Option<Deck>,
     prepared: Option<Deck>,
+    following: Option<Deck>,
     overlap: f64,
     fading: Option<Fade>,
-    voices: Voices,
+    reference: Calibration,
     preview: Option<PreviewDeck>,
     pub paused: bool,
     volume: f32,
@@ -54,9 +55,10 @@ impl Mixer {
             meters: Meters::new(),
             current: None,
             prepared: None,
+            following: None,
             overlap: 0.,
             fading: None,
-            voices: Voices::default(),
+            reference: Calibration::default(),
             preview: None,
             paused: true,
             volume: 0.7,
@@ -80,7 +82,7 @@ impl Mixer {
         self.current.is_some()
     }
     pub fn needs_output(&self) -> bool {
-        self.running() || self.preview.is_some() || self.voices.active()
+        self.running() || self.preview.is_some() || self.reference.active()
     }
     pub fn deadline(&self) -> Option<Instant> {
         self.reclock.into_iter().chain(self.timer.deadline()).min()
@@ -91,7 +93,7 @@ impl Mixer {
     }
 
     pub fn set_rate(&mut self, rate: u32, discarded: usize) {
-        self.voices = Voices::default();
+        self.reference = Calibration::default();
         if rate == self.rate && discarded == 0 {
             return;
         }
@@ -105,7 +107,11 @@ impl Mixer {
     fn restart_decks(&mut self, discarded: usize) {
         self.reclock = None;
         self.fading = None;
-        for (slot, buffered) in [(&mut self.current, discarded), (&mut self.prepared, 0)] {
+        for (slot, buffered) in [
+            (&mut self.current, discarded),
+            (&mut self.prepared, 0),
+            (&mut self.following, 0),
+        ] {
             let Some(deck) = slot else { continue };
             if deck.status != State::End
                 && (deck.speed != self.config.speed
@@ -137,14 +143,11 @@ impl Mixer {
         }
         self.processor.configure(&config.eq);
         self.config = config;
-        for deck in [&mut self.current, &mut self.prepared]
+        for deck in [&mut self.current, &mut self.prepared, &mut self.following]
             .into_iter()
             .flatten()
         {
             deck.configure(&self.config);
-        }
-        if !self.can_cue() {
-            self.voices.clear_cues();
         }
         self.plan();
     }
@@ -155,17 +158,15 @@ impl Mixer {
         }
         self.target_volume = level;
         if level <= 0. {
-            self.voices = Voices::default();
-        } else if !self.can_cue() {
-            self.voices.clear_cues();
+            self.reference = Calibration::default();
         }
     }
 
     /// A route change cannot fade down from the previous output's level:
-    /// even the first frame and outstanding UI sounds need the new ceiling.
+    /// even the first frame must respect the new ceiling.
     pub fn protect_output(&mut self, pause: bool) {
         self.stop_preview();
-        self.voices = Voices::default();
+        self.reference = Calibration::default();
         if pause {
             self.pause();
         }
@@ -173,16 +174,8 @@ impl Mixer {
         self.volume = self.target_volume;
     }
 
-    pub fn can_cue(&self) -> bool {
-        Voices::enabled(&self.config, self.target_volume)
-    }
     pub fn calibration(&mut self, hz: Option<u32>) {
-        self.voices.calibration(hz, &mut self.pool, self.rate);
-    }
-    pub fn cue(&mut self, bytes: &'static [u8]) {
-        if self.can_cue() {
-            self.voices.start(bytes, &mut self.pool, self.rate);
-        }
+        self.reference.start(hz, self.rate);
     }
     pub fn sleep(&mut self, duration: Sleep) {
         self.timer.set(duration, Instant::now());
@@ -192,10 +185,9 @@ impl Mixer {
         self.stop_preview();
         self.current = None;
         self.fading = None;
-        self.prepared = None;
+        self.clear_next();
         self.analyzer.follow(None, &self.config);
         self.reclock = None;
-        self.overlap = 0.;
         self.timer.changed_position();
         self.processor = Processor::new(self.rate, &self.config.eq);
         self.current = Some(Deck::new(track, &self.config, self.rate, &mut self.pool)?);
@@ -215,13 +207,60 @@ impl Mixer {
             return Ok(());
         }
         self.clear_next();
-        self.prepared = Some(Deck::new(track, &self.config, self.rate, &mut self.pool)?);
+        self.prepared = Some(Deck::queued(
+            track,
+            &self.config,
+            self.rate,
+            &mut self.pool,
+        )?);
         self.plan();
         Ok(())
     }
+    pub fn prepare_after(&mut self, predecessor: u64, track: Track) -> Result<()> {
+        // The metadata lookup can complete just after the first handoff.
+        if self.serial() == predecessor && self.prepared.is_none() {
+            return self.prepare(track);
+        }
+        if self
+            .prepared
+            .as_ref()
+            .is_none_or(|d| d.track.serial != predecessor)
+        {
+            return Ok(());
+        }
+        self.following = None;
+        self.following = Some(Deck::queued(
+            track,
+            &self.config,
+            self.rate,
+            &mut self.pool,
+        )?);
+        Ok(())
+    }
+    pub fn advance(&mut self, from: u64, to: u64) -> bool {
+        if self.serial() != from
+            || self.paused
+            || self.preview.is_some()
+            || self.timer.track()
+            || !self
+                .prepared
+                .as_ref()
+                .is_some_and(|deck| deck.track.serial == to && deck.status == State::Ready)
+        {
+            return false;
+        }
+        self.timer.changed_position();
+        self.processor = Processor::new(self.rate, &self.config.eq);
+        self.handover(0);
+        true
+    }
     pub fn clear_next(&mut self) {
         self.prepared = None;
+        self.following = None;
         self.overlap = 0.;
+    }
+    pub fn clear_following(&mut self) {
+        self.following = None;
     }
     pub fn pause(&mut self) {
         self.stop_preview();
@@ -253,7 +292,7 @@ impl Mixer {
         self.timer = Timer::default();
         self.analyzer.follow(None, &self.config);
         self.reclock = None;
-        self.voices = Voices::default();
+        self.reference = Calibration::default();
         self.processor = Processor::new(self.rate, &self.config.eq);
     }
 
@@ -326,7 +365,7 @@ impl Mixer {
             return;
         }
         let mut replan = false;
-        for slot in [&mut self.current, &mut self.prepared] {
+        for slot in [&mut self.current, &mut self.prepared, &mut self.following] {
             let Some(deck) = slot else {
                 continue;
             };
@@ -344,6 +383,9 @@ impl Mixer {
         if self.current.is_none() {
             self.pause();
             self.clear_next();
+        } else if self.prepared.is_none() {
+            // A broken first entry must not silently skip a queue position.
+            self.following = None;
         }
         if replan {
             self.plan();
@@ -360,9 +402,10 @@ impl Mixer {
     }
 
     fn handover(&mut self, frames: u64) {
-        let Some(next) = self.prepared.take() else {
+        let Some(mut next) = self.prepared.take() else {
             return;
         };
+        next.activate();
         let to = next.track.serial;
         if let Some(old) = self.current.replace(next) {
             self.events.push(Event::Transition {
@@ -376,7 +419,8 @@ impl Mixer {
                 equal_power: self.config.equal_power,
             });
         }
-        self.overlap = 0.;
+        self.prepared = self.following.take();
+        self.plan();
     }
 
     fn music(&mut self) -> Option<Frame> {
@@ -471,8 +515,8 @@ impl Mixer {
                 return i;
             }
             let music = self.music();
-            let cue = self.voices.sample(self.config.cue_volume, self.volume);
-            if music.is_none() && cue.is_none() {
+            let tone = self.reference.sample();
+            if music.is_none() && tone.is_none() {
                 return i;
             }
             self.timer
@@ -483,8 +527,8 @@ impl Mixer {
             }
             let gain = self.volume * self.timer.gain;
             let song = music.unwrap_or([0.; 2]);
-            let cue = cue.unwrap_or([0.; 2]);
-            *pair = [song[0] + cue[0], song[1] + cue[1]].map(|v| (v * gain).clamp(-1., 1.));
+            let tone = tone.unwrap_or([0.; 2]);
+            *pair = [song[0] + tone[0], song[1] + tone[1]].map(|v| (v * gain).clamp(-1., 1.));
         }
         frames.len()
     }
@@ -495,6 +539,7 @@ impl Mixer {
         let (peak, spectrum) = self.meters.read(active);
         let info = deck.map(|d| d.info).unwrap_or_default();
         let speed = deck.map_or(self.config.speed, |d| d.speed);
+        let (ready, pressure) = deck.map_or((false, false), Deck::reserve);
         Snapshot {
             preview: self.preview.as_ref().map(|p| p.snapshot(buffered)),
             serial: self.serial(),
@@ -522,6 +567,13 @@ impl Mixer {
                 sleep: self.timer.gain,
                 pitch: speed.semitones,
                 buffered_ms: (1000 * buffered).div_ceil(self.rate as usize) as u32,
+                read_ahead_ms: deck.map_or(0, Deck::buffered_ms),
+                preload_ready: ready && self.prepared.as_ref().is_none_or(|d| d.reserve().0),
+                preload_pressure: pressure,
+                prepared_count: [&self.prepared, &self.following]
+                    .iter()
+                    .take_while(|slot| slot.as_ref().is_some_and(|d| d.status == State::Ready))
+                    .count() as u8,
                 ..Diagnostics::default()
             },
         }

@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "backups.rs"]
 mod backups;
+#[path = "covers.rs"]
+mod covers;
 #[path = "library.rs"]
 mod library;
 #[path = "replay_stats.rs"]
@@ -173,7 +175,11 @@ fn update_shared(
             }
         }
     }
-    apply_fields(c, &fields)
+    apply_fields(c, &fields)?;
+    if let Some(appearance) = fields.get("trackAppearance") {
+        covers::commit(c, appearance)?;
+    }
+    Ok(())
 }
 fn available(c: &Connection, old: &Value) -> Result<Value> {
     let mut result = json!({});

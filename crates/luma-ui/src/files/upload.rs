@@ -37,6 +37,8 @@ const PREVIEW_BATCH: usize = 1024;
 #[derive(Default)]
 struct Prepare {
     offset: usize,
+    end: Option<usize>,
+    previous: Option<Value>,
     waiting: bool,
     revision: u64,
     known: HashSet<String>,
@@ -87,6 +89,7 @@ impl Pending {
 #[derive(Default)]
 struct Plan {
     pending: Vec<Pending>,
+    selection: Selection,
     excluded: BTreeMap<&'static str, usize>,
     bytes: u64,
     uncertain: bool,
@@ -94,6 +97,29 @@ struct Plan {
     issues: HashSet<String>,
     issue_slots: Vec<usize>,
     completed: HashSet<usize>,
+}
+
+// A 100k-file preview must not clone all keys just to change "select all".
+#[derive(Default)]
+struct Selection {
+    only_marked: bool,
+    keys: HashSet<String>,
+    bytes: u64,
+}
+
+impl Selection {
+    fn includes(&self, row: &Pending) -> bool {
+        self.keys.contains(&row.key) == self.only_marked
+    }
+
+    fn toggle(&mut self, row: &Pending) {
+        if self.keys.remove(&row.key) {
+            self.bytes = self.bytes.saturating_sub(row.size);
+        } else {
+            self.keys.insert(row.key.clone());
+            self.bytes += row.size;
+        }
+    }
 }
 
 impl Prepare {
@@ -161,6 +187,31 @@ impl Prepare {
 }
 
 impl Plan {
+    fn selected(&self) -> (usize, u64) {
+        let s = &self.selection;
+        if s.only_marked {
+            (s.keys.len(), s.bytes)
+        } else {
+            (
+                self.pending.len().saturating_sub(s.keys.len()),
+                self.bytes.saturating_sub(s.bytes),
+            )
+        }
+    }
+
+    fn confirm(&mut self) -> bool {
+        let (count, bytes) = self.selected();
+        if count == 0 {
+            return false;
+        }
+        if count != self.pending.len() {
+            self.pending.retain(|row| self.selection.includes(row));
+            self.bytes = bytes;
+        }
+        self.selection = Selection::default();
+        true
+    }
+
     fn skip(&mut self, id: &'static str) {
         *self.excluded.entry(id).or_default() += 1;
     }
@@ -175,6 +226,9 @@ impl Plan {
             slot += 1;
             if self.completed.contains(&i) || !row.valid(files, index) {
                 self.issues.remove(&row.key);
+                if self.selection.keys.remove(&row.key) {
+                    self.selection.bytes = self.selection.bytes.saturating_sub(row.size);
+                }
                 return false;
             }
             if self.issues.contains(&row.key) {
@@ -193,6 +247,35 @@ impl Plan {
 }
 
 impl Luma {
+    pub(super) fn file_upload_open(&mut self, track: Option<&Value>) {
+        let target = match track {
+            Some(t) => {
+                if self.file_index(t).is_none() {
+                    self.notice(local(
+                        "Добавьте файл в медиатеку.",
+                        "Add this file to your library first.",
+                    ));
+                    return;
+                }
+                Some(id_of(t))
+            }
+            None => None,
+        };
+        let running = self.files.upload.busy;
+        if !running {
+            self.files.upload_target = target;
+            self.files.upload.ready = None;
+            self.files.upload.report.clear();
+            self.files.upload.error.clear();
+        }
+        self.nav.modal.clear();
+        self.nav.drawer.clear();
+        self.file_page(Page::Uploads);
+        if !running && self.file_uid().is_some() && !self.files.catalog.sending {
+            self.upload_begin(false, false, None);
+        }
+    }
+
     fn upload_authorized(&self, revision: u64) -> bool {
         let s = &self.files.upload;
         s.busy
@@ -210,7 +293,7 @@ impl Luma {
                 plan.started = true
             }
         }
-        if failed || s.failures > 0 {
+        if (failed || s.failures > 0) && s.error.is_empty() {
             s.error = local(
                 "Часть файлов не отправлена. Проверьте подключение и плейлист перед повтором.",
                 "Some files were not sent. Check the connection and playlist before retrying.",
@@ -237,7 +320,7 @@ impl Luma {
             s.ready = None
         }
         if s.sent > 0 {
-            self.fetch("playlists", json!([]), "playlists")
+            self.refresh_catalog_lists()
         }
     }
 
@@ -331,7 +414,7 @@ impl Luma {
         if s.busy
             || s.ready.is_some()
             || self.files.catalog.sending
-            || self.files.page == Page::Catalog
+            || matches!(self.files.page, Page::Catalog | Page::Uploads)
         {
             s.next_auto = Some(Instant::now() + Duration::from_secs(3));
             crate::motion::repaint_in(&self.context, Duration::from_secs(3));
@@ -347,11 +430,22 @@ impl Luma {
             return;
         };
         let allowed = self.settings()["yandexFilesAuto"] == true;
+        let target = if !send && !automatic && self.files.page == Page::Uploads {
+            self.files.upload_target.clone()
+        } else {
+            None
+        };
         let s = &mut self.files.upload;
         if s.busy
             || self.files.catalog.sending
             || (automatic && !allowed)
             || (send && (s.ready.is_none() || s.account != account))
+        {
+            return;
+        }
+        if send
+            && let Some(plan) = &mut s.ready
+            && !plan.confirm()
         {
             return;
         }
@@ -410,7 +504,37 @@ impl Luma {
                         }
                         app.upload_next();
                     } else {
+                        let mut offset = 0;
+                        let mut end = None;
+                        let mut previous = None;
+                        if let Some(id) = target {
+                            let Some(n) = app.temp["filesIndex"][&id]
+                                .as_u64()
+                                .map(|n| n as usize)
+                                .filter(|&n| app.data["files"][n]["id"] == id)
+                            else {
+                                app.upload_finish(true);
+                                app.files.upload.error = local(
+                                    "Трек удалён или перемещён. Выберите его заново.",
+                                    "This track was moved or removed. Select it again.",
+                                )
+                                .into();
+                                return;
+                            };
+                            offset = n;
+                            end = Some(n + 1);
+                            previous = files
+                                .iter()
+                                .find(|row| {
+                                    row["accepted"] == 1
+                                        && row["id"] == app.data["files"][n]["digest"]
+                                })
+                                .cloned();
+                        }
                         app.files.upload.preparing = Some(Prepare {
+                            offset,
+                            end,
+                            previous,
                             revision: app.files_revision(),
                             known,
                             plan: Plan {
@@ -440,7 +564,8 @@ impl Luma {
             return;
         }
         let files = rows(&self.data["files"]);
-        if p.offset >= files.len() {
+        let limit = p.end.unwrap_or(files.len()).min(files.len());
+        if p.offset >= limit {
             s.ready = s.preparing.take().map(|p| p.plan);
             if s.automatic {
                 self.upload_next()
@@ -449,7 +574,7 @@ impl Luma {
             }
             return;
         }
-        let end = (p.offset + PREVIEW_BATCH).min(files.len());
+        let end = (p.offset + PREVIEW_BATCH).min(limit);
         let batch = &files[p.offset..end];
         let keys: Vec<Value> = batch
             .iter()
@@ -496,7 +621,19 @@ impl Luma {
                     app.upload_stop();
                     return;
                 };
+                let accepted = p.previous.take().and_then(|row| {
+                    let key = batch.first()?["file"].as_str()?;
+                    entries
+                        .iter()
+                        .any(|e| e["key"] == key && e["issue"].is_null())
+                        .then(|| (s.account.clone(), key.to_owned(), row))
+                });
                 p.append(batch, &entries, s.automatic);
+                if let Some((uid, key, receipt)) = accepted
+                    && app.bind_upload(&uid, &key, &receipt)
+                {
+                    app.changed("edits");
+                }
                 app.upload_sizes();
             },
         );
@@ -549,17 +686,31 @@ impl Luma {
                         app.upload_finish(true);
                         return;
                     };
-                    if let Ok(value) = result
+                    let mut link = None;
+                    if let Ok(value) = &result
                         && value["id"].as_str().is_some_and(digest)
+                        && plan.pending.get(i).is_some_and(|item| {
+                            item.digest.is_empty() || item.digest == value["id"]
+                        })
                     {
                         s.sent += 1;
                         plan.completed.insert(i);
                         plan.issues.remove(&key);
+                        link = Some((s.account.clone(), key, value));
                     } else {
                         s.failures += 1;
+                        if let Err(error) = &result {
+                            s.error = upload_error(error).into();
+                        }
                         plan.issues.insert(key);
                     }
-                    if s.failures >= 3 {
+                    let failed = s.failures >= 3;
+                    if let Some((uid, key, receipt)) = link
+                        && app.bind_upload(&uid, &key, receipt)
+                    {
+                        app.changed("edits");
+                    }
+                    if failed {
                         app.upload_finish(true)
                     } else {
                         app.upload_next()
@@ -572,16 +723,39 @@ impl Luma {
     }
 
     pub(super) fn uploads_panel(&mut self, ui: &mut Ui) {
+        let manual = self.files.page == Page::Uploads && self.nav.page == "tools";
         if self.remote["account"].is_null() {
+            if manual {
+                note(
+                    ui,
+                    local(
+                        "Войдите в Яндекс Музыку и выберите файлы, добавленные в этом профиле.",
+                        "Sign in to Yandex Music and select files added in this profile.",
+                    ),
+                );
+                if button(
+                    ui,
+                    "UserRound",
+                    local("Войти через Яндекс", "Sign in with Yandex"),
+                    true,
+                    true,
+                ) {
+                    self.begin_login();
+                }
+            }
             return;
         }
-        heading(ui, local("Файлы в Яндекс Музыке", "Files in Yandex Music"));
+        if !manual {
+            heading(ui, local("Файлы в Яндекс Музыке", "Files in Yandex Music"));
+        }
         let mut auto = self.settings()["yandexFilesAuto"] == true;
-        if check(
-            ui,
-            local("Автозагрузка файлов", "Automatic uploads"),
-            &mut auto,
-        ) {
+        if !manual
+            && check(
+                ui,
+                local("Автозагрузка файлов", "Automatic uploads"),
+                &mut auto,
+            )
+        {
             if !auto {
                 self.upload_stop()
             }
@@ -605,6 +779,17 @@ impl Luma {
             );
             return;
         }
+        if self.files.catalog.sending {
+            note(
+                ui,
+                local(
+                    "Дождитесь завершения экспорта плейлиста.",
+                    "Wait for the playlist export to finish.",
+                ),
+            );
+            return;
+        }
+        let single = manual && self.files.upload_target.is_some();
         let s = &mut self.files.upload;
         if !s.report.is_empty() {
             note(ui, &s.report)
@@ -625,7 +810,9 @@ impl Luma {
                         s.sent
                     ),
                 )
-            } else if let Some(preview) = &s.preparing {
+            } else if let Some(preview) = &s.preparing
+                && preview.end.is_none()
+            {
                 note(
                     ui,
                     &format!(
@@ -649,11 +836,15 @@ impl Luma {
             }
             return;
         }
-        let Some(plan) = &s.ready else {
+        let Some(plan) = &mut s.ready else {
             if button(
                 ui,
                 "CloudUpload",
-                local("Выбрать файлы для отправки", "Review uploads"),
+                if single {
+                    local("Проверить трек", "Review track")
+                } else {
+                    local("Выбрать файлы для отправки", "Review uploads")
+                },
                 false,
                 !self.files.catalog.sending,
             ) {
@@ -662,12 +853,13 @@ impl Luma {
             return;
         };
         let count = plan.pending.len();
+        let (chosen, bytes) = plan.selected();
         heading(
             ui,
             &format!(
-                "{} · {count} · {}",
+                "{} · {chosen} · {}",
                 local("К отправке", "Ready to upload"),
-                size(plan.bytes)
+                size(bytes)
             ),
         );
         if plan.uncertain || plan.started {
@@ -680,7 +872,11 @@ impl Luma {
             )
         }
         for (r, n) in &plan.excluded {
-            note(ui, &format!("{} · {n}", reason(r)))
+            if single {
+                note(ui, single_reason(r))
+            } else {
+                note(ui, &format!("{} · {n}", reason(r)))
+            }
         }
         let mut retry = None;
         if !plan.issues.is_empty() {
@@ -700,6 +896,43 @@ impl Luma {
                     ui.add(egui::Label::new(&t.title).truncate());
                 });
             }
+        } else if count > 0 {
+            if !single && count > 1 {
+                let mut all = chosen == count;
+                let mixed = chosen > 0 && !all;
+                if ui
+                    .add(
+                        egui::Checkbox::new(&mut all, local("Выбрать все", "Select all"))
+                            .indeterminate(mixed),
+                    )
+                    .changed()
+                {
+                    plan.selection = Selection {
+                        only_marked: !all,
+                        ..Default::default()
+                    };
+                }
+            }
+            paginate(ui, &mut s.page, count, 10);
+            for row in plan.pending.iter().skip(s.page * 10).take(10) {
+                let caption = format!("{} · {} · {}", row.title, row.artist, size(row.size));
+                if single {
+                    ui.add(egui::Label::new(&caption).truncate())
+                        .on_hover_text(&caption);
+                } else {
+                    let mut included = plan.selection.includes(row);
+                    ui.push_id(&row.key, |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        if ui
+                            .checkbox(&mut included, caption.as_str())
+                            .on_hover_text(&caption)
+                            .changed()
+                        {
+                            plan.selection.toggle(row);
+                        }
+                    });
+                }
+            }
         }
         let mut send = false;
         let mut clear = false;
@@ -714,7 +947,7 @@ impl Luma {
                         local("Загрузить", "Upload")
                     },
                     true,
-                    !self.files.catalog.sending,
+                    !self.files.catalog.sending && plan.selected().0 > 0,
                 )
             }
             clear = button(
@@ -730,10 +963,65 @@ impl Luma {
             );
         });
         if clear {
-            s.ready = None
+            s.ready = None;
+            if manual {
+                if self.nav.previous.is_empty() {
+                    self.navigate("files");
+                } else {
+                    self.history_go(false);
+                }
+            }
         } else if send || retry.is_some() {
             self.upload_begin(false, true, retry)
         }
+    }
+}
+fn single_reason(reason: &str) -> &'static str {
+    match reason {
+        "owner" => local(
+            "Отправить файл может только профиль, который его добавил. Переключитесь на этот профиль.",
+            "Only the profile that added the file can upload it. Switch to that profile.",
+        ),
+        "already" => local(
+            "Трек уже загружен в Яндекс Музыку.",
+            "This track is already in Yandex Music.",
+        ),
+        "missing" => local(
+            "Файл не найден. Проверьте папку в «Моих файлах».",
+            "Source file missing. Check the folder in My Files.",
+        ),
+        "reindex" | "changedFile" => local(
+            "Файл изменился. Обновите папку и повторите проверку.",
+            "File changed. Rescan the folder and try again.",
+        ),
+        _ => local(
+            "Формат не поддерживается или размер файла больше 1 ГиБ.",
+            "Unsupported format or file larger than 1 GiB.",
+        ),
+    }
+}
+
+fn upload_error(error: &str) -> &'static str {
+    match error {
+        "Файл не принадлежит этому профилю." => single_reason("owner"),
+        "Запись изменилась. Пересканируйте папку." => {
+            single_reason("changedFile")
+        }
+        "Файл потерян" => single_reason("missing"),
+        "Проверьте приватность плейлиста «Luma · Мои файлы» в Яндекс Музыке." => {
+            local(
+                "Верните плейлисту «Luma · Мои файлы» статус приватного и повторите отправку.",
+                "Make “Luma · Мои файлы” private again, then retry.",
+            )
+        }
+        "Яндекс отклонил загрузку файла" => local(
+            "Яндекс отклонил файл. Проверьте формат и ограничения аккаунта.",
+            "Yandex rejected the file. Check its format and your account limits.",
+        ),
+        _ => local(
+            "Загрузка не подтверждена. Проверьте подключение и плейлист перед повтором.",
+            "Upload not confirmed. Check your connection and playlist before retrying.",
+        ),
     }
 }
 #[cfg(test)]
@@ -838,6 +1126,39 @@ mod tests {
     }
 
     #[test]
+    fn batch_review_respects_deselection_and_never_implicitly_reselects_changed_files() {
+        let mut a = fixture();
+        start(&mut a);
+        let plan = a.files.upload.ready.as_mut().unwrap();
+        plan.selection.toggle(&plan.pending[0]);
+        assert_eq!(plan.selected(), (1, 2000));
+        plan.selection.toggle(&plan.pending[1]);
+        assert_eq!(plan.selected(), (0, 0));
+        a.upload_begin(false, true, None);
+        assert!(a.requests().is_empty());
+        let plan = a.files.upload.ready.as_mut().unwrap();
+        plan.selection = Selection {
+            only_marked: true,
+            ..Default::default()
+        };
+        plan.selection.toggle(&plan.pending[1]);
+        assert_eq!(plan.selected(), (1, 2000));
+        a.data["files"][0]["title"] = "Changed".into();
+        a.uploads_changed();
+        assert_eq!(a.files.upload.ready.as_ref().unwrap().selected(), (1, 2000));
+        a.upload_begin(false, true, None);
+        ok(&mut a, "yandexFiles", json!({"files":[]}));
+        let send = request(&mut a, "yandexFiles");
+        assert_eq!(send.args[0]["key"], "two");
+        a.receive(Event::Result(
+            send.id,
+            Ok(json!({"id":"b".repeat(64),"track":"55"})),
+        ));
+        assert!(a.requests().iter().all(|r| r.name != "yandexFiles"));
+        assert_eq!(a.files.upload.sent, 1);
+    }
+
+    #[test]
     fn inactive_auto_never_dispatches_and_manual_retry_only_revisits_failed_item() {
         let mut app = fixture();
         app.upload_tick();
@@ -892,5 +1213,139 @@ mod tests {
         app.receive(Event::Result(op.id, Ok(json!({"id":"b".repeat(64)}))));
         app.upload_begin(false, false, None);
         assert!(app.requests().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod targeted {
+    use super::super::tests::{fixture, ok, request};
+    use super::*;
+    use crate::Event;
+
+    fn start(a: &mut Luma, inventory: Value) {
+        let t = a.data["files"][1].clone();
+        a.file_upload_open(Some(&t));
+        assert_eq!(a.files.page, Page::Uploads);
+        let q = request(a, "yandexFiles");
+        assert_eq!(q.args[0]["op"], "files");
+        a.receive(Event::Result(q.id, Ok(inventory)));
+        let sizes = request(a, "yandexFiles");
+        assert_eq!(
+            sizes.args[0],
+            json!({"op":"owned","sizes":true,"keys":["two"]})
+        );
+        a.receive(Event::Result(
+            sizes.id,
+            Ok(json!([{"key":"two","size":720,"modified":12.}])),
+        ));
+    }
+    #[test]
+    fn one_selected_file_requires_consent_and_ack_before_it_is_linked() {
+        let mut a = fixture();
+        a.data["trackAppearance"] = json!({"local-two":{"title":"Private title"}});
+        start(&mut a, json!({"files":[]}));
+        let plan = a.files.upload.ready.as_ref().unwrap();
+        assert_eq!(plan.pending.len(), 1);
+        assert_eq!(plan.pending[0].index, 1);
+        assert_eq!(plan.pending[0].title, "Cloud");
+        assert!(!a.files.upload.busy);
+        assert!(a.requests().is_empty());
+        a.upload_begin(false, true, None);
+        a.upload_begin(false, true, None);
+        ok(&mut a, "yandexFiles", json!({"files":[]}));
+        let upload = request(&mut a, "yandexFiles");
+        assert_eq!(upload.args[0]["op"], "upload");
+        assert_eq!(upload.args[0]["key"], "two");
+        assert_eq!(upload.args[0]["automatic"], false);
+        assert_eq!(upload.args[0]["title"], "Cloud");
+        assert!(!upload.args.to_string().contains("Private title"));
+        let track = json!({"id":"274","title":"Uploaded","artist":"Nova"});
+        assert_eq!(a.resolve(&track), track);
+        a.receive(Event::Result(
+            upload.id,
+            Ok(json!({"id":"b".repeat(64),"track":"274"})),
+        ));
+        assert_eq!(a.files.upload.sent, 1);
+        assert!(a.files.upload.ready.is_none());
+        assert_eq!(a.data["edits"]["274"]["localId"], "local-two");
+        assert_eq!(a.data["edits"]["274"]["uploader"], "18");
+        a.remote["account"]["offline"] = true.into();
+        let mut local = a.resolve(&track);
+        assert_eq!(local["file"], "two");
+        assert_eq!(local["title"], track["title"]);
+        assert_eq!(local["uploadedSource"], true);
+        assert_eq!(local["changed"], true);
+        Luma::strip_track_appearance(&mut local);
+        assert_eq!(local, track);
+        a.data["choices"]["274"] = "catalog".into();
+        assert_eq!(a.resolve(&track), track);
+        a.data["choices"]["274"] = "auto".into();
+        a.remote["account"]["uid"] = "19".into();
+        assert_eq!(a.resolve(&track), track);
+        a.remote["account"]["uid"] = "18".into();
+        a.data["files"][1]["digest"] = "e".repeat(64).into();
+        assert_eq!(a.resolve(&track), track);
+    }
+
+    #[test]
+    fn a_previous_receipt_links_without_a_second_upload_or_replacing_manual_edits() {
+        let mut a = fixture();
+        let receipt = json!({"id":"b".repeat(64),"track":"456","accepted":1});
+        start(&mut a, json!({"files":[receipt]}));
+        assert_eq!(a.data["edits"]["456"]["file"], "two");
+        assert_eq!(
+            a.files.upload.ready.as_ref().unwrap().excluded["already"],
+            1
+        );
+        assert!(a.requests().iter().all(|r| r.name != "yandexFiles"));
+        let track = json!({"id":"456","title":"Cloud"});
+        a.data["edits"]["456"] = json!({"file":"custom"});
+        assert!(!a.bind_upload("18", "two", &receipt));
+        assert_eq!(a.resolve(&track)["file"], "custom");
+        a.data["edits"] = json!({});
+        assert!(!a.bind_upload("18", "one", &receipt));
+        assert!(!a.bind_upload("19", "two", &receipt));
+        assert!(!a.bind_upload(
+            "18",
+            "two",
+            &json!({"track":"456","accepted":0,"id":"b".repeat(64)})
+        ));
+    }
+
+    #[test]
+    fn private_offline_unowned_missing_and_stale_targets_never_widen_to_the_library() {
+        for mode in ["private", "offline", "signed-out"] {
+            let mut a = fixture();
+            match mode {
+                "private" => a.data["settings"]["privateMode"] = true.into(),
+                "offline" => a.remote["account"]["offline"] = true.into(),
+                _ => a.remote["account"] = Value::Null,
+            }
+            let t = a.data["files"][0].clone();
+            a.file_upload_open(Some(&t));
+            assert!(a.requests().iter().all(|r| r.name != "yandexFiles"));
+        }
+        let mut a = fixture();
+        let t = a.data["files"][0].clone();
+        a.file_upload_open(Some(&t));
+        a.data["files"].as_array_mut().unwrap().remove(0);
+        a.reindex();
+        ok(&mut a, "yandexFiles", json!({"files":[]}));
+        assert!(!a.files.upload.busy);
+        assert!(!a.files.upload.error.is_empty());
+        assert!(a.requests().is_empty());
+        for (result, reason) in [
+            (json!([]), "owner"),
+            (json!([{"key":"one","issue":"missing"}]), "missing"),
+        ] {
+            let mut a = fixture();
+            a.file_upload_open(Some(&t));
+            ok(&mut a, "yandexFiles", json!({"files":[]}));
+            ok(&mut a, "yandexFiles", result);
+            let plan = a.files.upload.ready.as_ref().unwrap();
+            assert!(plan.pending.is_empty());
+            assert_eq!(plan.excluded[reason], 1);
+            assert!(a.requests().is_empty());
+        }
     }
 }

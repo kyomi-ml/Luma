@@ -79,15 +79,7 @@ pub(crate) fn body(ui: &mut Ui, id: &str, label: &str, show: impl FnOnce(&mut Ui
     let title = rect(r.left() + 14., r.top(), r.width() - 47., r.height());
     line(p, title, tr(label), 13., true, WHITE);
     let c = r.right_center() - vec2(21., 0.);
-    let offset = 2.3 - 4.6 * amount;
-    p.add(Shape::line(
-        vec![
-            c - vec2(4.5, offset),
-            c + vec2(0., offset),
-            c + vec2(4.5, -offset),
-        ],
-        Stroke::new(1.55_f32, MUTED),
-    ));
+    liquid::arrow(p, c, amount);
     let clipped = width(p, tr(label), 13., true) > title.width();
     let answer = answer.on_hover_cursor(CursorIcon::PointingHand);
     if clipped {
@@ -286,7 +278,13 @@ fn choice_inner<'a>(
     });
     let popup = Popup::from_toggle_button_response(&button);
     let popup_id = popup.get_id();
-    let is_open = popup.is_open();
+    let is_open = popup.is_open() ^ button.clicked();
+    let spread = anim(
+        ui.ctx(),
+        control.with("liquid"),
+        is_open,
+        if is_open { 0.26 } else { 0.16 },
+    );
     let over = anim(
         ui.ctx(),
         control.with("over"),
@@ -306,34 +304,26 @@ fn choice_inner<'a>(
         true,
         WHITE,
     );
-    icon(
-        p,
-        "ChevronDown",
-        r.right_center() - vec2(16., 0.),
-        14.,
-        MUTED,
-    );
+    liquid::arrow(p, r.right_center() - vec2(16., 0.), spread);
     if !is_open && width(p, label, 13., true) > r.width() - 38. {
         button.clone().on_hover_text(label);
     }
     let popup_width = r
         .width()
-        .max((longest + 54.).min(460.))
+        .max((longest + 64.).min(460.))
         .min(ui.ctx().content_rect().width() - 16.);
     let mut picked = None;
-    let frame = Frame::popup(ui.style())
-        .fill(gray(31, 252))
-        .inner_margin(6)
-        .corner_radius(15)
-        .stroke(Stroke::new(1.0_f32, white(40)));
+    let frame = Frame::NONE.inner_margin(7);
     let preferred = current.unwrap_or(0);
     let open_from_keyboard = button.clicked() && !button.hovered();
-    popup
+    let shown = popup
         .frame(frame)
         .width(popup_width)
         .gap(5.)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
+            let surface = ui.is_visible().then(|| ui.painter().add(Shape::Noop));
+            let revealed = liquid::revealed(ui.ctx(), popup_id, r, spread);
             let inner = (popup_width - 14.).max(16.);
             ui.set_width(inner);
             ui.spacing_mut().item_spacing.y = 3.;
@@ -344,7 +334,7 @@ fn choice_inner<'a>(
                 .min(count.saturating_sub(1));
             if count == 0 {
                 ui.label(say("Нет вариантов", "No options"));
-                return;
+                return surface;
             }
             if button.clicked() {
                 cursor = preferred;
@@ -445,7 +435,11 @@ fn choice_inner<'a>(
                     if marked {
                         icon(p, "Check", r.right_center() - vec2(17., 0.), 15., WHITE);
                     }
-                    if row.clicked() {
+                    if row.clicked()
+                        && row
+                            .interact_pointer_pos()
+                            .is_none_or(|pos| revealed.contains(pos))
+                    {
                         picked = Some(i);
                         Popup::close_id(ui.ctx(), popup_id);
                         button.request_focus();
@@ -460,7 +454,9 @@ fn choice_inner<'a>(
                 list.show(ui, |ui| draw_rows(ui, 0..count));
             }
             ui.data_mut(|d| d.insert_temp(control.with("cursor"), cursor));
+            surface
         });
+    liquid::paint(ui.ctx(), popup_id, r, spread, shown);
     picked.filter(|i| Some(*i) != current)
 }
 
@@ -507,25 +503,24 @@ impl Scale {
             &format!("{} · {}", tr(title), (self.format)(v)),
             (ui.available_width() * 0.41).clamp(136., 275.),
         );
-        let answer = ui
-            .scope_builder(
-                UiBuilder::new()
-                    .id_salt(id)
-                    .max_rect(r)
-                    .layout(Layout::left_to_right(Align::Center)),
-                |ui| {
-                    slider_style(ui);
-                    ui.spacing_mut().slider_width = r.width().max(10.);
-                    let s = Slider::new(&mut v, self.min..=self.max)
-                        .clamping(SliderClamping::Edits)
-                        .step_by(self.step)
-                        .show_value(false)
-                        .trailing_fill(true)
-                        .smart_aim(false);
-                    ui.add(s)
-                },
-            )
-            .inner;
+        // The row already owns its layout slot. A scope would move the parent
+        // cursor back to the bottom of the smaller slider, erasing the gap.
+        let mut slider = ui.new_child(
+            UiBuilder::new()
+                .id_salt(id)
+                .max_rect(r)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        slider_style(&mut slider);
+        slider.spacing_mut().slider_width = r.width().max(10.);
+        let answer = slider.add(
+            Slider::new(&mut v, self.min..=self.max)
+                .clamping(SliderClamping::Edits)
+                .step_by(self.step)
+                .show_value(false)
+                .trailing_fill(true)
+                .smart_aim(false),
+        );
         if answer.double_clicked() {
             v = self.reset;
         }

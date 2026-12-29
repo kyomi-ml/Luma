@@ -4,6 +4,8 @@ mod catalogue;
 #[cfg(windows)]
 mod login;
 #[cfg(windows)]
+mod offline;
+#[cfg(windows)]
 mod transfers;
 #[cfg(windows)]
 mod uploads;

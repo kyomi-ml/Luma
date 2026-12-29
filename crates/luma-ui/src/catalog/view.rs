@@ -262,7 +262,7 @@ impl Luma {
             message(ui, error);
             ui.horizontal_wrapped(|ui| {
                 if pill(ui, "RefreshCw", say("Повторить", "Retry"), false) {
-                    self.catalog_enter();
+                    self.retry_catalog_page();
                 }
                 if self.nav.page == "playlist"
                     && self.remote["account"].is_null()
@@ -289,6 +289,9 @@ impl Luma {
         let serial = self.catalog_state.serial;
         let current = self.nav.page.clone();
         self.catalog_header(ui);
+        if current == "playlist" {
+            self.saved_playlist_notice(ui);
+        }
         self.catalog_actions(ui);
         if self.nav.page != current || self.catalog_state.serial != serial {
             return;

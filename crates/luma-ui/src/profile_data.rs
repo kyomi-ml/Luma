@@ -82,7 +82,7 @@ impl ProfileData {
                 .is_some_and(|map| map.len() >= 256),
             (
                 "fileTags" | "albumEdits" | "edits" | "counts" | "following" | "soundAnalysis"
-                | "trackEq",
+                | "trackEq" | "trackAppearance",
                 Value::Object(map),
             ) => map.len() >= 256,
             _ => false,

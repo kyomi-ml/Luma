@@ -1,6 +1,4 @@
-//! At most three decks, one temporary preview and two optional UI voices.
-//! Every decoder is isolated
-//! from the mixer by a bounded queue. Dropping a stream invalidates its job.
+//! Every track decoder is isolated from the mixer by a bounded queue. Dropping a stream invalidates its job.
 use super::{
     AudioError, Frame, Result, Source,
     config::Speed,
@@ -9,26 +7,32 @@ use super::{
 };
 use crossbeam_channel::{Receiver, Sender, TryRecvError, bounded};
 use std::collections::VecDeque;
-use std::io::Cursor;
 use std::sync::{
     Arc, Condvar, Mutex,
     atomic::{AtomicBool, Ordering},
 };
 use std::thread;
-use symphonia::core::formats::probe::Hint;
 
 const BLOCK: usize = 1024;
 const MAX_WORKERS: usize = 6;
 
-enum Input {
-    Track(Source, f64, Speed),
-    Cue(&'static [u8]),
+// Keep only decoded stereo frames in the owning deck. Network reads get
+// about two seconds of headroom at 48 kHz, without growing the output ring
+// or adding seek latency. No compressed track, URL or sample goes to disk.
+fn capacity(source: &Source, rate: u32) -> usize {
+    match source {
+        Source::File(_) => (rate as usize / 3 / BLOCK).clamp(6, 32),
+        Source::LocalUrl(_) => (rate as usize * 2 / BLOCK).clamp(8, 128),
+    }
 }
 
 struct Job {
-    input: Input,
+    source: Source,
+    position: f64,
+    speed: Speed,
     rate: u32,
     cancel: Arc<AtomicBool>,
+    speculative: Option<Arc<AtomicBool>>,
     send: Sender<Message>,
     recycle: Receiver<Vec<Frame>>,
 }
@@ -44,30 +48,13 @@ impl Job {
         if self.cancel.load(Ordering::Acquire) {
             return Ok(());
         }
-        let (decoder, speed) = match &self.input {
-            Input::Track(source, position, speed) => (
-                Decoder::open(source, *position, self.cancel.clone())?,
-                *speed,
-            ),
-            Input::Cue(bytes) => {
-                let mut hint = Hint::new();
-                hint.with_extension("mp3");
-                let cue = Decoder::from_media(
-                    Box::new(Cursor::new(*bytes)),
-                    &hint,
-                    0.,
-                    self.cancel.clone(),
-                )?;
-                (
-                    cue,
-                    Speed {
-                        tempo: 1.,
-                        semitones: 0.,
-                        slowed: false,
-                    },
-                )
-            }
-        };
+        let decoder = Decoder::open(
+            &self.source,
+            self.position,
+            self.cancel.clone(),
+            self.speculative.clone(),
+        )?;
+        let speed = self.speed;
         let info = decoder.info;
         let mut pcm = rate::convert(Box::new(decoder), info.rate, self.rate, speed)?;
         while !self.cancel.load(Ordering::Acquire) {
@@ -123,29 +110,18 @@ impl Pool {
         position: f64,
         speed: Speed,
         rate: u32,
+        speculative: Option<Arc<AtomicBool>>,
     ) -> Result<Stream> {
-        self.start(Input::Track(source.clone(), position, speed), rate)
-    }
-
-    pub fn cue(&mut self, bytes: &'static [u8], rate: u32) -> Result<Stream> {
-        self.start(Input::Cue(bytes), rate)
-    }
-
-    fn start(&mut self, input: Input, rate: u32) -> Result<Stream> {
-        let cue = matches!(input, Input::Cue(_));
-        // About 340 ms at 48 kHz, capped at 256 KiB for 192 kHz sources.
-        let capacity = if cue {
-            4
-        } else {
-            (rate as usize / 3 / BLOCK).clamp(6, 32)
-        };
-        let (send, recv) = bounded(capacity);
-        let (recycle_tx, recycle) = bounded(capacity);
+        let (send, recv) = bounded(capacity(source, rate));
+        let (recycle_tx, recycle) = bounded(4);
         let cancel = Arc::new(AtomicBool::new(false));
         let job = Job {
-            input,
+            source: source.clone(),
+            position,
+            speed,
             rate,
             cancel: cancel.clone(),
+            speculative,
             send,
             recycle,
         };
@@ -167,7 +143,7 @@ impl Pool {
         if q.jobs.len() >= MAX_WORKERS {
             return Err(AudioError::Busy);
         }
-        if cue {
+        if job.speculative.is_some() {
             q.jobs.push_back(job);
         } else {
             q.jobs.push_front(job);
@@ -261,6 +237,11 @@ pub(crate) struct Stream {
 }
 
 impl Stream {
+    pub fn buffered_frames(&self) -> usize {
+        // The last two messages can be a short block and EOF. Count only
+        // guaranteed samples, not terminal markers or decoder work in flight.
+        self.block.len().saturating_sub(self.offset) + self.recv.len().saturating_sub(2) * BLOCK
+    }
     pub fn poll(&mut self) -> State {
         if self.offset < self.block.len() {
             return State::Ready;
@@ -316,5 +297,22 @@ impl Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_ahead_is_bounded_even_at_high_sample_rates() {
+        let local = Source::File("fixture".into());
+        let stream = Source::LocalUrl("fixture".into());
+        for rate in [8000, 44100, 48000, 96000, 192000] {
+            let bytes = |s| capacity(s, rate) * BLOCK * size_of::<Frame>();
+            assert!(bytes(&local) <= 256 * 1024);
+            assert!(bytes(&stream) <= 1024 * 1024);
+        }
+        assert!(capacity(&stream, 48000) * BLOCK >= 91_200);
     }
 }

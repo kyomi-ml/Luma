@@ -60,7 +60,10 @@ impl Luma {
             && let Some((source, quality)) = &self.player.versions.prepared
         {
             let next = self.resolve(&self.data["queue"][index]);
-            if Requested::from(&next) != *source || next["quality"] != *quality {
+            if Requested::from(&next) != *source
+                || next["quality"] != *quality
+                || self.following_changed()
+            {
                 self.cancel_next();
             }
         }

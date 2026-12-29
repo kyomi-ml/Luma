@@ -20,6 +20,7 @@ const VALUES: &[&str] = &[
     "fileRules",
     "fileTags",
     "fileMatches",
+    "trackAppearance",
     "settings",
     "choices",
     "edits",
@@ -180,7 +181,9 @@ fn get_rows(c: &Connection, name: &str) -> Result<Value> {
 
 fn read_state(c: &Connection) -> Result<Value> {
     let mut result = json!({});
-    let mut stmt = c.prepare("SELECT key,value FROM profile_values")?;
+    // User artwork is served by key on demand, never reloaded as UI state.
+    let mut stmt =
+        c.prepare("SELECT key,value FROM profile_values WHERE key NOT GLOB 'cover:*'")?;
     let mut rows = stmt.query([])?;
     while let Some(r) = rows.next()? {
         // Keep retired fields on disk for backups without returning them to the UI.

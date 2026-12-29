@@ -7,6 +7,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use url::Url;
+mod disk;
+pub(super) use disk::{Disk, Scope, forget};
 
 const LIMIT: usize = 12 * 1024 * 1024;
 const AVATARS: &str = "avatars.yandex.net";
@@ -124,7 +126,7 @@ async fn request_image(http: &reqwest::Client, url: Url) -> Option<Vec<u8>> {
     Some(data)
 }
 
-fn decode(data: Vec<u8>, size: u32) -> Option<DynamicImage> {
+fn decode(data: impl AsRef<[u8]>, size: u32) -> Option<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?;
@@ -150,6 +152,9 @@ impl Core {
     async fn image_data(&self, epoch: u64, path: &str, size: u32) -> Option<Vec<u8>> {
         if path.starts_with("replay:") {
             return self.statistics.poster(path);
+        }
+        if path.starts_with("cover:") {
+            return self.personal_cover(epoch, path).await;
         }
         let mut data = Vec::new();
         if let Some(key) = path.strip_prefix("nm://app/files/") {
@@ -185,6 +190,7 @@ impl Core {
         epoch: u64,
         path: &str,
         size: u32,
+        scope: Option<Scope>,
         f: impl FnOnce(DynamicImage) -> Option<T> + Send + 'static,
     ) -> Option<T> {
         let _slot = self.decoders.acquire().await.ok()?;
@@ -192,10 +198,40 @@ impl Core {
             return None;
         }
         let size = size.clamp(48, 1024);
-        let bytes = self.image_data(epoch, path, size).await?;
-        let image = tokio::task::spawn_blocking(move || f(decode(bytes, size)?))
-            .await
-            .ok()??;
+        let cache = scope
+            .filter(|s| s.matches(&self.service.account()["uid"]))
+            .and_then(|s| s.entry(path));
+        let prior = if let Some(entry) = &cache {
+            entry.read(size).await
+        } else {
+            None
+        };
+        if self.epoch.load(Ordering::Acquire) != epoch {
+            return None;
+        }
+        let bytes = if prior.as_ref().is_some_and(|item| item.fresh) {
+            None
+        } else if prior.is_some() {
+            tokio::time::timeout(Duration::from_secs(2), self.image_data(epoch, path, size))
+                .await
+                .ok()
+                .flatten()
+        } else {
+            self.image_data(epoch, path, size).await
+        };
+        let image = tokio::task::spawn_blocking(move || {
+            if let Some(bytes) = bytes
+                && let Some(image) = decode(&bytes, size)
+            {
+                if let Some(entry) = cache {
+                    let _ = entry.store(&bytes, image.width().max(image.height()));
+                }
+                return f(image);
+            }
+            f(prior?.image)
+        })
+        .await
+        .ok()??;
         (self.epoch.load(Ordering::Acquire) == epoch).then_some(image)
     }
 }

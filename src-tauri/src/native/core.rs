@@ -1,4 +1,5 @@
 use super::audio::Audio;
+mod cover;
 use crate::{
     Database, Desktop, Reply, desktop::WindowId, distribution, documents, library, media_export,
     playlists, query, resources, startup, store::profiles::SearchJobs, updater,
@@ -130,7 +131,7 @@ impl Core {
     }
     async fn pick(&self, kind: &str, epoch: u64) -> Reply {
         let dialog = Desktop::Native(self).dialog();
-        let files = if kind == "cover" {
+        let files = if matches!(kind, "cover" | "personalCover") {
             dialog
                 .add_filter("Обложка", &["png", "jpg", "jpeg", "webp"])
                 .pick_file()
@@ -152,6 +153,11 @@ impl Core {
         };
         if files.is_empty() {
             return Ok(json!([]));
+        }
+        if kind == "personalCover" {
+            return self
+                .pick_personal_cover(epoch, files[0].path().to_owned())
+                .await;
         }
         let mut selection = self
             .service

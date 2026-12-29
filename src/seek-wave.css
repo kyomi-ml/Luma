@@ -23,7 +23,7 @@
 .waveSeek svg {
   position: absolute;
   inset: 0 auto auto 0;
-  width: calc(100% + 36px);
+  width: calc(100% + 24px);
   height: 24px;
   pointer-events: none;
   animation: seek-current 1.65s linear infinite paused;
@@ -32,7 +32,7 @@
   animation-play-state: running;
 }
 @keyframes seek-current {
-  to { transform: translateX(-36px); }
+  to { transform: translateX(-24px); }
 }
 .shell .waveSeek input[type="range"] {
   width: 100%;

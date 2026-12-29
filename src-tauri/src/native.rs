@@ -91,6 +91,7 @@ struct Host {
     window: window::Window,
     shell: shell::Shell,
     last_thumb: Option<(u64, u64)>,
+    covers: artwork::Disk,
     exiting: bool,
     #[cfg(feature = "qa")]
     qa: qa::Probe,
@@ -139,7 +140,13 @@ impl Host {
                 ..
             }) = requests.recv().await
             {
+                let logout = (name == "logout").then(|| state.service.account());
                 let answer = state.request(epoch, &name, args).await;
+                if answer.is_ok()
+                    && let Some(account) = logout
+                {
+                    artwork::forget(&state.profile, &account["uid"]).await;
+                }
                 dispatch.done(id, answer);
             }
         });
@@ -161,6 +168,7 @@ impl Host {
             window,
             shell,
             last_thumb: None,
+            covers: artwork::Disk::default(),
             exiting: false,
             #[cfg(feature = "qa")]
             qa: qa::Probe::new(),
@@ -183,10 +191,11 @@ impl Host {
             self.qa.publication = outcome.clone();
         }
         if reserve_thumbnail(&mut self.last_thumb, (epoch, serial), publish, &outcome) {
+            let cache = self.covers.scope(epoch);
             let dispatch = self.channel.clone();
             let state = self.core.clone();
             tokio::spawn(async move {
-                if let Some(data) = state.artwork(epoch, &art, 256, artwork::png).await
+                if let Some(data) = state.artwork(epoch, &art, 256, cache, artwork::png).await
                     && let Some(thumbnail) = windows_media::thumbnail(&data).await
                 {
                     dispatch.send(Message::Artwork(epoch, serial, thumbnail));
@@ -245,6 +254,9 @@ impl Host {
             }
             "open" | "chooseLocal" | "logout" | "revoke" | "presence" | "obsStart" | "remote"
             | "obsUpdate" | "obsStop" | "widgetNow" => {
+                if matches!(op, "open" | "chooseLocal" | "logout") {
+                    self.covers.reset();
+                }
                 if self
                     .ordered
                     .send(Request {
@@ -266,9 +278,30 @@ impl Host {
                 let size = args[2].as_u64().unwrap_or(100) as u32;
                 let state = self.core.clone();
                 let dispatch = self.channel.clone();
+                let cache = self.covers.scope(epoch);
                 tokio::spawn(async move {
-                    let image = state.artwork(epoch, &path, size, artwork::pixels).await;
+                    let image = state
+                        .artwork(epoch, &path, size, cache, artwork::pixels)
+                        .await;
                     dispatch.ui(Event::Artwork(key, image));
+                });
+                return;
+            }
+            "cacheReport" | "clearCache" => {
+                let cache = self.covers.scope(epoch);
+                let token = (op == "clearCache").then(|| first.to_owned());
+                let state = self.core.clone();
+                let dispatch = self.channel.clone();
+                tokio::spawn(async move {
+                    let mut answer = state.request(epoch, &name, args).await;
+                    if let Ok(report) = &mut answer
+                        && let Some(cache) = cache
+                        && state.epoch.load(Ordering::Acquire) == epoch
+                        && cache.matches(&state.service.account()["uid"])
+                    {
+                        cache.report(report, token).await;
+                    }
+                    dispatch.done(id, answer);
                 });
                 return;
             }
@@ -388,6 +421,8 @@ impl eframe::App for Host {
                     });
             });
         }
+        self.covers
+            .update(&self.core.profile, self.app.artwork_identity());
         for request in self.app.requests() {
             self.handle(request, ctx);
         }
@@ -409,6 +444,7 @@ impl eframe::App for Host {
         }
     }
     fn on_exit(&mut self) {
+        self.covers.reset();
         let _ = self.core.audio.command("stop", &Value::Null);
         Handle::current().block_on(async {
             self.window.placement.finish().await;

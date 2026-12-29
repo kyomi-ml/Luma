@@ -11,6 +11,8 @@ let mut order = QueueOrder::new(&rows, 0, false, &Value::Null);
 let first = order.occurrence();
 let next = order.next(0, true, |_| true).unwrap();
 assert_eq!(next, 1);
+// Вторая позиция для предзагрузки. Курсор и история остаются прежними.
+assert_eq!(order.after_next(next, 0, |_| true), Some(2));
 order.select(next, "next", true);
 assert_ne!(first, order.occurrence());
 // Вызывается при подтверждении старта именно этой записи.

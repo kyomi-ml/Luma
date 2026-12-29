@@ -87,7 +87,7 @@ pub fn millis() -> u64 {
         .as_millis() as u64
 }
 fn defaults() -> Value {
-    json!({"sounds":false,"eco":false,"glass":100,"autoInstall":false,"autoplay":true,"motion":true,"backgroundMotion":true,
+    json!({"gapless":true,"eco":false,"glass":100,"autoInstall":false,"autoplay":true,"motion":true,"backgroundMotion":true,
         "quality":"best","fade":0,"rate":1,"tray":false,"updates":true,"repo":"kyomi-ml/Luma",
         "silver":"graphite","frost":50,"shimmer":50,"grain":0,"density":"regular","uiScale":100,"language":"ru"})
 }
@@ -486,6 +486,7 @@ impl Luma {
                 | "lists"
                 | "fileTags"
                 | "fileMatches"
+                | "trackAppearance"
                 | "edits"
                 | "albumEdits"
                 | "choices"
@@ -565,11 +566,6 @@ impl Luma {
         ));
         crate::motion::repaint_in(&self.context, Duration::from_secs(4));
     }
-    pub fn cue(&mut self, key: &str) {
-        if self.settings()["sounds"] == true {
-            self.fire("cue", json!([key]))
-        }
-    }
     pub fn close(&mut self) {
         if self.storage.pending_close || self.storage.exit {
             return;
@@ -644,7 +640,6 @@ impl Luma {
                     app.refresh_library();
                     app.apply_settings("startup");
                     app.updates_init();
-                    app.cue("app_open");
                 }
             }
         });
@@ -677,6 +672,7 @@ impl Luma {
         for k in [
             "choices",
             "edits",
+            "trackAppearance",
             "albumEdits",
             "following",
             "counts",
@@ -848,7 +844,7 @@ impl Luma {
             self.nav.query.clear();
         }
         self.motion.change_page(direction);
-        self.cue(if direction < 0. { "back" } else { "forward" });
+
         self.on_navigate();
         self.context.request_repaint();
     }
@@ -865,20 +861,10 @@ impl Luma {
     }
     pub fn modal(&mut self, name: &str) {
         self.nav.modal = name.into();
-        self.cue(if name.is_empty() {
-            "dialog_close"
-        } else {
-            "dialog_open"
-        });
         self.context.request_repaint();
     }
     pub fn toggle_stage(&mut self) {
         self.nav.stage = !self.nav.stage;
-        self.cue(if self.nav.stage {
-            "fullscreen_enter"
-        } else {
-            "fullscreen_exit"
-        });
         self.context.request_repaint();
     }
 }

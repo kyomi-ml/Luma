@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 mod album;
+mod appearance;
 mod catalog;
 mod checks;
 mod display;
@@ -23,8 +24,11 @@ mod recording;
 mod storage;
 #[cfg(test)]
 mod tests;
+mod track;
 mod upload;
+mod uploaded;
 use folder::Folder;
+pub(crate) use track::track_row;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 enum Page {
@@ -38,6 +42,7 @@ enum Page {
     Versions,
     Copies,
     Catalog,
+    Uploads,
     Album,
 }
 
@@ -53,6 +58,7 @@ impl Page {
             Self::Versions => local("Версия трека", "Track version"),
             Self::Copies => local("Личные копии", "Personal copies"),
             Self::Catalog => local("Отправить в Яндекс Музыку", "Export to Yandex Music"),
+            Self::Uploads => local("Загрузка в Яндекс Музыку", "Upload to Yandex Music"),
             Self::Album => local("Моя версия альбома", "My album version"),
         }
     }
@@ -102,8 +108,12 @@ pub(crate) struct FileTools {
     health: health::Health,
     page: Page,
     record: recording::Recording,
+    edit: Option<appearance::Editor>,
+    appearance_saving: bool,
+    renamed: Vec<String>,
     catalog: catalog::CatalogExport,
     upload: upload::Uploads,
+    upload_target: Option<String>,
     album: album::Album,
 }
 
@@ -134,6 +144,7 @@ impl Luma {
 
     pub(crate) fn files_ready(&mut self) {
         self.files = FileTools::default();
+        self.index_renamed();
         self.file_overrides();
         self.metadata_restart();
         self.folder_load();
@@ -307,6 +318,11 @@ impl Luma {
         if action(ui, "Добавить папку") {
             self.folder_choose(false)
         }
+        if !rows(&self.data["files"]).is_empty()
+            && action(ui, local("В Яндекс Музыку", "Upload to Yandex Music"))
+        {
+            self.file_upload_open(None);
+        }
         if action(ui, "Качество и дубли") {
             self.open_quality_tools()
         }
@@ -329,12 +345,6 @@ impl Luma {
         self.backup_panel(ui);
         heading(ui, local("Хранилище", "Storage"));
         self.cache_panel(ui);
-    }
-    pub(crate) fn file_track_actions(&mut self, ui: &mut Ui, t: &Value) {
-        if action(ui, local("Версия трека", "Track version")) {
-            self.file_details(t);
-            ui.close();
-        }
     }
     pub(crate) fn file_list_actions(&mut self, ui: &mut Ui) {
         if self.file_uid().is_some() && action(ui, local("В Яндекс Музыку", "To Yandex Music"))
@@ -373,7 +383,7 @@ impl Luma {
                 match page {
                     Page::Edit | Page::Batch => self.file_page(Page::Health),
                     Page::Folders => self.navigate("files"),
-                    Page::Versions | Page::Album | Page::Catalog
+                    Page::Versions | Page::Album | Page::Catalog | Page::Uploads
                         if !self.nav.previous.is_empty() =>
                     {
                         self.history_go(false)
@@ -431,6 +441,7 @@ impl Luma {
                     Page::Versions => self.recording_panel(ui),
                     Page::Copies => self.copies_view(ui),
                     Page::Catalog => self.catalog_panel(ui),
+                    Page::Uploads => self.uploads_panel(ui),
                     Page::Album => self.album_panel(ui),
                 }
             });

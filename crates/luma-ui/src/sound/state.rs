@@ -57,6 +57,7 @@ impl Luma {
             fields.remove("audio");
             fields.remove("changed");
         }
+        self.apply_track_appearance(&mut track);
         track
     }
 

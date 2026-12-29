@@ -1,5 +1,9 @@
 use super::{AudioError, Config, Event, Frame, Pool, Result, State, Track};
 use crate::{config::Speed, decode::Info, dsp::Normalizer, stream::Stream};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::{Duration, Instant};
 
 pub(super) struct Deck {
@@ -17,10 +21,30 @@ pub(super) struct Deck {
     trim: bool,
     attempt: u8,
     retry: Option<Instant>,
+    speculative: Option<Arc<AtomicBool>>,
 }
 
 impl Deck {
     pub fn new(track: Track, config: &Config, rate: u32, pool: &mut Pool) -> Result<Self> {
+        Self::open(track, config, rate, pool, None)
+    }
+
+    pub fn queued(track: Track, config: &Config, rate: u32, pool: &mut Pool) -> Result<Self> {
+        Self::open(
+            track,
+            config,
+            rate,
+            pool,
+            Some(Arc::new(AtomicBool::new(true))),
+        )
+    }
+    fn open(
+        track: Track,
+        config: &Config,
+        rate: u32,
+        pool: &mut Pool,
+        speculative: Option<Arc<AtomicBool>>,
+    ) -> Result<Self> {
         let (start, _) = config.window(&track);
         let resume = if track.duration > 0. && track.start >= track.duration {
             0.
@@ -28,8 +52,21 @@ impl Deck {
             track.start
         };
         let position = start.max(resume);
-        let stream = pool.track(&track.source, position, config.speed, rate)?;
-        Ok(Self::with_stream(track, stream, position, config, rate))
+        let stream = pool.track(
+            &track.source,
+            position,
+            config.speed,
+            rate,
+            speculative.clone(),
+        )?;
+        let mut deck = Self::with_stream(track, stream, position, config, rate);
+        deck.speculative = speculative;
+        Ok(deck)
+    }
+    pub fn activate(&mut self) {
+        if let Some(flag) = self.speculative.take() {
+            flag.store(false, Ordering::Release);
+        }
     }
 
     pub fn with_stream(
@@ -54,6 +91,7 @@ impl Deck {
             trim: false,
             attempt: 0,
             retry: None,
+            speculative: None,
         };
         deck.configure(config);
         deck
@@ -69,6 +107,27 @@ impl Deck {
 
     pub fn sample_rate(&self) -> u32 {
         self.rate
+    }
+    pub fn buffered_ms(&self) -> u32 {
+        self.stream.as_ref().map_or(0, |s| {
+            (s.buffered_frames() * 1000 / self.rate as usize) as u32
+        })
+    }
+    /// Use separate high and low water marks. For very high sample rates,
+    /// scale both to the fixed 128-block limit. A nearly complete stream
+    /// with all remaining samples buffered never needs network priority.
+    pub fn reserve(&self) -> (bool, bool) {
+        if matches!(self.track.source, crate::Source::File(_)) {
+            return (self.status == State::Ready, false);
+        }
+        let ms = self.buffered_ms();
+        let high = (80 * 1024 * 1000 / self.rate).min(1000);
+        let slack = 2 * 1024 * 1000 / self.rate + 5;
+        let done = self
+            .remaining()
+            .is_some_and(|t| t * 1000. <= f64::from(ms + slack));
+        let ready = self.status == State::Ready && (ms >= high || done);
+        (ready, self.started && !done && ms < high / 3)
     }
     pub fn elapsed(&self) -> f64 {
         self.origin + self.frames as f64 * self.speed.tempo / self.rate as f64
@@ -100,7 +159,13 @@ impl Deck {
         }
         self.info = Info::default();
         self.retry = None;
-        self.status = match pool.track(&self.track.source, seconds, self.speed, rate) {
+        self.status = match pool.track(
+            &self.track.source,
+            seconds,
+            self.speed,
+            rate,
+            self.speculative.clone(),
+        ) {
             Ok(stream) => {
                 self.stream = Some(stream);
                 State::Waiting

@@ -306,7 +306,23 @@ impl Runtime {
                     self.failure(serial, error);
                 }
             }
+            Command::PrepareAfter(predecessor, track) => {
+                let serial = track.serial;
+                if let Err(error) = self.mixer.prepare_after(predecessor, track) {
+                    self.failure(serial, error);
+                }
+            }
+            Command::Advance(from, to) => {
+                if self.mixer.serial() != to {
+                    if self.mixer.advance(from, to) {
+                        self.invalidate();
+                    } else {
+                        self.mixer.events.push(Event::AdvanceMissed { to });
+                    }
+                }
+            }
             Command::ClearNext => self.mixer.clear_next(),
+            Command::ClearFollowing => self.mixer.clear_following(),
             Command::Pause => self.mixer.pause(),
             Command::Resume if !self.mixer.has_track() => {}
             Command::Resume => {
@@ -331,11 +347,6 @@ impl Runtime {
             Command::SetDevice(id) => self.select_device(id),
             Command::RestoreDevice(id) => self.restore_device(id),
             Command::RefreshDevices => self.scan_devices(),
-            Command::Cue(bytes) => {
-                if self.mixer.can_cue() && self.open().is_ok() {
-                    self.mixer.cue(bytes);
-                }
-            }
             Command::Calibration(hz) => {
                 if hz.is_none() || self.mixer.target_volume > 0. && self.open().is_ok() {
                     self.mixer.calibration(hz);

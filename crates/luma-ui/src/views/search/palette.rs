@@ -57,7 +57,6 @@ enum Action {
     Prefs(&'static str),
     History(bool),
     Clear,
-    Commands,
     Results,
 }
 struct Row {
@@ -278,7 +277,12 @@ impl Luma {
                     .get(i)
                     .map(|&(score, index)| (score, &self.data["files"][index]));
                 let found = remote.get(i).map(|t| (0, t));
-                for (score, t) in track.into_iter().chain(found) {
+                let renamed = suggestions
+                    .renamed
+                    .hits
+                    .get(i)
+                    .and_then(|&(score, slot)| self.renamed_source(slot).map(|t| (score, t)));
+                for (score, t) in track.into_iter().chain(renamed).chain(found) {
                     let id = id_of(t);
                     if id.is_empty() || !seen.insert(id.clone()) {
                         continue;
@@ -404,14 +408,6 @@ impl Luma {
                         Action::Results,
                     ));
                 }
-            } else {
-                output.push(Row::new(
-                    "commands",
-                    "Command",
-                    say("Все команды", "All commands"),
-                    ">",
-                    Action::Commands,
-                ));
             }
         }
         let menu = &mut self.search_state.menu;
@@ -512,7 +508,6 @@ impl Luma {
                 self.put("searchHistory", json!([]));
                 self.nav.search_focus = true;
             }
-            Action::Commands => self.open_commands(),
             Action::Results => self.run_search(),
         }
     }
@@ -605,6 +600,9 @@ impl Luma {
             return;
         }
         self.prepare_quick();
+        if self.nav.query.trim().is_empty() && self.search_state.menu.rows.is_empty() {
+            return;
+        }
         let bounds = ctx.content_rect();
         let available = (bounds.bottom() - r.bottom() - 30.).max(60.);
         let width = (r.width().max(430.)).min((bounds.width() - 24.).max(120.));

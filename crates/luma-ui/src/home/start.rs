@@ -2,10 +2,10 @@ use super::*;
 use crate::transfer::widgets::{button, card, heading, note};
 
 const RELEASE: [(&str, &str, &str); 5] = [
-    ("discover", "Открытия", "Compass"),
-    ("queue", "Порядок и повторы", "ListMusic"),
+    ("files", "Мои файлы", "FolderOpen"),
+    ("library", "Медиатека", "Library"),
     ("look", "Интерфейс", "Paintbrush"),
-    ("audio", "Звук", "Headphones"),
+    ("play", "Воспроизведение", "Play"),
     ("data", "Обновления", "Download"),
 ];
 
@@ -13,9 +13,8 @@ impl Luma {
     pub(super) fn release_link(&mut self, key: &str) {
         self.temp["newRelease"] = Value::Bool(false);
         match key {
-            "queue" => self.drawer("queue"),
-            "discover" => self.navigate("discover"),
-            "look" | "audio" | "data" => {
+            "files" | "library" => self.navigate(key),
+            "look" | "play" | "data" => {
                 self.nav.prefs = key.to_owned();
                 self.navigate("settings");
             }

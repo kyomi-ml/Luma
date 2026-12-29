@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 mod apo;
 mod compare;
 mod graphic;
+mod liquid;
 mod options;
 mod output;
 mod parametric;
@@ -25,10 +26,12 @@ fn say<'a>(ru: &'a str, en: &'a str) -> &'a str {
 }
 
 impl Luma {
-    fn preload_enabled(&self) -> bool {
+    pub(crate) fn preload_enabled(&self) -> bool {
         let s = self.settings();
         !self.player.at_end
-            && (s["gapless"] == true
+            && !self.player.private
+            && s["privateMode"] != true
+            && (s["gapless"] != false
                 || s["adaptiveTransition"] == true
                 || self.data["shuffle"] == true
                 || num(&s["fade"], 0.) > 0.)

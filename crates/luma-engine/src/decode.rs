@@ -70,12 +70,17 @@ fn registry() -> &'static CodecRegistry {
 }
 
 impl Decoder {
-    pub fn open(source: &Source, start: f64, cancel: Arc<AtomicBool>) -> Result<Self> {
-        Self::open_inner(source, start, cancel, false)
+    pub fn open(
+        source: &Source,
+        start: f64,
+        cancel: Arc<AtomicBool>,
+        speculative: Option<Arc<AtomicBool>>,
+    ) -> Result<Self> {
+        Self::open_inner(source, start, cancel, false, speculative)
     }
 
     pub fn analysis(source: &Source, cancel: Arc<AtomicBool>) -> Result<Self> {
-        Self::open_inner(source, 0., cancel, true)
+        Self::open_inner(source, 0., cancel, true, None)
     }
 
     fn open_inner(
@@ -83,6 +88,7 @@ impl Decoder {
         start: f64,
         cancel: Arc<AtomicBool>,
         analysis: bool,
+        speculative: Option<Arc<AtomicBool>>,
     ) -> Result<Self> {
         let mut hint = Hint::new();
         let media: Box<dyn MediaSource> = match source {
@@ -97,7 +103,7 @@ impl Decoder {
                 Box::new(file)
             }
             Source::LocalUrl(url) => {
-                let source = RangeSource::open(url, cancel.clone())?;
+                let source = RangeSource::open(url, cancel.clone(), speculative)?;
                 if analysis && source.byte_len().is_none_or(|len| len > 120_000_000) {
                     return Err(AudioError::Unsupported);
                 }

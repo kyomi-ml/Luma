@@ -114,7 +114,16 @@ impl Luma {
         }
         let p = ui.painter().clone();
         let id = Id::new(id);
-        let resp = hit(ui, r, id, string(&t["title"]), Sense::click());
+        let availability = self.saved_song_label(t);
+        let title = string(&t["title"]);
+        let accessible = availability.map(|label| format!("{title} · {label}"));
+        let resp = hit(
+            ui,
+            r,
+            id,
+            accessible.as_deref().unwrap_or(title),
+            Sense::click(),
+        );
         let hover = anim(ui.ctx(), id.with("hover"), resp.hovered(), 0.125);
         if current || hover > 0. {
             p.rect_filled(
@@ -160,6 +169,13 @@ impl Luma {
         }
         x += d + 12.;
         let artist = string(&t["artist"]);
+        let subtitle = availability.map(|label| {
+            if artist.is_empty() {
+                label.to_owned()
+            } else {
+                format!("{label} · {artist}")
+            }
+        });
         let end = r.right() - if compact { 82. } else { 132. };
         let wide = r.width() > 670.;
         let body = if wide {
@@ -178,7 +194,7 @@ impl Luma {
         line(
             &p,
             rect(x, r.center().y, body, 20.),
-            artist,
+            subtitle.as_deref().unwrap_or(artist),
             12.5,
             false,
             MUTED,

@@ -1,11 +1,13 @@
 //! Public catalogue lookups and user library operations.
 use crate::{
-    Api, CANCELLED, Result,
-    http::Music,
+    Api, CANCELLED, NO_ACCESS, Result,
+    auth::ReadError,
+    http::{Failure, Music},
     model::{
         album, artist, compact, id, id_text, playlist, present, rows, sensitive, text, track,
         track_id, track_in, valid_track,
     },
+    offline::{Cache, UNAVAILABLE, complete_list, list_key},
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -35,17 +37,20 @@ fn liked_at(value: &Value) -> Option<i64> {
 
 impl Api<'_> {
     async fn details(&self, ids: Vec<String>) -> Result<Vec<Value>> {
+        self.details_read(ids).await.map_err(ReadError::message)
+    }
+    async fn details_read(&self, ids: Vec<String>) -> std::result::Result<Vec<Value>, ReadError> {
         let ids: Vec<_> = ids.into_iter().filter(|s| valid_track(s)).collect();
         let mut output = Vec::with_capacity(ids.len());
         for batch in ids.chunks(100) {
             let fields: Vec<_> = std::iter::once(("with-positions", "true"))
                 .chain(batch.iter().map(|key| ("track-ids", key.as_str())))
                 .collect();
-            let found = self.music(Music::get("/tracks").form(&fields)).await?;
+            let found = self.read_music(Music::get("/tracks").form(&fields)).await?;
             let mut by_id = HashMap::with_capacity(batch.len());
             for item in found
                 .as_array()
-                .ok_or(TRACK)?
+                .ok_or(ReadError::Upstream(Failure::Invalid))?
                 .iter()
                 .filter(|row| row.is_object())
             {
@@ -202,23 +207,115 @@ impl Api<'_> {
         result["artists"] = Value::Array(rows(&raw["similarArtists"]).iter().map(artist).collect());
         Ok(compact(result))
     }
-    pub async fn playlist(&self, kind: &Value, uid: &Value) -> Result<Value> {
+    pub async fn playlist(
+        &self,
+        kind: &Value,
+        uid: &Value,
+        opts: &Value,
+        warm: bool,
+    ) -> Result<Value> {
         let (kind, uid) = (id(kind)?, id(uid)?);
-        let p = self
-            .music(Music::get(&format!("/users/{uid}/playlists/{kind}")))
-            .await?;
-        if !p.is_object() {
+        let key = format!("{uid}:{kind}");
+        let Some(cache) = Cache::open(self, opts)? else {
+            if warm {
+                return Err(NO_ACCESS.into());
+            }
+            return self
+                .playlist_live(&kind, &uid, false)
+                .await
+                .map(|(value, _)| value)
+                .map_err(ReadError::message);
+        };
+        if !cache.permitted(&key) {
             return Err(LIST.into());
         }
+        if self.session.account["offline"] == true || opts["localOnly"] == true {
+            if warm {
+                return Err(UNAVAILABLE.into());
+            }
+            return cache.read(&key).await;
+        }
+        if !warm
+            && opts["preferCache"] == true
+            && let Ok(old) = cache.read(&key).await
+        {
+            return Ok(old);
+        }
+        let live = tokio::select! {
+            biased;
+            _=cache.stop.cancelled()=>return Err(CANCELLED.into()),
+            value=self.playlist_live(&kind, &uid, true)=>value,
+        };
+        match live {
+            Ok((data, count)) if complete_list(&key, &data, count) => {
+                cache.save_list(key, data, warm).await
+            }
+            Ok((mut data, _)) => {
+                if warm {
+                    return Ok(json!(false));
+                }
+                if let Ok(old) = cache.read(&key).await {
+                    return Ok(old);
+                }
+                if list_key(&data).as_deref() != Some(&key) {
+                    return Err(LIST.into());
+                }
+                data["partial"] = json!(true);
+                Ok(data)
+            }
+            Err(error) => {
+                if matches!(
+                    error,
+                    ReadError::Upstream(Failure::Status(403 | 404 | 410, _))
+                ) {
+                    cache.invalidate(key).await;
+                    if warm {
+                        return Ok(json!(false));
+                    }
+                } else if warm && matches!(error, ReadError::Upstream(Failure::Invalid)) {
+                    return Ok(json!(false));
+                } else if !warm
+                    && error.temporary()
+                    && let Ok(old) = cache.read(&key).await
+                {
+                    return Ok(old);
+                }
+                Err(error.message())
+            }
+        }
+    }
+    async fn playlist_live(
+        &self,
+        kind: &str,
+        uid: &str,
+        with_revision: bool,
+    ) -> std::result::Result<(Value, usize), ReadError> {
+        let p = self
+            .read_music(Music::get(&format!("/users/{uid}/playlists/{kind}")))
+            .await?;
+        if !p.is_object() || !p["tracks"].is_array() {
+            return Err(ReadError::Upstream(Failure::Invalid));
+        }
         let mut result = playlist(&p);
+        if with_revision && let Some(n) = p["revision"].as_u64() {
+            result["revision"] = json!(n);
+        }
         let items = rows(&p["tracks"]);
+        if with_revision
+            && (text(&p["title"]).trim().is_empty()
+                || items.iter().any(|entry| {
+                    entry["track"].is_object() && text(&entry["track"]["title"]).trim().is_empty()
+                }))
+        {
+            return Err(ReadError::Upstream(Failure::Invalid));
+        }
         let missing = items
             .iter()
             .filter(|t| !t["track"].is_object())
             .map(|t| id_text(&t["id"]))
             .collect();
         let extra: HashMap<_, _> = self
-            .details(missing)
+            .details_read(missing)
             .await?
             .into_iter()
             .map(|v| (id_text(&v["id"]), v))
@@ -235,7 +332,7 @@ impl Api<'_> {
                 })
                 .collect(),
         );
-        Ok(result)
+        Ok((result, items.len()))
     }
     pub async fn avatar(&self) -> Result<Value> {
         let Some(token) = self.session.token() else {
@@ -263,17 +360,35 @@ impl Api<'_> {
         )))
     }
     pub async fn favorites(&self, ticket: &Value) -> Result<Value> {
+        if self
+            .session
+            .denied
+            .load(std::sync::atomic::Ordering::Acquire)
+            && ticket["cache"].is_u64()
+        {
+            return Ok(json!({"items":[],"restricted":true}));
+        }
+        let cache = Cache::open(self, ticket)?;
+        if self.session.account["offline"] == true {
+            return cache
+                .ok_or(LOGIN)?
+                .load_favorites()
+                .await
+                .ok_or_else(|| FAVORITES.into());
+        }
         let uid = self.session.uid().map_err(|_| LOGIN)?;
         let active = if present(ticket) {
             Some(self.core.favorites.start(ticket.clone(), true, CANCELLED)?)
         } else {
             None
         };
-        let load = async {
+        let read = async {
             let result = self
-                .music(Music::get(&format!("/users/{uid}/likes/tracks")))
+                .read_music(Music::get(&format!("/users/{uid}/likes/tracks")))
                 .await?;
-            let likes = result["library"]["tracks"].as_array().ok_or(FAVORITES)?;
+            let likes = result["library"]["tracks"]
+                .as_array()
+                .ok_or(ReadError::Upstream(Failure::Invalid))?;
             let mut times = HashMap::new();
             let mut ids = Vec::with_capacity(likes.len());
             for entry in likes {
@@ -284,15 +399,50 @@ impl Api<'_> {
                 ids.push(key);
             }
             drop(result);
-            let mut tracks = self.details(ids).await?;
+            let count = ids.len();
+            let mut tracks = self.details_read(ids).await?;
             for track in &mut tracks {
                 if let Some(when) = times.get(text(&track["id"])) {
                     track["likedAt"] = json!(when);
                 }
             }
-            Ok(Value::Array(tracks))
+            Ok::<_, ReadError>((Value::Array(tracks), count))
         };
-        if let Some(guard) = active {
+        let load = async {
+            match read.await {
+                Ok((data, count)) => {
+                    if let Some(cache) = cache {
+                        if rows(&data).len() != count {
+                            return cache.load_favorites().await.ok_or_else(|| FAVORITES.into());
+                        }
+                        cache
+                            .save_favorites(
+                                data,
+                                active.as_ref().map(|guard| guard.job.stop.clone()),
+                            )
+                            .await
+                    } else {
+                        Ok(data)
+                    }
+                }
+                Err(error) => {
+                    if error.revoked()
+                        && let Some(cache) = &cache
+                    {
+                        cache.revoke_favorites().await;
+                        return Ok(json!({"items":[],"restricted":true}));
+                    }
+                    if error.temporary()
+                        && let Some(cache) = cache
+                        && let Some(data) = cache.load_favorites().await
+                    {
+                        return Ok(data);
+                    }
+                    Err(error.message())
+                }
+            }
+        };
+        if let Some(guard) = &active {
             tokio::select! {
                 biased;
                 _=guard.job.stop.cancelled()=>Err(CANCELLED.into()),
@@ -302,19 +452,37 @@ impl Api<'_> {
             load.await
         }
     }
-    pub async fn playlists(&self) -> Result<Value> {
+    pub async fn playlists(&self, opts: &Value) -> Result<Value> {
+        if self
+            .session
+            .denied
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Ok(json!({"items":[],"partial":true,"restricted":true}));
+        }
+        let cache = Cache::open(self, opts)?;
+        if self.session.account["offline"] == true {
+            return cache.ok_or(LOGIN)?.read("").await;
+        }
         let uid = self.session.uid().map_err(|_| LOGIN)?;
         let own_path = format!("/users/{uid}/playlists/list");
         let liked_path = format!("/users/{uid}/likes/playlists");
         let (own, saved) = tokio::join!(
-            self.music(Music::get(&own_path)),
-            self.music(Music::get(&liked_path))
+            self.read_music(Music::get(&own_path)),
+            self.read_music(Music::get(&liked_path))
         );
+        let restricted = [&own, &saved]
+            .into_iter()
+            .any(|r| r.as_ref().is_err_and(ReadError::revoked));
         let own = own.ok().filter(Value::is_array);
         let saved = saved.ok().filter(Value::is_array);
-        if own.is_none() && saved.is_none() {
+        if !restricted && own.is_none() && saved.is_none() {
+            if let Some(cache) = cache {
+                return cache.read("").await;
+            }
             return Err(PLAYLISTS.into());
         }
+        let mut partial = own.is_none() || saved.is_none();
         let mut seen = HashSet::new();
         let mut items = Vec::new();
         for row in own.as_ref().into_iter().flat_map(rows).chain(
@@ -324,14 +492,44 @@ impl Api<'_> {
                 .flat_map(rows)
                 .map(|l| &l["playlist"]),
         ) {
-            let item = playlist(row);
+            let mut item = playlist(row);
             let (uid, id) = (id_text(&item["uid"]), text(&item["id"]));
-            if uid.is_empty() || id.is_empty() || !seen.insert((uid, id.to_owned())) {
+            if list_key(&item).is_none() {
+                partial = true;
                 continue;
+            }
+            if !seen.insert((uid, id.to_owned())) {
+                continue;
+            }
+            if cache.is_some()
+                && let Some(n) = row["revision"].as_u64()
+            {
+                item["revision"] = json!(n);
             }
             items.push(item);
         }
-        Ok(json!({"items":items,"partial":own.is_none()||saved.is_none()}))
+        if partial
+            && !restricted
+            && let Some(cache) = &cache
+            && let Ok(mut prior) = cache.read("").await
+            && let Value::Array(old) = prior["items"].take()
+        {
+            items.extend(
+                old.into_iter()
+                    .filter(|v| seen.insert((id_text(&v["uid"]), id_text(&v["id"])))),
+            );
+        }
+        let mut data = json!({"items":items,"partial":partial});
+        if restricted && let Some(cache) = &cache {
+            return cache.restrict_index(data).await;
+        }
+        if !partial && let Some(cache) = cache {
+            return cache.save_index(data).await;
+        }
+        if restricted {
+            data["restricted"] = json!(true);
+        }
+        Ok(data)
     }
     pub async fn like(&self, key: &Value, on: bool) -> Result<Value> {
         let uid = self.session.uid()?;
@@ -346,6 +544,7 @@ impl Api<'_> {
         if result.get("revision").is_none() {
             return Err("Не удалось изменить лайк".into());
         }
+        self.session.cache.approve(id, on);
         Ok(Value::Null)
     }
     pub async fn wave(&self, last: &Value) -> Result<Value> {

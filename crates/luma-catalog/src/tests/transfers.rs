@@ -138,8 +138,10 @@ async fn upload_uses_private_target_and_ledger_without_repeating_post() {
     let (context, q) = mount(&f, b"fixture-bytes");
     let first = files(&f, &context, &q).await.unwrap();
     assert_eq!(first["id"], q["digest"]);
+    assert_eq!(first["track"], "1");
     let second = files(&f, &context, &q).await.unwrap();
     assert_eq!(second["existing"], true);
+    assert_eq!(second["track"], first["track"]);
     assert_eq!(seen(&posts), 1);
     let list = files(&f, &context, &json!({"op":"files","destination":"yandex"}))
         .await
@@ -297,7 +299,7 @@ async fn mixed_playlist_preserves_order_progress_and_revision_batches() {
                 assert_eq!(r.form("revision"), ["5"]);
                 assert_eq!(diff[0]["op"], "delete");
                 assert_eq!(diff[1]["tracks"].as_array().unwrap().len(), 200);
-                assert_eq!(diff[1]["tracks"][1]["id"], "7777");
+                assert_eq!(diff[1]["tracks"][1], json!({"id":"7777"}));
             } else {
                 assert_eq!(r.form("revision"), ["6"]);
                 assert_eq!(diff[0]["at"], 200);
@@ -323,7 +325,12 @@ async fn mixed_playlist_preserves_order_progress_and_revision_batches() {
         .call("upload", &[json!("Export"), json!(rows), context])
         .await
         .unwrap();
-    assert_eq!(result, json!({"added":202,"skipped":0}));
+    assert_eq!(
+        result,
+        json!({"added":202,"skipped":0,"uploaded":[
+            {"track":"7777","key":"mine","id":crate::hex(&Sha256::digest(b"demo"))}
+        ]})
+    );
     assert_eq!(seen(&batches), 2);
     let events = f.events.lock().unwrap();
     let progress = events

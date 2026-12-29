@@ -101,6 +101,7 @@ impl Luma {
             return;
         }
         let mut row = self.player.active.clone();
+        Self::strip_track_appearance(&mut row);
         row["at"] = json!(millis());
         row["source"] = json!(self.player.label);
         row["failed"] = json!(true);

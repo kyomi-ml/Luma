@@ -4,7 +4,7 @@ import { extendedSizes, hasGrid } from './equalizerGrid.mjs'
 import { soundOptions } from './soundStage.mjs'
 import { finishes } from './turntable.mjs'
 const flags =
-  'autoplay motion backgroundMotion solid tray slowed normalize adaptiveTransition gapless skipSilence trimLong resume privateMode artMotion tint eco fullscreenSaver batterySaver sounds pauseDisconnect skipUnavailable'.split(
+  'autoplay motion backgroundMotion solid tray slowed normalize adaptiveTransition gapless skipSilence trimLong resume privateMode artMotion tint eco fullscreenSaver batterySaver pauseDisconnect skipUnavailable'.split(
     ' ',
   )
 const range = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max
@@ -28,7 +28,6 @@ export function preferences(settings, eq) {
     ['sleepFade', 0, 12],
     ['lufsTarget', -23, -10],
     ['rate', 0.5, 2],
-    ['soundVolume', 0, 1],
     ['noRepeat', 0, 365],
   ])
     if (range(settings[k], min, max)) out[k] = settings[k]

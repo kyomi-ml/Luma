@@ -499,9 +499,16 @@ impl Luma {
         }
         if self.temp["quick"] == true {
             let mut work = std::mem::take(&mut self.search_state.suggestions);
-            let before = (work.files.hits.clone(), work.lists.hits.clone());
+            let before = (
+                work.files.hits.clone(),
+                work.lists.hits.clone(),
+                work.renamed.hits.clone(),
+            );
             work.advance(self);
-            if before.0 != work.files.hits || before.1 != work.lists.hits {
+            if before.0 != work.files.hits
+                || before.1 != work.lists.hits
+                || before.2 != work.renamed.hits
+            {
                 self.search_state.menu.invalidate();
             }
             let due = work.due;

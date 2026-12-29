@@ -196,7 +196,6 @@ impl Luma {
                         return;
                     }
                     if background {
-                        app.cue("update_ready");
                         app.notice(format!(
                             "{}{}{}",
                             tr("Доступна версия "),

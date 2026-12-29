@@ -40,7 +40,7 @@ async fn receipts_are_atomic_profile_scoped_and_durable() {
     reboot.accepted(&digest, "24").await.unwrap();
     assert!(matches!(
         log.lookup(&digest).await.unwrap().0,
-        Receipt::Accepted
+        Receipt::Accepted(track) if track == "24"
     ));
     assert_eq!(
         Ledger::new(dir.path(), "999")

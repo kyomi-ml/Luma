@@ -6,7 +6,8 @@ impl Luma {
     pub fn liked(&self, t: &Value) -> bool {
         self.catalog_liked(t)
     }
-    pub fn toggle_like(&mut self, track: Value) {
+    pub fn toggle_like(&mut self, mut track: Value) {
+        Self::strip_track_appearance(&mut track);
         self.submit_favorite(track);
     }
     pub(super) fn seek_bar(&mut self, ui: &mut Ui, r: Rect) {
@@ -66,14 +67,15 @@ impl Luma {
         let wave = |x: f32| {
             pos2(
                 x,
-                r.center().y - 4. * (((x - r.left()) / 36. + phase) * std::f32::consts::TAU).sin(),
+                r.center().y
+                    - 2.35 * (((x - r.left()) / 24. + phase) * std::f32::consts::TAU).sin(),
             )
         };
-        let mut points = Vec::with_capacity(r.width() as usize / 2 + 2);
+        let mut points = Vec::with_capacity((r.width() / 1.25) as usize + 2);
         let mut u = r.left();
         while u < r.right() {
             points.push(wave(u));
-            u += 1.75;
+            u += 1.25;
         }
         points.push(wave(r.right()));
         if x > r.left() {
@@ -83,13 +85,13 @@ impl Luma {
                 x - r.left(),
                 r.height(),
             )))
-            .add(Shape::line(points.clone(), Stroke::new(1.8_f32, WHITE)));
+            .add(Shape::line(points.clone(), Stroke::new(1.55_f32, WHITE)));
         }
         p.with_clip_rect(
             p.clip_rect()
                 .intersect(rect(x, r.top(), r.right() - x, r.height())),
         )
-        .add(Shape::line(points, Stroke::new(1.8_f32, white(83))));
+        .add(Shape::line(points, Stroke::new(1.55_f32, white(83))));
         if resp.hovered()
             && length > 0.
             && let Some(pt) = resp.hover_pos()
@@ -108,7 +110,12 @@ impl Luma {
         let p = ui.painter().clone();
         let mid = r.center();
         let cover = center(pos2(r.left() + 47., mid.y), 62., 62.);
-        self.cover(&p, cover, &t, 12.);
+        self.cover(
+            &p,
+            cover,
+            &t,
+            DOCK_RADIUS - (r.height() - cover.height()) * 0.5,
+        );
         let width = (r.width() * 0.33).clamp(210., 492.);
         let side = (r.width() - width) * 0.5;
         let info = rect(cover.right() + 12., mid.y - 30., side - 182., 61.);

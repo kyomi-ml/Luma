@@ -43,14 +43,6 @@ export function mix(work) {
     )
     outputs.push('[' + id + ']')
   }
-  const sounds = new Map()
-  function click(name, t, db = 0) {
-    if (!sounds.has(name)) {
-      sounds.set(name, inputs.length / 2)
-      inputs.push('-i', join('public', 'sounds', name + '.mp3'))
-    }
-    cue(sounds.get(name), t, db)
-  }
   function sweep(t, part, gain, rate = 1, reverse = false) {
     const [a, b] = [
       [0.1, 1.56],
@@ -71,33 +63,18 @@ export function mix(work) {
       ':d=0.07,'
     cue(1, t, gain, filter)
   }
-  click('glass_press', 0.86, 3)
   sweep(0.82, 0, 9, 1.12)
-  click('fullscreen_enter', 1.72, -6)
   sweep(3.63, 2, -7, 1.09)
-  click('menu_open', 4.74, 2)
-  click('glass_soft', 6.19, 3)
   sweep(6.32, 1, 29, 0.88)
   sweep(8.66, 0, 9, 1.45, true)
-  click('tab_change', 9.59, 2)
   sweep(10.49, 0, 7, 1.34)
-  click('back', 13.31, -1)
   sweep(13.13, 1, 28, 1.22, true)
-  click('menu_open', 14.04, 2)
-  click('glass_press', 14.99, 2)
-  click('glass_soft', 15.78, 4)
   sweep(15.85, 0, 8, 1.15)
   sweep(17.67, 2, -10, 1.42)
-  click('tab_change', 18.51, 1.5)
-  click('toggle_on', 19.63, 1)
-  click('slider_edge', 20.28, 1.5)
   sweep(20.35, 0, 9, 1.25)
   sweep(22.28, 1, 28, 0.84, true)
-  click('fullscreen_enter', 22.83, -3)
-  click('glass_press', 24.53, 2)
   sweep(25.02, 0, 11, 0.9)
   sweep(26.56, 2, -5, 1.06)
-  click('success', 27.64, -3)
   graph.push(
     outputs.join('') +
       'amix=inputs=' +

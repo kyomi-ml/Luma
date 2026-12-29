@@ -40,7 +40,6 @@ impl Filter {
                 [(1. + c) * 0.5, -1. - c, (1. + c) * 0.5],
                 [1. + alpha, -2. * c, 1. - alpha],
             ),
-            Shape::BandPass => ([alpha, 0., -alpha], [1. + alpha, -2. * c, 1. - alpha]),
             Shape::LowShelf | Shape::HighShelf => {
                 // The Web Audio shelves use a slope of one.
                 let a = k + 1.;

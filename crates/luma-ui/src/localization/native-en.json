@@ -1,4 +1,10 @@
 {
+  "Этот плейлист ещё не сохранён. Обновите его при подключении к сети.": "This playlist hasn't been saved yet. Refresh it when you're online.",
+  "Нет сохранённых плейлистов. Подключитесь к сети, чтобы обновить медиатеку.": "No saved playlists. Go online to update your library.",
+  "Не удалось сохранить плейлист на компьютере.": "Could not save this playlist to your computer.",
+  "Ссылка на запись устарела": "This track link has expired",
+  "Выберите PNG, JPEG или WebP до 16 МиБ.": "Choose a PNG, JPEG or WebP up to 16 MiB.",
+  "Не удалось подготовить обложку.": "Could not prepare the cover image.",
   "Открываем профиль…": "Opening your profile…",
   "Восстанавливаем очередь…": "Restoring your queue…",
   "Определяем аудиовыход…": "Checking audio output…",

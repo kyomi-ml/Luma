@@ -252,8 +252,8 @@ async function check(browser, language) {
   )
   await button(en ? 'Interface' : 'Интерфейс').click()
   assert.equal(
-    await page.getByRole('switch', { name: en ? 'Interface sounds' : 'Звуки интерфейса' }).isChecked(),
-    false,
+    await page.getByRole('switch', { name: en ? 'Interface sounds' : 'Звуки интерфейса' }).count(),
+    0,
   )
   const transparency = page.locator('.prefBody').getByRole('slider', {
     name: en ? /^Glass transparency · \d+ %$/ : /^Прозрачность стекла · \d+ %$/,

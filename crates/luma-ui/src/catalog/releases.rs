@@ -172,7 +172,6 @@ impl Luma {
                 say("Новых релизов", "New releases"),
                 job.fresh
             ));
-            self.cue("success");
         } else if !job.silent {
             self.notice(if job.failed == 0 {
                 say("Новых релизов нет", "No new releases")

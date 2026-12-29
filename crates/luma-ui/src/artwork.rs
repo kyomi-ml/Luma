@@ -130,6 +130,20 @@ impl Artwork {
     }
 }
 impl Luma {
+    /// Only signed-in, public playback may create persistent CDN thumbnails.
+    /// Local / custom artwork remains under its existing file permissions.
+    pub fn artwork_identity(&self) -> Option<(u64, &Value, bool)> {
+        let account = &self.remote["account"];
+        (self.interactive()
+            && self.epoch != 0
+            && !self.updates_private()
+            && !account["uid"].is_null())
+        .then_some((self.epoch, &account["uid"], account["offline"] == true))
+    }
+
+    pub(super) fn artwork_reconnected(&mut self) {
+        self.art.failed.clear();
+    }
     pub fn texture(&mut self, path: &str, pixels: f32) -> Option<TextureId> {
         if path.is_empty() {
             return None;

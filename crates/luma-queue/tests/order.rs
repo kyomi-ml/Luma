@@ -17,6 +17,43 @@ fn restore(order: &QueueOrder, rows: &[Value]) -> QueueOrder {
 }
 
 #[test]
+fn lookahead_matches_committed_navigation_without_consuming_history() {
+    let rows: Vec<_> = (0..21).map(|i| song(i % 6)).collect();
+    for shuffle in [true, false] {
+        for repeat in 0..=2 {
+            let mut order = QueueOrder::new(&rows, 3, shuffle, &Value::Null);
+            for step in 0..80 {
+                if step == 0 || step == 23 {
+                    order.prioritize(9, true);
+                    order.prioritize(11, true);
+                }
+                if step == 16 && shuffle {
+                    for _ in 0..3 {
+                        if let Some(i) = order.previous() {
+                            order.select(i, "back", false);
+                        }
+                    }
+                }
+                let eligible = |i: usize| i % 4 != 2;
+                let Some(first) = order.next(repeat, true, eligible) else {
+                    break;
+                };
+                let before = order.snapshot(false);
+                let second = order.after_next(first, repeat, eligible);
+                assert_eq!(order.snapshot(false), before);
+                assert_eq!(order.next(repeat, true, eligible), Some(first));
+                order.select(first, "next", false);
+                assert_eq!(
+                    order.next(repeat, true, eligible),
+                    second,
+                    "shuffle={shuffle} repeat={repeat} step={step}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn legacy_checkpoint_and_rollover_match_javascript_utf16() {
     let mut rows: Vec<_> = (0..12).map(song).collect();
     rows[1] = json!({"id":"Пример 🔈"});

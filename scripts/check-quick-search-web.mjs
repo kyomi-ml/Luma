@@ -175,7 +175,7 @@ try {
   }
   const activate = async () => {
     await page.keyboard.press('Control+k')
-    await menu.waitFor()
+    await page.waitForFunction(() => document.activeElement?.matches('.bar .search input'))
   }
   const history = () => page.evaluate(() => window.fixture.searchHistory || [])
   for (const [sample, text, expected] of [
@@ -200,6 +200,7 @@ try {
     await page.locator('.shell').waitFor()
     await activate()
     assert.ok(await search.evaluate((e) => document.activeElement === e))
+    assert.equal(await menu.count(), 0, 'An empty search must not cover the page with a commands prompt')
     await search.fill('грнаица')
     await option('Граница').waitFor()
     await search.fill('rbyj')
@@ -265,6 +266,8 @@ try {
       .waitFor()
     await page.setViewportSize({ width: 840, height: 640 })
     await activate()
+    await search.fill('> ')
+    await menu.waitFor()
     const box = await menu.boundingBox()
     assert.ok(box.x >= 0 && box.x + box.width <= 840 && box.y + box.height < 640)
     await page.mouse.click(12, 620)

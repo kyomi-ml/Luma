@@ -93,9 +93,7 @@ await launch(async (p, ctx) => {
     }
     if (name === 'Интерфейс') {
       const sounds = p.getByLabel('Звуки интерфейса')
-      assert.equal(await sounds.isChecked(), false)
-      await sounds.check()
-      await sounds.uncheck()
+      assert.equal(await sounds.count(), 0)
       await p.getByLabel('Живые обложки').check()
     }
     if (name === 'Хранилище') {
@@ -103,7 +101,7 @@ await launch(async (p, ctx) => {
       await p.getByText('Новых версий не найдено').waitFor()
     }
   }
-  console.log('PASS 9 sections, profile, EQ test, sound switch, mocked release result')
+  console.log('PASS 9 sections, profile, EQ test, removed sound switch, mocked release result')
   await click('В плеер')
   await p.locator('.libraryTabs').getByRole('radio', { name: 'Мои файлы', exact: true }).click()
   await p.locator('.track .artButton').first().click()
@@ -151,7 +149,7 @@ await launch(async (p, ctx) => {
 }, opts)
 await launch(async (p) => {
   const saved = await p.evaluate(() => window.music.call('storageRead'))
-  assert.equal(saved.settings.sounds, false)
+  assert.notEqual(saved.settings.sounds, true)
   assert.equal(saved.folders[0], 'Архив')
   assert.equal(saved.trackEq['local-audio'].pitch, 2)
   console.log('PASS restart and saved settings')

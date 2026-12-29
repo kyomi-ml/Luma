@@ -443,7 +443,16 @@ impl Luma {
             false,
         );
         heading(ui, say("Переходы", "Transitions"));
-        self.preference(ui, "gapless", "Переход без паузы · предзагрузка", false);
+        self.preference(ui, "gapless", "Переход без паузы · предзагрузка", true);
+        if self.settings()["gapless"] != false {
+            caption(
+                ui,
+                say(
+                    "Luma заранее готовит начало двух следующих треков в памяти. При слабой связи приоритет у текущего трека. В приватном режиме предзагрузка отключена.",
+                    "Luma keeps the start of up to two upcoming tracks in memory. The current track takes priority on a slow connection. Private mode disables preloading.",
+                ),
+            );
+        }
         self.preference(ui, "adaptiveTransition", "Адаптивные переходы", false);
         if self.settings()["adaptiveTransition"] == true {
             caption(

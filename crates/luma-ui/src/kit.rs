@@ -16,7 +16,7 @@ pub const MUTED: Color32 = Color32::from_gray(188);
 pub const QUIET: Color32 = Color32::from_gray(163);
 pub const INK: Color32 = Color32::from_gray(22);
 pub const PANEL: f32 = 21.0;
-pub const RADIUS: f32 = 12.0;
+pub const DOCK_RADIUS: f32 = 25.0;
 pub fn white(a: u8) -> Color32 {
     Color32::from_white_alpha(a)
 }
@@ -53,13 +53,15 @@ pub fn tr_status(s: &str) -> std::borrow::Cow<'_, str> {
 pub fn english() -> bool {
     ENGLISH.get()
 }
+pub fn solid() -> bool {
+    SOLID.get()
+}
 pub fn motion() -> bool {
     ANIMATE.get()
 }
 
 struct Atlas {
-    small: TextureHandle,
-    large: TextureHandle,
+    textures: [Option<TextureHandle>; 4],
     cells: HashMap<&'static str, Rect>,
 }
 fn image_data(raw: &[u8]) -> ColorImage {
@@ -71,20 +73,18 @@ fn image_data(raw: &[u8]) -> ColorImage {
         image.as_raw(),
     )
 }
-fn load_icons(ctx: &Context) -> Atlas {
+const ICONS: [(u32, &[u8]); 4] = [
+    (16, include_bytes!("../assets/icons-16.png")),
+    (24, include_bytes!("../assets/icons-24.png")),
+    (36, include_bytes!("../assets/icons-36.png")),
+    (64, include_bytes!("../assets/icons-64.png")),
+];
+
+fn load_icons() -> Atlas {
     let text = include_str!("../assets/icons.txt");
     let rows = text.lines().count().div_ceil(12) as f32;
     Atlas {
-        small: ctx.load_texture(
-            "Lucide 16",
-            image_data(include_bytes!("../assets/icons-16.png")),
-            TextureOptions::LINEAR,
-        ),
-        large: ctx.load_texture(
-            "Lucide 36",
-            image_data(include_bytes!("../assets/icons-36.png")),
-            TextureOptions::LINEAR,
-        ),
+        textures: Default::default(),
         cells: text
             .lines()
             .enumerate()
@@ -102,19 +102,35 @@ fn load_icons(ctx: &Context) -> Atlas {
             .collect(),
     }
 }
+// Rounding opposite edges independently can distort a circle by one pixel
+// when the window moves between monitors with different DPI settings.
+fn icon_bounds(at: Pos2, d: f32, scale: f32) -> (Rect, usize) {
+    let px = (d * scale).round().max(1.);
+    let side = px / scale;
+    let min = center(at, side, side).min.round_to_pixels(scale);
+    let slot = ICONS
+        .iter()
+        .position(|(size, _)| *size as f32 >= px)
+        .unwrap_or(ICONS.len() - 1);
+    (Rect::from_min_size(min, Vec2::splat(side)), slot)
+}
+
 pub fn icon(p: &Painter, name: &str, at: Pos2, d: f32, color: Color32) {
     if name.is_empty() || d <= 0. || !p.clip_rect().intersects(center(at, d, d)) {
         return;
     }
     ART.with_borrow_mut(|atlas| {
-        let atlas = atlas.get_or_insert_with(|| load_icons(p.ctx()));
-        let texture = if d * p.pixels_per_point() <= 16. {
-            &atlas.small
-        } else {
-            &atlas.large
-        };
+        let atlas = atlas.get_or_insert_with(load_icons);
+        let (dest, slot) = icon_bounds(at, d, p.pixels_per_point());
+        let texture = atlas.textures[slot].get_or_insert_with(|| {
+            let (size, raw) = ICONS[slot];
+            p.ctx().load_texture(
+                format!("Lucide {size}"),
+                image_data(raw),
+                TextureOptions::LINEAR,
+            )
+        });
         let uv = atlas.cells.get(name).unwrap_or(&atlas.cells["Music"]);
-        let dest = center(at, d, d).round_to_pixels(p.pixels_per_point());
         p.image(texture.id(), dest, *uv, color);
     });
 }
@@ -156,7 +172,7 @@ pub fn configure(ctx: &Context) {
         .families
         .insert(FontFamily::Name("strong".into()), strong);
     ctx.set_fonts(fonts);
-    ART.with_borrow_mut(|v| *v = Some(load_icons(ctx)));
+    ART.with_borrow_mut(|v| *v = Some(load_icons()));
     let mut style = (*ctx.style()).clone();
     style.visuals = Visuals::dark();
     let visuals = &mut style.visuals;
@@ -190,11 +206,11 @@ pub fn configure(ctx: &Context) {
         (&mut visuals.widgets.open, 38),
         (&mut visuals.widgets.noninteractive, 11),
     ] {
-        states.corner_radius = CornerRadius::same(10);
+        states.corner_radius = CornerRadius::same(16);
         states.weak_bg_fill = white(alpha);
         states.bg_fill = Color32::from_gray(34 + alpha);
         states.fg_stroke = Stroke::new(1.35_f32, WHITE);
-        states.bg_stroke = Stroke::NONE;
+        states.bg_stroke = Stroke::new(1.0_f32, white(27));
         states.expansion = 0.;
     }
     style.text_styles.insert(TextStyle::Body, font(14., false));
@@ -203,7 +219,7 @@ pub fn configure(ctx: &Context) {
     style
         .text_styles
         .insert(TextStyle::Heading, font(19., true));
-    style.spacing.item_spacing = vec2(9., 10.);
+    style.spacing.item_spacing = vec2(10., 10.);
     style.spacing.interact_size = vec2(36., 32.);
     style.spacing.button_padding = vec2(12., 6.);
     style.spacing.slider_width = 130.;
@@ -259,42 +275,87 @@ pub fn shadow(p: &Painter, r: Rect, radius: f32, alpha: u8) {
     );
 }
 
-/// A single convex mesh, with a matching rounded hit surface and a specular
-/// edge. Inner opacity stays constant during hover and page transitions.
-pub fn gradient(p: &Painter, r: Rect, radius: f32, top: Color32, bottom: Color32) {
-    if !r.is_positive() || !p.clip_rect().intersects(r) {
-        return;
-    }
+/// The perimeter carries a one-physical-pixel coverage ramp. A bare triangle
+/// fan has aliased edges even when egui's standard widgets are antialiased.
+pub(crate) fn gradient_mesh(
+    r: Rect,
+    radius: f32,
+    top: Color32,
+    bottom: Color32,
+    scale: f32,
+) -> Mesh {
     let d = radius.clamp(0., r.width().min(r.height()) * 0.5);
-    let mut m = Mesh::default();
-    let mut point = |at: Pos2| {
+    let mut mesh = Mesh::default();
+    let mut point = |at: Pos2, transparent: bool| {
         let t = ((at.y - r.top()) / r.height() * 0.79 + (at.x - r.left()) / r.width() * 0.21)
             .clamp(0., 1.);
-        let color = top.lerp_to_gamma(bottom, t);
-        m.vertices.push(Vertex {
+        let color = if transparent {
+            Color32::TRANSPARENT
+        } else {
+            top.lerp_to_gamma(bottom, t)
+        };
+        mesh.vertices.push(Vertex {
             pos: at,
             uv: WHITE_UV,
             color,
         });
     };
-    point(r.center());
+    if d < 0.5 {
+        for p in [
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+        ] {
+            point(p, false);
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(2, 3, 0);
+        return mesh;
+    }
+    let half = (0.5 / scale.max(0.5)).min(d);
+    let steps = ((d * scale * 3.).sqrt().ceil() as u32).clamp(5, 32);
+    let n = 4 * (steps + 1);
     let inner = r.shrink(d);
-    let corners = [
+    point(r.center(), false);
+    for (i, c) in [
         inner.right_bottom(),
         inner.left_bottom(),
         inner.left_top(),
         inner.right_top(),
-    ];
-    for (i, c) in corners.into_iter().enumerate() {
-        for n in 0..=8 {
-            let angle = (i as f32 + n as f32 / 8.) * std::f32::consts::FRAC_PI_2;
-            point(c + Vec2::angled(angle) * d);
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for j in 0..=steps {
+            let normal =
+                Vec2::angled((i as f32 + j as f32 / steps as f32) * std::f32::consts::FRAC_PI_2);
+            point(c + normal * (d - half), false);
+            point(c + normal * (d + half), true);
         }
     }
-    for i in 1..=36 {
-        m.add_triangle(0, i, i % 36 + 1);
+    for k in 0..n {
+        let a = 1 + k * 2;
+        let b = 1 + ((k + 1) % n) * 2;
+        mesh.add_triangle(0, a, b);
+        mesh.add_triangle(a, a + 1, b);
+        mesh.add_triangle(b, a + 1, b + 1);
     }
-    p.add(m);
+    mesh
+}
+pub fn gradient(p: &Painter, r: Rect, radius: f32, top: Color32, bottom: Color32) {
+    if r.is_positive() && p.clip_rect().intersects(r) {
+        p.add(gradient_mesh(
+            r,
+            radius,
+            top,
+            bottom,
+            p.ctx().pixels_per_point(),
+        ));
+    }
+}
+pub(crate) fn action_radius(r: Rect) -> f32 {
+    (r.height().min(r.width()) * 0.5).min(16.)
 }
 pub fn border(p: &Painter, r: Rect, radius: f32, color: Color32) {
     p.rect_stroke(r, radius, Stroke::new(1.0_f32, color), StrokeKind::Inside);
@@ -310,36 +371,24 @@ pub fn panel(p: &Painter, r: Rect, radius: f32) {
         gradient(p, r, radius, gray(44, 121), gray(10, 98));
     }
     border(p, r, radius, white(31));
-    p.with_clip_rect(
-        p.clip_rect()
-            .intersect(rect(r.left(), r.top(), r.width(), 2.)),
-    )
-    .rect_stroke(
-        r.shrink(1.),
-        radius - 1.,
-        Stroke::new(1.0_f32, white(19)),
-        StrokeKind::Inside,
-    );
+    border(p, r.shrink(1.), radius - 1., white(8));
 }
 pub fn glass(p: &Painter, r: Rect, radius: f32, hover: f32, primary: bool) {
     if !p.clip_rect().intersects(r) {
         return;
     }
     if primary {
-        shadow(p, r, radius, 61);
+        shadow(p, r, radius, 60);
+        let lift = (hover * 13.) as u8;
         gradient(
             p,
             r,
             radius,
-            Color32::from_gray(216),
-            Color32::from_gray(255),
+            Color32::from_gray(241 + lift),
+            Color32::from_gray(209 + lift),
         );
-        border(p, r, radius, white(210));
-        border(p, r.shrink(1.), radius - 1., black(24));
-        border(p, r.shrink(2.), radius - 2., black(12));
-        if hover > 0. {
-            p.rect_filled(r.shrink(1.), radius - 1., white((hover * 95.) as u8));
-        }
+        border(p, r, radius, black(84));
+        border(p, r.shrink(1.), radius - 1., white(225));
     } else {
         shadow(p, r, radius, 35);
         if SOLID.get() {
@@ -424,7 +473,7 @@ pub fn hit(ui: &mut Ui, r: Rect, id: Id, name: &str, sense: Sense) -> Response {
     if response.has_focus()
         && ui.input(|i| i.key_pressed(Key::Tab) || i.pointer.hover_pos().is_none())
     {
-        border(ui.painter(), r.expand(1.), 12., WHITE);
+        border(ui.painter(), r.expand(1.), action_radius(r) + 1., WHITE);
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -439,7 +488,7 @@ pub fn btn(ui: &mut Ui, r: Rect, id: Id, symbol: &str, name: &str, primary: bool
     );
     let p = ui.painter();
     let r = r.shrink(press * 1.1).translate(vec2(0., press * 0.6));
-    let radius = (r.height() * 0.5).min(if primary { 24. } else { RADIUS });
+    let radius = action_radius(r);
     glass(p, r, radius, hover, primary);
     let color = if primary { INK } else { WHITE };
     let size = if r.height() > 38. { 15. } else { 13. };
@@ -502,8 +551,9 @@ pub fn raw_message(ui: &mut Ui, content: &str) {
 }
 /// Standard action in the settings flow with keyboard and UIA semantics.
 pub fn action(ui: &mut Ui, name: &str) -> bool {
-    ui.button(RichText::new(tr(name)).font(font(13., true)))
-        .clicked()
+    let w = (width(ui.painter(), tr(name), 13., true) + 26.).min(ui.max_rect().width());
+    let (id, r) = ui.allocate_space(vec2(w.max(20.), 34.));
+    btn(ui, r, id, "", name, false).clicked()
 }
 pub fn split(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
     let full = ui.available_width();
@@ -556,6 +606,47 @@ pub fn check(ui: &mut Ui, name: &str, value: &mut bool) -> bool {
 #[cfg(test)]
 mod fade_tests {
     use super::*;
+    #[test]
+    fn polish_icons_use_square_physical_pixels_and_a_matching_source() {
+        let atlas = load_icons();
+        for (size, raw) in ICONS {
+            let image = image_data(raw);
+            assert_eq!(image.width(), size as usize * 12);
+            assert_eq!(
+                image.height(),
+                size as usize * atlas.cells.len().div_ceil(12)
+            );
+        }
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25, 3.] {
+            for d in [15., 16., 17.5, 18., 20., 21.] {
+                let (r, index) = icon_bounds(pos2(101.23, 452.71), d, scale);
+                assert!((r.width() - r.height()).abs() < 0.001);
+                assert!((r.width() * scale - (d * scale).round()).abs() < 0.001);
+                assert!(ICONS[index].0 as f32 >= (d * scale).round());
+            }
+        }
+        assert!(atlas.cells.contains_key("Folder") && atlas.cells.contains_key("ChevronUp"));
+    }
+    #[test]
+    fn polish_action_edges_keep_one_physical_pixel_at_every_scale() {
+        for scale in [1., 1.25, 1.5, 2., 3.] {
+            for size in [vec2(34., 34.), vec2(120., 36.), vec2(1250., 88.)] {
+                let r = Rect::from_min_size(pos2(7.5, 1.), size);
+                let radius = if size.y == 88. {
+                    DOCK_RADIUS
+                } else {
+                    action_radius(r)
+                };
+                let mesh = gradient_mesh(r, radius, WHITE, MUTED, scale);
+                assert!(mesh.is_valid());
+                for pair in mesh.vertices[1..].chunks_exact(2) {
+                    assert!((pair[0].pos.distance(pair[1].pos) * scale - 1.).abs() < 0.001);
+                    assert_eq!(pair[0].color.a(), 255);
+                    assert_eq!(pair[1].color, Color32::TRANSPARENT);
+                }
+            }
+        }
+    }
     #[test]
     fn a_hover_can_reverse_and_releases_scrolled_rows() {
         let mut f = Fades::default();

@@ -31,7 +31,6 @@ import { call, engine } from './player'
 import { activeKeys, bindNames, defaultKeys, preferences } from './preferences.mjs'
 import { localContinuation } from './queuePlan.mjs'
 import { WidgetManager } from './Widgets'
-import { sound } from './events'
 import { ReleaseUpdates } from './Updates'
 import { StartupSettings } from './WindowsIntegration'
 import profiles from './profiles.json'
@@ -52,7 +51,7 @@ const topic = {
   eq: 'eq частоты калибровка слух полосы',
   fx: '8d тональность усиление баса нормализация эхо',
   play: 'очередь позиция переход тишина пауза автопродолжение свои файлы коллекция каталог',
-  look: 'прозрачность анимация фон обложки трей звуки виджеты расширения главная json язык русский английский',
+  look: 'прозрачность анимация фон обложки трей виджеты расширения главная json язык русский английский',
   eco: 'экономичный режим память батарея диагностика кадры ввод запуск отчёт power saving memory battery diagnostics startup input frames report',
   connect: 'горячие клавиши управление телефон discord smooth windows rainmeter виджеты строка песни текст статус widgets status lyrics obs last.fm lastfm listenbrainz скробблинг история keyboard shortcuts phone remote history scrobbling',
   data: 'кэш обновления автообновление скачать установить версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub',
@@ -142,8 +141,7 @@ function Level({ title, value, min = 0, max = 1, step = 0.01, unit = '', update 
 function Calibration({ p, notice }) {
   const [idx, step] = useState(-1),
     [values, set] = useState([])
-  const source = useRef(),
-    clip = useRef()
+  const source = useRef()
   useEffect(
     () => () => {
       source.current?.stop()
@@ -154,24 +152,23 @@ function Calibration({ p, notice }) {
     try {
       const ctx = engine.ctx
       await ctx.resume()
-      clip.current ??= await ctx.decodeAudioData(await (await fetch('/sounds/glass_soft.mp3')).arrayBuffer())
       source.current?.stop()
-      const filter = ctx.createBiquadFilter(),
-        gain = ctx.createGain(),
-        node = ctx.createBufferSource()
-      node.buffer = clip.current
-      node.loop = true
-      filter.type = 'bandpass'
-      filter.frequency.value = [125, 500, 2000, 8000][idx]
-      filter.Q.value = 1.5
-      gain.gain.value = 0.18 * Math.min(0.6, p.volume)
-      node.connect(filter).connect(gain).connect(ctx.destination)
-      node.start()
-      node.stop(ctx.currentTime + 1)
+      const gain = ctx.createGain()
+      const node = ctx.createOscillator()
+      const start = ctx.currentTime
+      node.frequency.value = [125, 500, 2000, 8000][idx]
+      const level = 0.06 * Math.min(1, Math.max(0, p.volume))
+      gain.gain.setValueAtTime(0, start)
+      gain.gain.linearRampToValueAtTime(level, start + 0.0125)
+      gain.gain.setValueAtTime(level, start + 0.9875)
+      gain.gain.linearRampToValueAtTime(0, start + 1)
+      node.connect(gain).connect(ctx.destination)
+      node.start(start)
+      node.stop(start + 1)
       node.onended = () => {
         node.disconnect()
-        filter.disconnect()
         gain.disconnect()
+        if (source.current === node) source.current = null
       }
       source.current = node
     } catch {
@@ -548,19 +545,6 @@ export function Preferences(props) {
             {toggle(tr("Сворачивать в трей при закрытии"), 'tray')}
             <StartupSettings />
             <WidgetManager records={s.homeWidgets} change={change} />
-            <h3>{tr("Звуки Luma")}</h3>
-            {toggle(tr("Звуки интерфейса"), 'sounds', false)}
-            {s.sounds === true && (
-              <>
-                <Level
-                  title={tr("Громкость звуков")}
-                  value={s.soundVolume ?? 0.23}
-                  update={(soundVolume) => change({ soundVolume })}
-                  unit="%"
-                />
-                <Button onClick={() => setTimeout(() => sound('success'), 120)}>{tr("Послушать")}</Button>
-              </>
-            )}
           </>
         )}
         {tab === 'eco' && (

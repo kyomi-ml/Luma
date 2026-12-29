@@ -5,7 +5,11 @@ import assert from 'node:assert/strict'
 const profile = 'upgrade-' + Date.now()
 const dir = resolve('.cache/v05/qa-' + profile, 'nosociety-music/profile/v5')
 mkdirSync(dir, { recursive: true })
-const fileMap = JSON.stringify({ clip: resolve('public/sounds/app_open.mp3') })
+const clip = join(dir, 'silence.wav')
+const wav = Buffer.alloc(16044)
+Buffer.from('52494646a43e000057415645666d74201000000001000100401f0000803e00000200100064617461803e0000', 'hex').copy(wav)
+writeFileSync(clip, wav)
+const fileMap = JSON.stringify({ clip })
 writeFileSync(join(dir, 'files.json'), fileMap)
 const a = { id: 'local-clip', file: 'clip', title: 'Тест А', artist: 'Test', seconds: 120 }
 const b = { ...a, id: 'local-other', title: 'Тест Б' }

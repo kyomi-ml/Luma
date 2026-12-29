@@ -1,8 +1,8 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 mod analysis;
+mod calibration;
 mod config;
-mod cue;
 mod decode;
 mod dsp;
 mod http;
@@ -91,6 +91,7 @@ pub enum AudioError {
     Unavailable,
     Missing,
     Login,
+    Expired,
     Offline,
     Timeout,
     Unsupported,
@@ -108,6 +109,7 @@ impl fmt::Display for AudioError {
             Self::Unavailable => "Запись недоступна",
             Self::Missing => "Файл не найден или нет доступа на чтение",
             Self::Login => "Войдите в Яндекс Музыку ещё раз",
+            Self::Expired => "Ссылка на запись устарела",
             Self::Offline => "Проверьте подключение к сети",
             Self::Timeout => "Сервис не ответил вовремя. Повторите попытку",
             Self::Unsupported => "Аудиоформат пока не поддерживается",
@@ -156,6 +158,11 @@ pub enum Event {
     /// The prepared entry has started. Advance the queue without a second play.
     Transition {
         from: u64,
+        to: u64,
+    },
+    /// The prepared slot was invalidated before a manual skip reached the
+    /// mixer. The caller can resolve the selected occurrence normally.
+    AdvanceMissed {
         to: u64,
     },
     Failed {
@@ -218,6 +225,14 @@ pub struct Diagnostics {
     pub underruns: u64,
     /// Rounded up. A zero value means there are no frames awaiting output.
     pub buffered_ms: u32,
+    /// Conservative duration of decoded music in RAM before the mixer.
+    pub read_ahead_ms: u32,
+    /// Number of sequential future decks with real playable samples (0–2).
+    pub prepared_count: u8,
+    /// There is enough decoded audio to allow another background request.
+    pub preload_ready: bool,
+    /// The playing network stream is running short of data.
+    pub preload_pressure: bool,
 }
 
 impl Default for Diagnostics {
@@ -240,6 +255,10 @@ impl Default for Diagnostics {
             device: None,
             underruns: 0,
             buffered_ms: 0,
+            read_ahead_ms: 0,
+            prepared_count: 0,
+            preload_ready: false,
+            preload_pressure: false,
         }
     }
 }
@@ -288,7 +307,10 @@ enum Command {
     Preview(Track, f64),
     StopPreview,
     Prepare(Track),
+    PrepareAfter(u64, Track),
+    Advance(u64, u64),
     ClearNext,
+    ClearFollowing,
     Pause,
     Resume,
     Seek(f64),
@@ -299,7 +321,6 @@ enum Command {
     SetDevice(Option<String>),
     RestoreDevice(Option<String>),
     RefreshDevices,
-    Cue(&'static [u8]),
     Calibration(Option<u32>),
 }
 
@@ -385,8 +406,26 @@ impl Engine {
     pub fn prepare(&self, track: Track) -> Result<()> {
         self.send(Command::Prepare(track.validate()?))
     }
+    /// Stage one more deck behind an already prepared entry. The predecessor
+    /// serial prevents a slow answer from attaching to an unrelated queue.
+    pub fn prepare_after(&self, predecessor: u64, track: Track) -> Result<()> {
+        if predecessor == 0 || predecessor == track.serial {
+            return Err(AudioError::InvalidValue);
+        }
+        self.send(Command::PrepareAfter(predecessor, track.validate()?))
+    }
+    /// Hand off immediately to an already decoded track without reopening it.
+    pub fn advance(&self, from: u64, to: u64) -> Result<()> {
+        if from == 0 || to == 0 || from == to {
+            return Err(AudioError::InvalidValue);
+        }
+        self.send(Command::Advance(from, to))
+    }
     pub fn clear_next(&self) -> Result<()> {
         self.send(Command::ClearNext)
+    }
+    pub fn clear_following(&self) -> Result<()> {
+        self.send(Command::ClearFollowing)
     }
     pub fn pause(&self) -> Result<()> {
         self.send(Command::Pause)
@@ -425,12 +464,6 @@ impl Engine {
     }
     pub fn refresh_devices(&self) -> Result<()> {
         self.send(Command::RefreshDevices)
-    }
-    /// Name without extension from public/sounds. Disabled by default.
-    pub fn play_cue(&self, name: &str) -> Result<()> {
-        self.send(Command::Cue(
-            cue::lookup(name).ok_or(AudioError::InvalidValue)?,
-        ))
     }
     /// Play a one-second reference only after an explicit "Listen" gesture.
     /// This does not start a media session. None cancels the reference.

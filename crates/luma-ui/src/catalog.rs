@@ -17,6 +17,7 @@ mod collections;
 mod favorites;
 mod local;
 mod login;
+mod network;
 mod provider;
 mod quality;
 mod queue;
@@ -32,6 +33,7 @@ pub(crate) struct State {
     login: login::Login,
     release: releases::Tracker,
     provider: provider::Session,
+    network: network::Connectivity,
     quality: quality::Quality,
     favorites: favorites::Index,
     collections: collections::Collections,
@@ -103,13 +105,16 @@ impl Luma {
         if matches!(page.as_str(), "releases" | "localAlbum" | "localArtist") {
             return;
         }
-        let Some(args) = page_query(&page, &target, rows(&self.remote["playlists"])) else {
+        let Some(mut args) = page_query(&page, &target, rows(&self.remote["playlists"])) else {
             self.temp["errors"]["collection"] = json!(say(
                 "Ссылка неполная. Откройте запись из поиска.",
                 "Incomplete link. Open the item from search."
             ));
             return;
         };
+        if page == "playlist" {
+            self.prepare_saved_playlist(&mut args);
+        }
         self.temp["retrieving"]["collection"] = json!(serial);
         self.call(&page.clone(), args, move |app, result| {
             if serial != app.catalog_state.serial
@@ -128,6 +133,9 @@ impl Luma {
                             app.catalog_state.source_album =
                                 Some(std::mem::replace(&mut data, display));
                         }
+                    }
+                    if page == "playlist" && data["cached"] == true {
+                        app.schedule_catalog_recovery();
                     }
                     app.remote["collection"] = data;
                 }
@@ -175,6 +183,7 @@ impl Luma {
         }
         self.tick_releases();
         self.tick_login();
+        self.tick_catalog_network();
         self.tick_favorites();
         self.tick_catalog_queue();
         self.quality_tick();

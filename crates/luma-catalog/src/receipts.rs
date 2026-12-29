@@ -20,7 +20,7 @@ pub struct Ledger {
 pub enum Receipt {
     Absent,
     Pending(String),
-    Accepted,
+    Accepted(String),
 }
 
 impl Ledger {
@@ -88,7 +88,7 @@ impl Ledger {
                     params![uid, digest],
                     |r| {
                         if r.get::<_, i64>(0)? == 1 {
-                            Ok(Receipt::Accepted)
+                            Ok(Receipt::Accepted(r.get(1)?))
                         } else {
                             Ok(Receipt::Pending(r.get(1)?))
                         }

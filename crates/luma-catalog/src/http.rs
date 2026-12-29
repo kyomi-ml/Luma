@@ -9,9 +9,10 @@ use reqwest::{
 };
 use serde_json::Value;
 use std::time::Duration;
+use time::{OffsetDateTime, format_description::well_known::Rfc2822};
 use tokio::{
     sync::Semaphore,
-    time::{sleep, timeout},
+    time::{Instant, sleep, timeout},
 };
 use tokio_util::io::ReaderStream;
 use url::Url;
@@ -27,6 +28,7 @@ const GENERIC: &str = "Не удалось получить данные. Про
 pub struct Http {
     client: Option<Client>,
     capacity: Semaphore,
+    music_limit: std::sync::Mutex<Option<Instant>>,
     #[cfg(test)]
     endpoint: std::sync::Mutex<Option<std::net::SocketAddr>>,
 }
@@ -45,6 +47,15 @@ pub enum Failure {
 }
 type Reply<T> = std::result::Result<T, Failure>;
 
+fn retry_after(value: &str) -> Option<u64> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(seconds);
+    }
+    let deadline = OffsetDateTime::parse(value, &Rfc2822).ok()?;
+    Some((deadline.unix_timestamp() - OffsetDateTime::now_utc().unix_timestamp()).max(0) as u64)
+}
+
 impl Failure {
     fn status(status: StatusCode, retry: u64) -> Self {
         Self::Status(status.as_u16(), retry)
@@ -60,6 +71,17 @@ impl Failure {
             }
             _ => None,
         }
+    }
+    fn backoff(self, attempt: u32, remaining: Duration) -> Option<Duration> {
+        // A 429 has at most one retry. Never shorten the server's deadline,
+        // even if that means returning the original error immediately.
+        if attempt >= 2 || (attempt > 0 && matches!(self, Self::Status(429, _))) {
+            return None;
+        }
+        let minimum = self.retry_delay()?;
+        let jitter = u64::from(uuid::Uuid::new_v4().as_bytes()[0]);
+        let delay = minimum.max(Duration::from_millis((250 << attempt) + jitter));
+        (delay + Duration::from_secs(1) < remaining).then_some(delay)
     }
     pub fn login_message(self, default: &str) -> String {
         match self {
@@ -201,6 +223,7 @@ impl Http {
         Self {
             client: builder.build().ok(),
             capacity: Semaphore::new(12),
+            music_limit: Default::default(),
             #[cfg(test)]
             endpoint: std::sync::Mutex::default(),
         }
@@ -244,7 +267,7 @@ impl Http {
                 .headers()
                 .get(RETRY_AFTER)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.parse().ok())
+                .and_then(retry_after)
                 .unwrap_or_default();
             if r.content_length().is_some_and(|len| len > limit as u64) {
                 return Err(Failure::Invalid);
@@ -262,28 +285,36 @@ impl Http {
                 bytes,
             })
         };
+        let budget = Duration::from_secs(seconds);
+        let started = Instant::now();
         let work = async {
-            if retry_get && let Some(first) = request.try_clone() {
-                let result = attempt(first).await;
+            for retry in 0..2 {
+                if !retry_get {
+                    break;
+                }
+                let Some(mut next) = request.try_clone() else {
+                    break;
+                };
+                // Reserve part of the end-to-end budget for a new connection
+                // when the first server accepts the request and then stalls.
+                if retry == 0 && seconds >= 8 {
+                    next = next.timeout(budget * 3 / 5);
+                }
+                let result = attempt(next).await;
                 let failure = match &result {
                     Ok(r) => Failure::status(r.status, r.retry),
                     Err(f) => *f,
                 };
-                if let Some(after) = failure
-                    .retry_delay()
-                    .filter(|d| *d < Duration::from_secs(seconds / 2))
-                {
-                    let jitter = crate::credentials::now_ms().unsigned_abs() % 181;
-                    sleep(after.max(Duration::from_millis(250 + jitter))).await;
-                } else {
+                let Some(after) = failure.backoff(retry, budget.saturating_sub(started.elapsed()))
+                else {
                     return result;
-                }
+                };
+                drop(result);
+                sleep(after).await;
             }
             attempt(request).await
         };
-        timeout(Duration::from_secs(seconds), work)
-            .await
-            .unwrap_or(Err(Failure::Network))
+        timeout(budget, work).await.unwrap_or(Err(Failure::Network))
     }
 
     pub async fn oauth(&self, path: &str, fields: Pairs<'_>) -> Reply<Value> {
@@ -318,6 +349,15 @@ impl Http {
         if !req.path.starts_with('/') || req.path.contains(['?', '#', '\\']) {
             return Err(Failure::Invalid);
         }
+        let now = Instant::now();
+        if let Some(deadline) = *self.music_limit.lock().unwrap_or_else(|e| e.into_inner())
+            && deadline > now
+        {
+            return Err(Failure::Status(
+                429,
+                deadline.duration_since(now).as_secs() + 1,
+            ));
+        }
         let mut url = Url::parse(&format!("{API}{}", req.path)).map_err(|_| Failure::Invalid)?;
         if !req.query.is_empty() {
             url.query_pairs_mut().extend_pairs(req.query);
@@ -340,6 +380,13 @@ impl Http {
         let response = self
             .execute(builder, JSON_LIMIT, 15, read || req.path == "/tracks")
             .await?;
+        // A terminal Retry-After also applies to the background snapshot
+        // queue. Another call must not immediately hit the limited origin.
+        if response.status == StatusCode::TOO_MANY_REQUESTS && response.retry > 0 {
+            let until = Instant::now() + Duration::from_secs(response.retry.min(86400));
+            let mut gate = self.music_limit.lock().unwrap_or_else(|e| e.into_inner());
+            *gate = Some(gate.map_or(until, |v| v.max(until)));
+        }
         let mut result = if response.bytes.len() > 128 * 1024 {
             tokio::task::spawn_blocking(move || response.json())
                 .await
@@ -391,5 +438,28 @@ impl Http {
             .and_then(Response::success)
             .map(|_| ())
             .map_err(|_| "Яндекс не принял аудиофайл".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn retry_after_and_budget_do_not_override_access_or_rate_limits() {
+        assert_eq!(retry_after(" 12 "), Some(12));
+        assert_eq!(retry_after("Sun, 06 Nov 1994 08:49:37 GMT"), Some(0));
+        assert_eq!(retry_after("0.3 nonsense"), None);
+        let budget = Duration::from_secs(8);
+        for code in [400, 401, 403, 404, 410] {
+            assert!(Failure::Status(code, 0).backoff(0, budget).is_none());
+        }
+        assert_eq!(
+            Failure::Status(429, 3).backoff(0, budget),
+            Some(Duration::from_secs(3))
+        );
+        assert_eq!(Failure::Status(429, 9).backoff(0, budget), None);
+        assert_eq!(Failure::Status(429, 1).backoff(1, budget), None);
+        assert!(Failure::Network.backoff(1, budget).unwrap() >= Duration::from_millis(500));
+        assert!(Failure::Network.backoff(2, budget).is_none());
     }
 }

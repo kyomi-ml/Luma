@@ -8,6 +8,7 @@ struct Scene {
     dock: vec4f,
     tab: vec4f,
     search: vec4f,
+    menu: vec4f,
     tone: vec4f,     // transparency, brightness, grain, shimmer
     wave: vec4f,     // phase, bass, visibility, radius
 }
@@ -49,10 +50,11 @@ fn noise(point:vec2f)->f32{
     let size=s.viewport.xy;
     let pixel=in.uv*size;
     let side=lens(pixel,s.rail,22.0,24.0);
-    let dock=lens(pixel,s.dock,20.0,24.0);
+    let dock=lens(pixel,s.dock,25.0,20.0);
     let tab=lens(pixel,s.tab,min(20.0,s.tab.w),12.0);
     let find=lens(pixel,s.search,17.0,10.0);
-    let bend=side.xyz+dock.xyz+tab.xyz*vec3f(1.2,1.2,0.68)+find.xyz*vec3f(0.9,0.9,0.48);
+    let menu=lens(pixel,s.menu,min(20.0,s.menu.w),14.0);
+    let bend=menu.xyz*vec3f(1.35,1.35,0.70)+side.xyz+dock.xyz+tab.xyz*vec3f(1.2,1.2,0.68)+find.xyz*vec3f(0.9,0.9,0.48);
     let uv=(in.uv-bend.xy/size)*vec2f(1.0,-1.0)+vec2f(0.0,1.0);
     let aspect=vec2f(size.x/size.y,1.0);
     let delta=(uv-vec2f(s.pointer.x,1.0-s.pointer.y))*aspect;
@@ -76,7 +78,7 @@ fn noise(point:vec2f)->f32{
     let fold=sweep+0.086*cos(5.0*q.x+0.46*t);
     let crest=abs(fold-0.107);
     let echo=abs(fold+0.175);
-    let spread=side.w*2.74*s.pointer.w/size.y;
+    let spread=max(side.w, menu.w)*2.74*s.pointer.w/size.y;
     silver+=0.17*band(crest,0.068,spread)+0.13*band(crest,0.016,spread)+0.15*band(echo,0.05,spread);
     silver+=bend.z*mix(1.0,0.16,side.w)*(s.tone.w+0.5);
     silver*=mix(1.0,0.52,side.w);

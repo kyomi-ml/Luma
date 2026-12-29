@@ -161,7 +161,7 @@ const makeNavigation = () => nav.map(([key, I]) => ({
   'aria-label': tr(titles[key]),
 }))
 const defaults = {
-  sounds: false,
+  gapless: true,
   eco: false,
   glass: 100,
   autoInstall: false,

@@ -307,7 +307,6 @@ impl Luma {
         if let Some(next) = tabs(ui, bar, "stage", &MODES, stage, self.motion.dt) {
             stage = next;
             self.set("stage", json!(MODES[next].0));
-            self.cue("tab_change");
         }
         let body = Rect::from_min_max(pos2(r.left(), bar.bottom() + 10.), r.max);
         let vinyl = stage == 1;

@@ -72,6 +72,7 @@ pub struct Scene {
     pub dock: [f32; 4],
     pub tab: [f32; 4],
     pub search: [f32; 4],
+    pub menu: [f32; 4],
     pub tone: [f32; 4],
     pub wave: [f32; 4],
 }
@@ -132,6 +133,13 @@ impl Graphics {
                 scene,
                 hero,
                 programs: programs.clone(),
+                menu: (!hero).then(|| {
+                    let slot = MenuSlot::default();
+                    painter
+                        .ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::new("menu-lens"), slot.clone()));
+                    slot
+                }),
             },
         ));
         true
@@ -233,7 +241,17 @@ impl Programs {
     }
 }
 
+// The menu lays out after the background but before wgpu prepares the frame.
+// A fresh slot per paint keeps the optical edge in sync even on rapid reversals.
+type MenuSlot = Arc<OnceLock<[f32; 4]>>;
+pub(crate) fn present_menu(ctx: &egui::Context, r: Rect) {
+    if let Some(slot) = ctx.data(|d| d.get_temp::<MenuSlot>(egui::Id::new("menu-lens"))) {
+        let _ = slot.set(lens(r));
+    }
+}
+
 struct Callback {
+    menu: Option<MenuSlot>,
     programs: Arc<Programs>,
     scene: Scene,
     hero: bool,
@@ -252,7 +270,11 @@ impl egui_wgpu::CallbackTrait for Callback {
         } else {
             &self.programs.window
         };
-        queue.write_buffer(&surface.buf, 0, bytemuck::bytes_of(&self.scene));
+        let mut scene = self.scene;
+        if let Some(rect) = self.menu.as_ref().and_then(|slot| slot.get()) {
+            scene.menu = *rect;
+        }
+        queue.write_buffer(&surface.buf, 0, bytemuck::bytes_of(&scene));
         Vec::new()
     }
     fn paint(

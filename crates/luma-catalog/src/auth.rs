@@ -9,7 +9,10 @@ use crate::{
 };
 use serde_json::{Value, json};
 use std::{
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -34,6 +37,8 @@ pub(super) struct Session {
     pub stop: CancellationToken,
     token: RwLock<Option<Arc<Credentials>>>,
     refreshing: tokio::sync::Mutex<()>,
+    pub denied: AtomicBool,
+    pub cache: crate::offline::Gate,
 }
 impl Session {
     pub fn token(&self) -> Option<Arc<Credentials>> {
@@ -56,6 +61,7 @@ pub(super) struct Auth {
     code: Option<(String, Instant, i64)>,
     native_attempt: Option<u64>,
     newest_native: u64,
+    authorizing: bool,
 }
 impl Auth {
     fn reset_attempt(&mut self) {
@@ -64,6 +70,7 @@ impl Auth {
         self.request = CancellationToken::new();
         self.code = None;
         self.native_attempt = None;
+        self.authorizing = false;
     }
     fn replace(&mut self, account: Value, token: Option<Arc<Credentials>>) {
         self.session.stop.cancel();
@@ -111,6 +118,7 @@ impl Core {
             }
             auth.reset_attempt();
             auth.native_attempt = attempt;
+            auth.authorizing = true;
             (auth.epoch, auth.request.clone())
         };
         let core = self.clone();
@@ -126,6 +134,7 @@ impl Core {
                     return;
                 }
                 auth.code = None;
+                auth.authorizing = false;
             }
             if let Err(message) = result {
                 let event = if let Some(id) = attempt {
@@ -220,7 +229,7 @@ impl Core {
                 Err(_) => break,
                 Ok(Ok(value)) => {
                     let token = Credentials::from_payload(value, None)?;
-                    return self.connect(token, epoch, false).await;
+                    return self.connect(token, epoch, None).await;
                 }
                 Ok(Err(Failure::Pending)) => {
                     failures = 0;
@@ -249,7 +258,7 @@ impl Core {
         }
         Err(Failure::Expired.login_message(CONFIRM))
     }
-    async fn renew(&self, token: &Credentials) -> Result<Credentials> {
+    async fn renew(&self, token: &Credentials, session: Option<&Session>) -> Result<Credentials> {
         let refresh = token
             .refresh_token
             .as_deref()
@@ -267,33 +276,75 @@ impl Core {
                 ],
             )
             .await
-            .map_err(|e| e.login_message(PROFILE))?;
+            .map_err(|e| {
+                if let Some(session) = session
+                    && matches!(
+                        e,
+                        Failure::Grant | Failure::Denied | Failure::Status(401 | 403, _)
+                    )
+                {
+                    session.denied.store(true, Ordering::Release);
+                }
+                e.login_message(PROFILE)
+            })?;
         Credentials::from_payload(value, Some(token))
     }
     async fn connect(
         self: &Arc<Self>,
         mut token: Credentials,
         epoch: u64,
-        restoring: bool,
+        existing: Option<Arc<Session>>,
     ) -> Result<()> {
-        if self.auth().epoch != epoch {
+        let restoring = existing.is_some();
+        let session = existing.unwrap_or_else(|| self.session());
+        if self.auth().epoch != epoch || session.stop.is_cancelled() {
             return Err(CHANGED.into());
         }
         let expired = restoring
             && token.expires_at.is_some_and(|time| time < now_ms())
             && token.refresh_token.is_some();
+        let mut rotated = expired;
         if expired {
-            token = self.renew(&token).await?;
+            token = self.renew(&token, Some(&session)).await?;
         }
         let status = Music::get("/account/status");
         let account = match self.http.music(&status, Some(&token.access_token)).await {
             Err(e) if e.unauthorized() && !expired && token.refresh_token.is_some() => {
-                token = self.renew(&token).await?;
+                token = self.renew(&token, restoring.then_some(&session)).await?;
+                rotated = true;
                 self.http.music(&status, Some(&token.access_token)).await
             }
             result => result,
-        }
-        .map_err(|e| e.login_message(PROFILE))?;
+        };
+        let account = match account {
+            Ok(value) => value,
+            Err(error) => {
+                if restoring && matches!(error, Failure::Status(401 | 403, _)) {
+                    session.denied.store(true, Ordering::Release);
+                }
+                // A refresh may have rotated both credentials before a dropped
+                // status response. Keep that pair for the *same* offline
+                // identity, without marking the session authenticated.
+                if restoring
+                    && rotated
+                    && error.retry_delay().is_some()
+                    && !token.offline_identity().is_null()
+                {
+                    let core = self.clone();
+                    spawn_blocking(move || -> Result<()> {
+                        let staged = token.stage(&core.data)?;
+                        let auth = core.auth();
+                        if auth.epoch != epoch || session.stop.is_cancelled() {
+                            return Err(CHANGED.into());
+                        }
+                        staged.commit().map_err(|_| SAVE.into())
+                    })
+                    .await
+                    .map_err(|_| SAVE)??;
+                }
+                return Err(error.login_message(PROFILE));
+            }
+        };
         let info = &account["account"];
         let uid = id_text(&info["uid"]);
         let previous = id_text(&token.identity["uid"]);
@@ -311,7 +362,7 @@ impl Core {
         spawn_blocking(move || -> Result<()> {
             let staged = token.stage(&core.data)?;
             let mut auth = core.auth();
-            if auth.epoch != epoch {
+            if auth.epoch != epoch || session.stop.is_cancelled() {
                 return Err(CHANGED.into());
             }
             staged.commit().map_err(|_| SAVE)?;
@@ -351,7 +402,7 @@ impl Core {
                 }
                 auth.replace(identity, None);
             }
-            self.connect(token, epoch, true).await
+            self.connect(token, epoch, Some(self.session())).await
         };
         tokio::select! {
             biased;
@@ -361,6 +412,50 @@ impl Core {
                     (self.notify)("notice",json!(RESTORE));
                 }
             }
+        }
+    }
+
+    /// Retry the protected sign-in from startup without requiring a new
+    /// device code. A logout, a manual login, or a different UID always wins.
+    pub async fn reconnect(self: &Arc<Self>, uid: &Value) -> Result<Value> {
+        let owner = id_text(uid);
+        let session = self.session();
+        if owner.is_empty() || owner != id_text(&session.account["uid"]) {
+            return Err(CHANGED.into());
+        }
+        if session.account["offline"] != true || !self.restored.is_cancelled() {
+            return Ok(session.account.clone());
+        }
+        let _attempt = session.refreshing.lock().await;
+        if session.denied.load(Ordering::Acquire) {
+            return Err(NO_ACCESS.into());
+        }
+        let (epoch, cancel) = {
+            let auth = self.auth();
+            if !Arc::ptr_eq(&session, &auth.session)
+                || session.stop.is_cancelled()
+                || auth.authorizing
+            {
+                return Err(CHANGED.into());
+            }
+            (auth.epoch, auth.request.clone())
+        };
+        let data = self.data.clone();
+        let work = async {
+            let token = spawn_blocking(move || Credentials::load(&data))
+                .await
+                .map_err(|_| RESTORE)??
+                .ok_or(RESTORE)?;
+            if owner != id_text(&token.identity["uid"]) || session.stop.is_cancelled() {
+                return Err(CHANGED.into());
+            }
+            self.connect(token, epoch, Some(session.clone())).await?;
+            Ok(self.session().account.clone())
+        };
+        tokio::select! {
+            biased;
+            _=cancel.cancelled()=>Err(CHANGED.into()),
+            result=work=>result
         }
     }
 
@@ -381,7 +476,10 @@ impl Core {
             {
                 return Err(LOGOUT.into());
             }
+            let previous = auth.session.account.clone();
             auth.replace(Value::Null, None);
+            drop(auth);
+            crate::offline::clear_owner(&core.data, &previous);
             Ok(())
         })
         .await
@@ -405,7 +503,7 @@ impl Api<'_> {
         if self.session.stop.is_cancelled() {
             return Err(CHANGED.into());
         }
-        let token = Arc::new(self.core.renew(&current).await?);
+        let token = Arc::new(self.core.renew(&current, Some(self.session)).await?);
         let (core, session) = (self.core.clone(), self.session.clone());
         spawn_blocking(move || {
             let staged = token.stage(&core.data)?;
@@ -422,6 +520,10 @@ impl Api<'_> {
     }
 
     pub async fn music(&self, req: Music<'_>) -> Result<Value> {
+        self.read_music(req).await.map_err(ReadError::message)
+    }
+
+    pub async fn read_music(&self, req: Music<'_>) -> std::result::Result<Value, ReadError> {
         let token = self.session.token();
         let response = self
             .core
@@ -432,14 +534,53 @@ impl Api<'_> {
             && let Some(previous) = token
             && previous.refresh_token.is_some()
         {
-            let next = self.refresh(previous).await?;
+            let next = self
+                .refresh(previous)
+                .await
+                .map_err(|message| ReadError::Session {
+                    message,
+                    retryable: !self.session.denied.load(Ordering::Acquire)
+                        && !self.session.stop.is_cancelled(),
+                })?;
             return self
                 .core
                 .http
                 .music(&req, Some(&next.access_token))
                 .await
-                .map_err(Failure::message);
+                .map_err(ReadError::Upstream);
         }
-        response.map_err(Failure::message)
+        response.map_err(ReadError::Upstream)
+    }
+}
+
+pub(super) enum ReadError {
+    Upstream(Failure),
+    Session { message: String, retryable: bool },
+}
+impl ReadError {
+    pub fn revoked(&self) -> bool {
+        matches!(
+            self,
+            Self::Upstream(Failure::Status(401 | 403 | 404 | 410, _))
+                | Self::Session {
+                    retryable: false,
+                    ..
+                }
+        )
+    }
+    pub fn message(self) -> String {
+        match self {
+            Self::Upstream(f) => f.message(),
+            Self::Session { message, .. } => message,
+        }
+    }
+    pub fn temporary(&self) -> bool {
+        matches!(
+            self,
+            Self::Session {
+                retryable: true,
+                ..
+            }
+        ) || matches!(self, Self::Upstream(f) if f.retry_delay().is_some() || *f == Failure::Invalid)
     }
 }

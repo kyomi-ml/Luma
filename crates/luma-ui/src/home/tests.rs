@@ -247,10 +247,10 @@ fn welcome_and_release_links_open_the_correct_native_destinations() {
         }
     }
     for (key, page) in [
-        ("queue", "home"),
-        ("discover", "discover"),
+        ("files", "files"),
+        ("library", "library"),
         ("look", "settings"),
-        ("audio", "settings"),
+        ("play", "settings"),
         ("data", "settings"),
         ("close", "home"),
     ] {
@@ -266,9 +266,6 @@ fn welcome_and_release_links_open_the_correct_native_destinations() {
         assert_eq!(app.temp["newRelease"], false);
         if page == "settings" {
             assert_eq!(app.nav.prefs, key);
-        }
-        if key == "queue" {
-            assert_eq!(app.nav.drawer, key);
         }
     }
     for (key, page) in [

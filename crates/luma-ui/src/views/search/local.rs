@@ -13,8 +13,10 @@ pub(super) struct Suggestions {
     pub(super) title: String,
     terms: Terms,
     pub(super) files: Top,
+    pub(super) renamed: Top,
     pub(super) lists: Top,
     index: usize,
+    named: usize,
     list: usize,
     pub(super) done: bool,
     pub(super) due: Option<Instant>,
@@ -51,6 +53,13 @@ impl Suggestions {
                 self.lists
                     .collect(&self.terms, self.list, &lists[self.list], 3);
                 self.list += 1;
+            } else if self.named < app.renamed_count() {
+                if let Some(track) = app.renamed_source(self.named) {
+                    let mut display = track.clone();
+                    app.apply_track_appearance(&mut display);
+                    self.renamed.collect(&self.terms, self.named, &display, 5);
+                }
+                self.named += 1;
             } else if self.index < files.len() {
                 let item = &files[self.index];
                 if has_tags(app, item) {
@@ -78,6 +87,9 @@ fn has_tags(app: &Luma, row: &Value) -> bool {
     let key = string(&row["file"]);
     !key.is_empty()
         && (app.data["fileTags"].get(key).is_some()
+            || app.data["trackAppearance"]
+                .get(string(&row["id"]))
+                .is_some()
             || app.data["fileMatches"]["entries"].get(key).is_some())
 }
 
@@ -90,6 +102,7 @@ pub(super) struct Scan {
     digest: HashSet<String>,
     copy: usize,
     extras: Vec<Value>,
+    named: usize,
     copy_start: usize,
     matching: bool,
     seen: HashSet<usize>,
@@ -105,6 +118,7 @@ impl Scan {
             digest: HashSet::new(),
             copy: 0,
             extras: Vec::new(),
+            named: 0,
             copy_start: 0,
             matching: true,
             seen: HashSet::new(),
@@ -150,6 +164,16 @@ impl Scan {
                     self.ranked_rows.clear();
                     self.seen.clear();
                 }
+            } else if self.named < app.renamed_count() {
+                if let Some(track) = app.renamed_source(self.named) {
+                    let mut display = track.clone();
+                    app.apply_track_appearance(&mut display);
+                    if self.query.rank(&display).is_some() {
+                        // Keep a compact profile reference, not a second catalog.
+                        self.extras.push(Value::String(id_of(track)));
+                    }
+                }
+                self.named += 1;
             } else if copies.is_empty() {
                 return true;
             } else if let Some(row) = files.get(self.copy_start) {
@@ -158,11 +182,14 @@ impl Scan {
                 }
                 self.copy_start += 1;
             } else if let Some(copy) = copies.get(self.copy) {
-                if let Some(track) = app.file_private_copy(copy)
+                if let Some(mut track) = app.file_private_copy(copy)
                     && self.digest.insert(string(&track["digest"]).to_owned())
-                    && self.query.rank(&track).is_some()
                 {
-                    self.extras.push(track);
+                    app.apply_track_appearance(&mut track);
+                    if self.query.rank(&track).is_some() {
+                        Luma::strip_track_appearance(&mut track);
+                        self.extras.push(track);
+                    }
                 }
                 self.copy += 1;
             } else {
@@ -225,7 +252,7 @@ impl Merge {
             } else if i >= local.len()
                 && let Some(t) = copies.get(i - local.len())
             {
-                self.add(t, EXTRA + (i - local.len()) as i64);
+                self.add(app.search_extra_track(t), EXTRA + (i - local.len()) as i64);
             }
             if let Some(t) = remote.get(i) {
                 self.add(t, -1 - i as i64);
@@ -269,7 +296,10 @@ impl Luma {
                 match response {
                     Ok(Value::Array(hits)) => {
                         let edited: Vec<_> = app.file_edited_indices().collect();
-                        if edited.is_empty() && rows(&app.remote["copies"]).is_empty() {
+                        if edited.is_empty()
+                            && rows(&app.remote["copies"]).is_empty()
+                            && app.renamed_count() == 0
+                        {
                             app.remote["local"] = Value::Array(hits);
                             app.temp["localBusy"] = json!(false);
                             app.rebuild_matches();
@@ -323,13 +353,23 @@ impl Luma {
         }
     }
 
+    fn search_extra_track<'a>(&'a self, row: &'a Value) -> &'a Value {
+        if let Some(id) = row.as_str() {
+            &self.data["trackAppearance"][id]["track"]
+        } else {
+            row
+        }
+    }
+
     pub fn search_track(&self, index: usize) -> &Value {
         match self.temp["searchResults"][index].as_i64() {
             Some(i) if i >= SUPPLEMENT => {
                 let id = &self.temp["searchExtras"]["tracks"][(i - SUPPLEMENT) as usize];
                 &self.remote["versions"]["tracks"][string(id)]
             }
-            Some(i) if i >= EXTRA => &self.temp["searchCopies"][(i - EXTRA) as usize],
+            Some(i) if i >= EXTRA => {
+                self.search_extra_track(&self.temp["searchCopies"][(i - EXTRA) as usize])
+            }
             Some(i) if i >= 0 => &self.data["files"][i as usize],
             Some(i) => {
                 &self.remote["search"]["tracks"][i.unsigned_abs().saturating_sub(1) as usize]

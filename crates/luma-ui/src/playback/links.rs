@@ -127,6 +127,14 @@ impl Luma {
         } else {
             Value::Null
         };
+        // A personal image stays local. Remote integrations may use only the
+        // same strictly public, normalized artwork as the original recording.
+        if !track.is_null()
+            && string(&track["cover"]).is_empty()
+            && let Some(original) = media::cover(&t["_appearance"]["cover"])
+        {
+            track["cover"] = json!(original);
+        }
         let caption = if !track.is_null() {
             media::line(&json!(line))
         } else {

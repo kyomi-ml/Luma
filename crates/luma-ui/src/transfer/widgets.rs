@@ -40,7 +40,7 @@ pub(crate) fn button(
             .painter()
             .clone()
             .with_clip_rect(r.intersect(ui.clip_rect()));
-        p.rect_filled(r, RADIUS, white(9));
+        p.rect_filled(r, action_radius(r), white(9));
         let offset = if symbol.is_empty() { 0. } else { 21. };
         icon(
             &p,

@@ -517,6 +517,64 @@ impl QueueOrder {
         rollover.selected
     }
 
+    /// Preview the entry after the one just returned by `next`. Do not clone
+    /// a large queue or commit a new shuffle cycle until it is actually heard.
+    /// The caller can exclude additional recordings (e.g. the next wave item).
+    pub fn after_next(
+        &self,
+        first: usize,
+        repeat: u8,
+        mut eligible: impl FnMut(usize) -> bool,
+    ) -> Option<usize> {
+        let n = self.len();
+        if first >= n || !self.keys.info[first].valid {
+            return None;
+        }
+        if self.shuffle
+            && first != self.slot
+            && self.forward.back() == Some(&first)
+            && let Some(&next) = self.forward.iter().rev().nth(1)
+        {
+            return Some(next);
+        }
+        if let Some(i) = (self.next_manual..n).find(|&i| i != first && self.priority.has(i)) {
+            return Some(i);
+        }
+        if repeat == 2 {
+            return Some(first);
+        }
+        let mut allow = |i: usize| self.keys.info[i].manual || eligible(i);
+        if !self.shuffle {
+            return (first + 1..n)
+                .chain(0..if repeat == 1 { first + 1 } else { 0 })
+                .find(|&i| allow(i));
+        }
+        // A pending rollover consumes the first item of a *fresh* bag.
+        let rollover = self.rollover.as_ref().filter(|r| r.selected == Some(first));
+        let new_bag;
+        let current = if let Some(r) = rollover {
+            &r.bag[..]
+        } else if self.bag.is_empty() {
+            // `next` can return a manual priority slot before the first shuffle.
+            new_bag = permutation(n, self.seed);
+            &new_bag[..]
+        } else {
+            &self.bag[self.cursor..]
+        };
+        let pending = current
+            .iter()
+            .map(|&i| i as usize)
+            .find(|&i| i != first && (rollover.is_some() || !self.seen.has(i)) && allow(i));
+        if pending.is_some() || repeat != 1 {
+            return pending;
+        }
+        let seed = rollover.map_or(self.seed, |r| r.seed);
+        permutation(n, seed.wrapping_add(0x9e3779b9).max(1))
+            .into_iter()
+            .map(|i| i as usize)
+            .find(|&i| (i != first || n == 1) && allow(i))
+    }
+
     /// Reserve immediately. A pending attempt only enters Back/Forward
     /// history after the player signals successful playback via set_heard.
     pub fn select(&mut self, index: usize, direction: &str, pending: bool) {

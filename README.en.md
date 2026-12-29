@@ -8,9 +8,9 @@
 
 A native Rust music player for Windows x64. Play your files offline without an account.
 
-### [↓ Download Luma 4.0.1 for Windows](https://github.com/kyomi-ml/Luma/releases/download/v4.0.1/Luma-4.0.1-x64.msi)
+### [↓ Download Luma 4.0.2 for Windows](https://github.com/kyomi-ml/Luma/releases/download/v4.0.2/Luma-4.0.2-x64.msi)
 
-[SHA-256](https://github.com/kyomi-ml/Luma/releases/download/v4.0.1/SHA256SUMS.txt) · [What's new](docs/WHATS-NEW-401.en.md) · [Releases](https://github.com/kyomi-ml/Luma/releases) · [Русский](README.md)
+[SHA-256](https://github.com/kyomi-ml/Luma/releases/download/v4.0.2/SHA256SUMS.txt) · [What's new](docs/WHATS-NEW-402.en.md) · [Releases](https://github.com/kyomi-ml/Luma/releases) · [Русский](README.md)
 
 [![Luma 4 showing the sample library in the native Windows player](docs/media/home-400-en.png)](docs/media/home-400-en.png)
 
@@ -18,11 +18,11 @@ A native Rust music player for Windows x64. Play your files offline without an a
 
 Start with a folder of favorite albums. Queue a studio recording from Yandex Music next to the live version you keep on disk. Luma remembers your queue and playback position between sessions.
 
-**4.0.1 brings back missing Yandex Music artwork.** Saved tracks, playlist covers and the current song pick up the fix when you reopen the player. You can keep your existing library.
+**4.0.2 lets you give any track a new title and cover.** Open **About this track → Edit**. Your changes stay in your profile, even for songs from Yandex Music. You can also send your own recordings to Yandex from the same panel. [How offline playback works](docs/WHATS-NEW-402.en.md).
 
 ## Install on Windows x64
 
-1. Download the [Windows installer](https://github.com/kyomi-ml/Luma/releases/download/v4.0.1/Luma-4.0.1-x64.msi) and choose your shortcuts. By default, the installer adds Luma to the Start menu only.
+1. Download the [Windows installer](https://github.com/kyomi-ml/Luma/releases/download/v4.0.2/Luma-4.0.2-x64.msi) and choose your shortcuts. By default, the installer adds Luma to the Start menu only.
 2. Open **My files → Add folder**, review the tracks, then click a cover to play.
 3. Press **Ctrl + K** and type a song or artist. To include Yandex Music results, sign in with a code under **Settings → Account**.
 4. Choose **Customize home** to rearrange albums and playlists, hide sections and pick your starting page.
@@ -62,10 +62,10 @@ Your playlists, queue, preferences and history stay on this PC. Uploading person
 <details>
 <summary><b>Verify the MSI and check compatibility</b></summary>
 
-The installer is unsigned. From the download folder, run this command in PowerShell and compare the result with [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v4.0.1/SHA256SUMS.txt). If they differ, discard the download.
+The installer is unsigned. From the download folder, run this command in PowerShell and compare the result with [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v4.0.2/SHA256SUMS.txt). If they differ, discard the download.
 
 ```powershell
-Get-FileHash .\Luma-4.0.1-x64.msi -Algorithm SHA256
+Get-FileHash .\Luma-4.0.2-x64.msi -Algorithm SHA256
 ```
 
 Hardware rendering uses Vulkan or DirectX 12. If graphics fail, try [compatibility mode](docs/WHATS-NEW-400.en.md#graphics-and-compatibility) with `--classic`. This mode and migration of some older backgrounds require WebView2. Time stretching and reverb may sound different.

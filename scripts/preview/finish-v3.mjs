@@ -74,41 +74,6 @@ function master({ work, run }, video) {
     next++
     mix.push('[bed]')
   }
-  const bank = new Map()
-  function click(name, t, db) {
-    if (!bank.has(name)) {
-      bank.set(name, next++)
-      args.push('-i', join('public', 'sounds', name + '.mp3'))
-    }
-    const label = '[cue' + mix.length + ']'
-    graph.push(
-      '[' + bank.get(name) + ':a]aresample=48000,volume=' + db + 'dB,adelay=' + Math.round(t * 1000) + ':all=1' + label,
-    )
-    mix.push(label)
-  }
-  for (const cue of [
-    ['glass_soft', 0.39, 1],
-    ['fullscreen_enter', 1.72, -6],
-    ['glass_press', 2.16, 4],
-    ['menu_open', 6, 1],
-    ['glass_press', 6.96, 3],
-    ['glass_soft', 8.39, 3],
-    ['tab_change', 10, 3],
-    ['toggle_on', 10.61, 1],
-    ['slider_edge', 11.92, 2],
-    ['glass_soft', 12.46, 4],
-    ['tab_change', 14, 1],
-    ['glass_press', 14.71, 0],
-    ['export_file', 16.12, -2],
-    ['glass_soft', 18.02, -1],
-    ['fullscreen_exit', 19.96, -8],
-    ['maximize', 22.42, -5],
-    ['forward', 23.92, 5],
-    ['glass_soft', 25.98, 2],
-    ['success', 28.08, 0],
-  ])
-    click(...cue)
-  for (let i = 0; i < 6; i++) click('glass_soft', 4.85 + i * 0.183, -4)
   graph.push(
     mix.join('') +
       'amix=inputs=' +

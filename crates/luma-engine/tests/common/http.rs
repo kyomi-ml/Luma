@@ -16,11 +16,17 @@ enum Response {
     Login,
     Redirect,
     Retry,
+    Disconnect,
+    Expired,
+    Slow,
+    ExpireAfterDrop,
 }
 
 struct LocalMedia {
     address: std::net::SocketAddr,
     seeks: Arc<Mutex<Vec<usize>>>,
+    sizes: Arc<Mutex<Vec<Option<usize>>>>,
+    stalled: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -31,6 +37,10 @@ impl LocalMedia {
         let address = listener.local_addr().unwrap();
         let seeks = Arc::new(Mutex::new(Vec::new()));
         let requests = seeks.clone();
+        let sizes = Arc::new(Mutex::new(Vec::new()));
+        let requested_sizes = sizes.clone();
+        let stalled = Arc::new(AtomicBool::new(matches!(response, Response::Slow)));
+        let stall = stalled.clone();
         let stop = Arc::new(AtomicBool::new(false));
         let shutdown = stop.clone();
         let worker = thread::spawn(move || {
@@ -48,6 +58,7 @@ impl LocalMedia {
                     .unwrap();
                 let mut req = BufReader::new(&stream);
                 let mut offset = None;
+                let mut upper = None;
                 loop {
                     let mut line = String::new();
                     if req.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
@@ -56,16 +67,21 @@ impl LocalMedia {
                     if let Some((key, value)) = line.split_once(':')
                         && key.eq_ignore_ascii_case("range")
                     {
-                        offset = value
+                        let range = value
                             .trim()
                             .strip_prefix("bytes=")
-                            .and_then(|v| v.strip_suffix('-'))
-                            .and_then(|v| v.parse::<usize>().ok());
+                            .and_then(|v| v.split_once('-'));
+                        offset = range.and_then(|(v, _)| v.parse::<usize>().ok());
+                        upper = range.and_then(|(_, v)| v.parse::<usize>().ok());
                     }
                 }
                 let Some(offset) = offset else {
                     continue;
                 };
+                requested_sizes
+                    .lock()
+                    .unwrap()
+                    .push(upper.map(|last| last + 1 - offset));
                 let first = {
                     let mut requests = requests.lock().unwrap();
                     requests.push(offset);
@@ -80,6 +96,8 @@ impl LocalMedia {
                     Response::Login => Some("401 Unauthorized"),
                     Response::Redirect => Some("302 Found\r\nLocation: /must-not-be-followed"),
                     Response::Retry => Some("503 Service Unavailable"),
+                    Response::Expired => Some("410 Gone"),
+                    Response::ExpireAfterDrop if offset == 98_317 => Some("403 Forbidden"),
                     _ => None,
                 };
                 if let Some(status) = header {
@@ -92,7 +110,7 @@ impl LocalMedia {
                 let end = if matches!(response, Response::ShortRanges) {
                     bytes.len().min(offset + 16384)
                 } else {
-                    bytes.len()
+                    bytes.len().min(upper.map_or(bytes.len(), |last| last + 1))
                 };
                 if matches!(response, Response::NoRange) {
                     let _ = write!(
@@ -111,13 +129,31 @@ impl LocalMedia {
                         end - 1,
                         bytes.len()
                     );
-                    let _ = stream.write_all(&bytes[offset..end]);
+                    // The codec probe may inspect end tags before decoding.
+                    let sent = if offset == 0
+                        && matches!(response, Response::Disconnect | Response::ExpireAfterDrop)
+                    {
+                        98_317
+                    } else {
+                        end
+                    };
+                    if offset == 0 && !first && stall.load(Ordering::Acquire) {
+                        let _ = stream.write_all(&bytes[..65_536]);
+                        while stall.load(Ordering::Acquire) && !shutdown.load(Ordering::Acquire) {
+                            thread::sleep(Duration::from_millis(6));
+                        }
+                        let _ = stream.write_all(&bytes[65_536..sent]);
+                    } else {
+                        let _ = stream.write_all(&bytes[offset..sent]);
+                    }
                 }
             }
         });
         Self {
             address,
             seeks,
+            sizes,
+            stalled,
             stop,
             worker: Some(worker),
         }
@@ -131,6 +167,46 @@ impl LocalMedia {
             )),
         )
     }
+}
+
+#[test]
+fn background_decoder_only_reads_small_ranges_until_promotion() {
+    let media = LocalMedia::new(Response::Range);
+    let local = File::new(wav(48_000, 2, 48_000 * 4));
+    let engine = Engine::silent(48_000).unwrap();
+    engine.play(local.track(1)).unwrap();
+    started(&engine, 1);
+    engine.prepare(media.track()).unwrap();
+    until(&engine, |s| {
+        s.diagnostics.prepared_count == 1 && s.diagnostics.preload_ready
+    });
+    {
+        let sizes = media.sizes.lock().unwrap();
+        assert!(sizes.len() >= 2, "{sizes:?}");
+        assert!(sizes.iter().all(|&n| n == Some(96 * 1024)), "{sizes:?}");
+    }
+    engine.advance(1, 42).unwrap();
+    started(&engine, 42);
+    until(&engine, |s| {
+        s.playing && s.elapsed > 1.1 && s.diagnostics.read_ahead_ms > 1000
+    });
+    assert!(media.sizes.lock().unwrap().contains(&None));
+}
+
+#[test]
+fn slow_source_blocks_preloading_until_the_playing_stream_refills() {
+    let media = LocalMedia::new(Response::Slow);
+    let engine = Engine::silent(48_000).unwrap();
+    engine.play(media.track()).unwrap();
+    started(&engine, 42);
+    let weak = until(&engine, |s| {
+        s.elapsed > 0.15 && s.diagnostics.preload_pressure
+    });
+    assert!(!weak.diagnostics.preload_ready);
+    media.stalled.store(false, Ordering::Release);
+    let full = until(&engine, |s| s.playing && s.diagnostics.preload_ready);
+    assert!(!full.diagnostics.preload_pressure);
+    assert!(full.diagnostics.read_ahead_ms >= 1000);
 }
 impl Drop for LocalMedia {
     fn drop(&mut self) {
@@ -176,6 +252,7 @@ fn successful_short_ranges_are_reassembled_and_stream_only_fallback_works() {
 fn authorization_content_range_and_redirects_fail_closed() {
     for (mode, want) in [
         (Response::Login, AudioError::Login),
+        (Response::Expired, AudioError::Expired),
         (Response::WrongRange, AudioError::Corrupt),
         (Response::Redirect, AudioError::Unavailable),
     ] {
@@ -189,6 +266,48 @@ fn authorization_content_range_and_redirects_fail_closed() {
         );
         assert_eq!(media.seeks.lock().unwrap().len(), 1);
     }
+}
+
+#[test]
+fn dropped_body_resumes_at_the_next_byte_without_restarting_the_decoder() {
+    let media = LocalMedia::new(Response::Disconnect);
+    let engine = Engine::silent(48000).unwrap();
+    engine.play(media.track()).unwrap();
+    started(&engine, 42);
+    let s = until(&engine, |s| {
+        s.playing && s.elapsed > 0.72 && s.diagnostics.read_ahead_ms > 750
+    });
+    assert!(s.peak[0] > 0.);
+    let seeks = media.seeks.lock().unwrap();
+    assert_eq!(seeks.last(), Some(&98_317), "{seeks:?}");
+    assert_eq!(seeks.iter().filter(|&&n| n == 98_317).count(), 1);
+    assert!(seeks.iter().filter(|&&n| n == 0).count() <= 2);
+}
+
+#[test]
+fn expired_media_url_after_a_drop_is_not_treated_as_end_of_track() {
+    let media = LocalMedia::new(Response::ExpireAfterDrop);
+    let engine = Engine::silent(48_000).unwrap();
+    engine.play(media.track()).unwrap();
+    started(&engine, 42);
+    let result = event(&engine, |e| {
+        matches!(
+            e,
+            Event::Failed { .. } | Event::Ended { .. } | Event::Retrying { .. }
+        )
+    });
+    assert!(
+        matches!(
+            result,
+            Event::Failed {
+                serial: 42,
+                error: AudioError::Login
+            }
+        ),
+        "{result:?}"
+    );
+    let seeks = media.seeks.lock().unwrap();
+    assert_eq!(seeks.iter().filter(|&&n| n == 98_317).count(), 1);
 }
 
 #[test]

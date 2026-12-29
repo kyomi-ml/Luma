@@ -307,12 +307,10 @@ impl Luma {
                 .clone()
         };
         if let Some(slot) = slot
-            && button(
+            && crate::files::track_row(
                 ui,
                 "Trash2",
                 local("Убрать из плейлиста", "Remove from playlist"),
-                false,
-                true,
             )
         {
             let id = self.nav.target.clone();
@@ -321,14 +319,8 @@ impl Luma {
             }
             return;
         }
-        ui.separator();
-        if button(
-            ui,
-            "Plus",
-            local("Новый плейлист", "New playlist"),
-            false,
-            true,
-        ) {
+        if crate::files::track_row(ui, "Plus", local("Новый плейлист", "New playlist"))
+        {
             let source = get(self);
             self.new_playlist();
             self.temp["attachTrack"] = source;

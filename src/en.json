@@ -47,7 +47,6 @@
   "Недавние запросы": "Recent searches",
   "Очистить историю поиска": "Clear search history",
   "Удалить запрос": "Remove search",
-  "Все команды": "All commands",
   "Действия": "Actions",
   "Открыть текст": "Open lyrics",
   "Открыть очередь": "Open queue",
@@ -284,7 +283,6 @@
   "Графит": "Graphite",
   "Громко": "Too loud",
   "Громкость": "Volume",
-  "Громкость звуков": "Sound volume",
   "Громкость плеера": "Player volume",
   "Гц": "Hz",
   "Далее": "Next",
@@ -387,8 +385,6 @@
   "Запущен": "Running",
   "Звук": "Sound",
   "Звук и настройки": "Sound and settings",
-  "Звуки интерфейса": "Interface sounds",
-  "Звуки Luma": "Luma sounds",
   "Здесь появятся прослушанные треки.": "Tracks you listen to will appear here.",
   "Играет": "Playing",
   "Играть": "Play",
@@ -1326,6 +1322,6 @@
   "Для пропуска тишины плеер анализирует всю запись. Это требует дополнительной памяти и трафика.": "Skipping silence analyzes the full track. This uses additional memory and bandwidth.",
   "В экономичном режиме фон и волна на главной замирают через четыре секунды без действий. В свёрнутом окне анимации приостанавливаются.": "Power saving pauses the background and Home wave after four seconds of inactivity. Animations pause when minimized.",
   "яндекс войти профиль приватный": "yandex sign in profile private",
-  "прозрачность анимация фон обложки трей звуки виджеты расширения главная json язык русский английский": "transparency animation background covers tray sounds widgets extensions home json language russian english",
+  "прозрачность анимация фон обложки трей виджеты расширения главная json язык русский английский": "transparency animation background covers tray widgets extensions home json language russian english",
   "кэш обновления автообновление скачать установить версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub": "cache updates automatic download install version app export import backup restore MSI GitHub"
 }

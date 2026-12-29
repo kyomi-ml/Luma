@@ -7,7 +7,7 @@ import * as icons from 'lucide-react'
 import { chromium } from 'playwright-core'
 import { readFile, readdir, writeFile, copyFile, mkdir } from 'node:fs/promises'
 
-const requested = new Set(('ArrowRight ArrowDownUp BookOpen CirclePlus Clock4 Compass Disc3 FileMusic Heart Headphones History List ListFilter ListMusic Lock LockOpen Maximize Menu MessageCircle Minimize2 Monitor Music Music2 PanelLeft PanelRight Pause Play Repeat RotateCw Save Search Settings Settings2 SlidersHorizontal SlidersVertical Smartphone Star Sun Timer UserRound Volume Volume1 Volume2 VolumeX X ZoomIn HeartFill PlayFill PauseFill SkipBackFill SkipForwardFill SquareFill').split(' '))
+const requested = new Set(('ArrowRight ArrowDownUp BookOpen ChevronUp Folder CirclePlus Clock4 Compass Disc3 FileMusic Heart Headphones History List ListFilter ListMusic Lock LockOpen Maximize Menu MessageCircle Minimize2 Monitor Music Music2 PanelLeft PanelRight Pause Play Repeat RotateCw Save Search Settings Settings2 SlidersHorizontal SlidersVertical Smartphone Star Sun Timer UserRound Volume Volume1 Volume2 VolumeX X ZoomIn HeartFill PlayFill PauseFill SkipBackFill SkipForwardFill SquareFill').split(' '))
 for (const file of (await readdir('src')).filter(x => x.endsWith('.jsx'))) {
   const jsx = await readFile('src/' + file, 'utf8')
   for (const [, symbols] of jsx.matchAll(/import\s*\{([^}]+)\}\s*from .lucide-react./gs)) {
@@ -19,7 +19,7 @@ const root = 'crates/luma-ui/assets/'
 await mkdir(root, { recursive: true })
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSERS_PATH ? undefined : 'chrome', headless: true, args: ['--disable-background-networking'] })
 try {
-  for (const size of [16, 36]) {
+  for (const size of [16, 24, 36, 64]) {
     const cells = names.map(name => {
       const icon = icons[name.replace(/Fill$/, '')]
       if (!icon) throw Error(name)
