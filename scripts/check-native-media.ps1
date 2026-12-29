@@ -68,6 +68,17 @@ function Test-LumaMediaSnapshot($Expected, $View, [string] $Baseline) {
     return !$Baseline -or $View.Cover -ceq $Baseline
 }
 
+function Read-LumaStageLog([string] $File) {
+    # Rust owns one writer for the duration of the entire run. ReadAllText
+    # opens with FileShare.Read and conflicts with that handle on Windows.
+    $stream = [IO.File]::Open($File, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+        try { return $reader.ReadToEnd() }
+        finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
 function ConvertFrom-LumaStage([string] $Text, [int] $Index) {
     # Never parse the last, potentially incomplete write.
     $lines = @($Text -split "\x0a")
@@ -130,6 +141,26 @@ function Invoke-LumaMediaFixtures {
         $step = ConvertFrom-LumaStage $record $i
         if ($step.stage -cne $name) { throw 'Did not read the completed stage.' }
     }
+    # Reproduce the exact sharing mode of a live writer, including an
+    # incomplete last line that must not be accepted as a completed stage.
+    $file = [IO.Path]::GetTempFileName()
+    try {
+        $writer = [IO.File]::Open($file, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+        try {
+            $data = [Text.Encoding]::UTF8.GetBytes($record)
+            $writer.Write($data, 0, $data.Length - 1)
+            $writer.Flush()
+            $index = $script:Steps.Count - 1
+            if ($null -ne (ConvertFrom-LumaStage (Read-LumaStageLog $file) $index)) {
+                throw 'Partial write accepted while the log was open.'
+            }
+            $writer.WriteByte(10)
+            $writer.Flush()
+            if ((ConvertFrom-LumaStage (Read-LumaStageLog $file) $index).stage -cne $script:Steps[$index]) {
+                throw 'Did not read the last stage while the log was open.'
+            }
+        } finally { $writer.Dispose() }
+    } finally { Remove-Item -LiteralPath $file -Force }
     Assert-LumaSessionOwner 0 ''
     Assert-LumaSessionOwner 1 'Luma'
     foreach ($case in @(@(2, 'Luma'), @(1, 'Luma WebView2'), @(1, 'other'))) {
@@ -235,7 +266,7 @@ function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index) {
         if ($Player.HasExited) { throw "The QA process exited before $name." }
         $session = Get-LumaSession
         if (!$mark -and [IO.File]::Exists($script:Record)) {
-            $mark = ConvertFrom-LumaStage ([IO.File]::ReadAllText($script:Record)) $Index
+            $mark = ConvertFrom-LumaStage (Read-LumaStageLog $script:Record) $Index
             if ($mark) {
                 if ($Index -eq 0 -and $null -eq $script:TransportAvailable) {
                     $script:TransportAvailable = $mark.smtc
