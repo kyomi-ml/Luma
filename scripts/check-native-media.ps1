@@ -56,16 +56,48 @@ function Assert-LumaSessionOwner([int] $Count, [string] $Application) {
     }
 }
 
+function Get-LumaMediaMismatch($Expected, $View, [string] $Baseline) {
+    # Only emit fixed field names, recognized transport states and numeric
+    # timeline values. Never log text, identifiers, paths or artwork hashes.
+    $issues = [Collections.Generic.List[string]]::new()
+    if (!$View.Current) { $issues.Add('not-current') }
+    if ($View.Status -cne $Expected.Status) {
+        $actual = if ($View.Status -cin @('Closed','Opened','Changing','Stopped','Playing','Paused')) {
+            $View.Status
+        } else { 'unknown' }
+        $issues.Add("status=$actual")
+    }
+    foreach ($field in @('Title','Artist','Album')) {
+        if ($View.$field -cne $Expected.$field) {
+            $kind = if ([string]::IsNullOrEmpty($View.$field)) { 'empty' } else { 'different' }
+            $issues.Add("$field=$kind")
+        }
+    }
+    foreach ($field in @('PlayEnabled','PauseEnabled','PreviousEnabled','NextEnabled')) {
+        if (!$View.$field) { $issues.Add("$field=false") }
+    }
+    if ($null -eq $View.Duration -or [double]::IsNaN($View.Duration) -or
+        $View.Duration -lt 59.5 -or $View.Duration -gt 60.5) {
+        $issues.Add('duration=' + [Math]::Round([double]$View.Duration,3))
+    }
+    if ($Expected.Status -ceq 'Paused' -and ($null -eq $View.Position -or
+        [double]::IsNaN($View.Position) -or [Math]::Abs($View.Position - 20.0) -gt 1.0)) {
+        $issues.Add('position=' + [Math]::Round([double]$View.Position,3))
+    }
+    if ($Expected.Private) {
+        if (![string]::IsNullOrEmpty($View.Cover)) { $issues.Add('cover=private-leak') }
+    } elseif ([string]::IsNullOrEmpty($View.Cover)) {
+        $issues.Add('cover=missing')
+    } elseif ($View.Cover -cnotmatch '^[A-Za-z0-9+/]{43}=$') {
+        $issues.Add('cover=invalid')
+    } elseif ($Baseline -and $View.Cover -cne $Baseline) {
+        $issues.Add('cover=changed')
+    }
+    return ($issues -join ',')
+}
+
 function Test-LumaMediaSnapshot($Expected, $View, [string] $Baseline) {
-    if (!$View.Current -or $View.Status -cne $Expected.Status -or
-        $View.Title -cne $Expected.Title -or $View.Artist -cne $Expected.Artist -or
-        $View.Album -cne $Expected.Album -or !$View.PlayEnabled -or !$View.PauseEnabled -or
-        !$View.NextEnabled -or !$View.PreviousEnabled) { return $false }
-    if ($View.Duration -lt 59.5 -or $View.Duration -gt 60.5) { return $false }
-    if ($Expected.Status -ceq 'Paused' -and [Math]::Abs($View.Position - 20.0) -gt 1.0) { return $false }
-    if ($Expected.Private) { return [string]::IsNullOrEmpty($View.Cover) }
-    if ($View.Cover -cnotmatch '^[A-Za-z0-9+/]{43}=$') { return $false }
-    return !$Baseline -or $View.Cover -ceq $Baseline
+    return [string]::IsNullOrEmpty((Get-LumaMediaMismatch $Expected $View $Baseline))
 }
 
 function Read-LumaStageLog([string] $File) {
@@ -117,6 +149,21 @@ function Invoke-LumaMediaFixtures {
         }
         if ($expected.Private) { $view.Cover = '' }
         if (!(Test-LumaMediaSnapshot $expected $view $baseline)) { throw "Fixture did not validate at $name." }
+        $badView = $view.PSObject.Copy()
+        $badView.Title = 'synthetic-only'
+        $badView.Artist = 'synthetic-only'
+        $badView.Album = 'synthetic-only'
+        $badView.Status = 'synthetic-only'
+        $badView.Duration = 0
+        $badView.Cover = 'synthetic-only'
+        foreach ($control in @('PlayEnabled','PauseEnabled','PreviousEnabled','NextEnabled')) {
+            $badView.$control = $false
+        }
+        $issues = Get-LumaMediaMismatch $expected $badView $baseline
+        $coverIssue = if ($expected.Private) { 'private-leak' } else { 'invalid' }
+        if ($issues -cne "status=unknown,Title=different,Artist=different,Album=different,PlayEnabled=false,PauseEnabled=false,PreviousEnabled=false,NextEnabled=false,duration=0,cover=$coverIssue") {
+            throw 'The SMTC mismatch diagnostic leaked data or omitted a failing field.'
+        }
         $view.Cover = [Convert]::ToBase64String([byte[]](1..32))
         if (Test-LumaMediaSnapshot $expected $view $baseline) { throw 'Accepted stale artwork.' }
         $view.Cover = if ($expected.Private) { '' } else { $baseline }
@@ -234,11 +281,18 @@ function Get-LumaCoverHash($Thumbnail) {
 }
 
 function Get-LumaSnapshot($Session, [bool] $Private) {
+    $script:ReaderWaitingFor = 'current Windows media session'
     $current = $script:Manager.GetCurrentSession()
     if (!$current -or $current.SourceAppUserModelId -cne $Session.SourceAppUserModelId) { return }
+    $script:ReaderWaitingFor = 'playback information'
     $info = $Session.GetPlaybackInfo()
+    if (!$info) { return }
+    $script:ReaderWaitingFor = 'transport controls'
+    if (!$info.Controls) { return }
+    $script:ReaderWaitingFor = 'timeline properties'
     $time = $Session.GetTimelineProperties()
-    if (!$info -or !$time -or !$info.Controls) { return }
+    if (!$time) { return }
+    $script:ReaderWaitingFor = 'media properties'
     $media = Read-LumaAsyncResult ($Session.TryGetMediaPropertiesAsync()) $script:MediaType
     if (!$media) { return }
     $cover = ''
@@ -262,6 +316,8 @@ function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index) {
     $expected = Get-LumaExpectedMedia $name
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $reason = 'host marker'
+    $lastMismatch = 'none'
+    $reads = 0
     do {
         if ($Player.HasExited) { throw "The QA process exited before $name." }
         $session = Get-LumaSession
@@ -286,10 +342,13 @@ function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index) {
                 $valid = $true
             } elseif ($session) {
                 $view = Get-LumaSnapshot $session $expected.Private
-                $reason = 'current Windows media session'
+                $reason = $script:ReaderWaitingFor
                 if ($view) {
-                    $reason = 'metadata, controls, timeline or artwork'
-                    $valid = Test-LumaMediaSnapshot $expected $view $script:CoverHash
+                    $reads++
+                    $mismatch = Get-LumaMediaMismatch $expected $view $script:CoverHash
+                    $valid = [string]::IsNullOrEmpty($mismatch)
+                    if (!$valid) { $lastMismatch = $mismatch }
+                    $reason = 'three consecutive matching snapshots'
                     if ($valid -and !$script:CoverHash) { $script:CoverHash = $view.Cover }
                 }
             }
@@ -301,7 +360,7 @@ function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index) {
         }
         Start-Sleep -Milliseconds 120
     } while ($clock.Elapsed.TotalSeconds -lt 8)
-    throw "Timeout at $name waiting for $reason."
+    throw "Timeout at $name waiting for $reason. Reads=$reads stable=$stable mismatches=$lastMismatch."
 }
 
 function Invoke-LumaRun([int] $Round) {
