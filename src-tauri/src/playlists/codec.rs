@@ -59,7 +59,9 @@ pub(super) fn format(path: &Path) -> Parsed<String> {
 fn audio(value: &Value) -> Option<PathBuf> {
     let path = local(Path::new(value.as_str()?))?;
     match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "mp3" | "m4a" | "aac" | "wav" | "ogg" | "opus" | "flac" | "webm" => Some(path),
+        "mp3" | "m4a" | "aac" | "wav" | "ogg" | "opus" | "flac" | "webm" | "aif" | "aiff" => {
+            Some(path)
+        }
         _ => None,
     }
 }

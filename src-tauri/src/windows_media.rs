@@ -155,7 +155,7 @@ impl Snapshot {
 // SMTC can call from any apartment. Copy only the command and its numeric
 // occurrence identifiers across the WebView boundary. Never hold a lock while emitting.
 struct Events {
-    app: AppHandle,
+    notify: luma_runtime::Notify,
     target: Mutex<(Snapshot, u64)>,
 }
 impl Events {
@@ -176,7 +176,7 @@ impl Events {
             json!({"epoch":target.0.epoch,"serial":target.0.serial,"sequence":target.1,
                 "action":action,"position":position})
         };
-        send(&self.app, "media-control", message);
+        (self.notify)("media-control", message);
     }
 }
 
@@ -271,13 +271,17 @@ unsafe extern "system" fn taskbar_proc(
 // taskbar button can be created. Neither feature is required to start audio.
 pub fn install(window: &WebviewWindow) {
     let Ok(hwnd) = window.hwnd() else { return };
-    // SAFETY: Tauri setup runs on this HWND's owner thread. The subclass
+    let app = window.app_handle().clone();
+    install_native(hwnd, Arc::new(move |event, data| send(&app, event, data)));
+}
+pub fn install_native(hwnd: HWND, notify: luma_runtime::Notify) {
+    // SAFETY: Both initializers run on the HWND owner thread. The subclass
     // stores no pointers into Rust data and removes itself on WM_NCDESTROY.
     if unsafe { SetWindowSubclass(hwnd.0, Some(taskbar_proc), SUBCLASS, 0) } == 0 {
         return;
     }
     let events = Arc::new(Events {
-        app: window.app_handle().clone(),
+        notify,
         target: Mutex::new((Snapshot::default(), 0)),
     });
     let controls = smtc::Controls::open(hwnd, &events);
@@ -369,4 +373,48 @@ pub async fn art(window: &WebviewWindow, value: Value) -> Reply {
         )
     })
     .await
+}
+
+/// Called on the native window thread. A profile change invalidates every
+/// outstanding artwork request and all controls from the previous profile.
+pub fn sync_native(data: Value) -> Value {
+    let Some(next) = Snapshot::parse(data) else {
+        return Value::Null;
+    };
+    SESSION.with(|slot| {
+        let Ok(mut state) = slot.try_borrow_mut() else {
+            return Value::Null;
+        };
+        let Some(session) = state.as_mut() else {
+            return Value::Null;
+        };
+        if next.epoch > session.last.epoch {
+            session.replace(Snapshot {
+                epoch: next.epoch,
+                private: true,
+                rate: 1.0,
+                ..Default::default()
+            });
+        }
+        if session.last.accepts(&next) {
+            session.replace(next)
+        } else {
+            Value::Null
+        }
+    })
+}
+pub type Thumbnail = windows::Storage::Streams::RandomAccessStreamReference;
+pub async fn thumbnail(data: &[u8]) -> Option<Thumbnail> {
+    smtc::from_png(data).await
+}
+pub fn native_art(epoch: u64, serial: u64, thumb: &Thumbnail) {
+    SESSION.with(|slot| {
+        if let Ok(state) = slot.try_borrow()
+            && let Some(s) = state.as_ref()
+            && s.last.accepts_art(epoch, serial)
+            && let Some(c) = s.controls.as_ref().filter(|s| s.active)
+        {
+            let _ = c.art(thumb);
+        }
+    });
 }

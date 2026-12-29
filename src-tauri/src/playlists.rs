@@ -1,13 +1,13 @@
 //! Only the native picker supplies paths. The WebView sees media keys, the selected stem and counts.
 #[path = "playlists/codec.rs"]
 mod codec;
-use super::{Reply, database};
+use super::Reply;
+use super::desktop::Desktop;
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{Manager, WebviewWindow};
 
 fn read(path: &Path, bindings: &Value) -> Reply {
     let bad = "Выберите обычный файл плейлиста до 8 МиБ.";
@@ -44,12 +44,12 @@ pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-pub async fn run(window: &WebviewWindow, export: bool, mut request: Value) -> Reply {
+pub async fn run(window: Desktop<'_>, export: bool, mut request: Value) -> Reply {
     let data = request
         .get_mut("value")
         .map(Value::take)
         .unwrap_or_default();
-    let dialog = rfd::AsyncFileDialog::new().set_parent(window);
+    let dialog = window.dialog();
     let selected = if export {
         let format = match data["format"].as_str() {
             Some(ext @ ("m3u8" | "m3u" | "xspf")) => ext,
@@ -80,13 +80,10 @@ pub async fn run(window: &WebviewWindow, export: bool, mut request: Value) -> Re
     if export && data["format"] != extension {
         return Err("Расширение файла должно совпадать с выбранным форматом.".into());
     }
-    let bindings = database(
-        window.app_handle(),
-        "playlistBindings",
-        json!({"epoch": request["epoch"]}),
-    )
-    .await?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let bindings = window
+        .db("playlistBindings", json!({"epoch": request["epoch"]}))
+        .await?;
+    tokio::task::spawn_blocking(move || {
         if !export {
             return read(&path, &bindings);
         }

@@ -1,5 +1,5 @@
 {
- "productName":"Luma","version":"3.4.0","identifier":"music.kyomi.nosociety",
+ "productName":"Luma","version":"4.0.0","identifier":"music.kyomi.nosociety",
  "build":{"frontendDist":"../dist"},
  "app":{"withGlobalTauri":true,"windows":[],"security":{"csp":null}},
  "bundle":{"active":false,"icon":["../public/icon.ico","../public/icon.png"]}

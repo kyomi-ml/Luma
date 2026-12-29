@@ -78,7 +78,7 @@ class Editions(unittest.TestCase):
             verify(self.light, False)
 
     def test_stale_workers_and_assets_do_not_enter_payload(self):
-        for name in ("infer.cjs", "models/old.onnx", "models/tokenizer.json", "node_modules/unused/worker.node"):
+        for name in ("node.exe", "service.cjs", "dpapi.node", "infer.cjs", "models/old.onnx", "models/tokenizer.json", "node_modules/unused/worker.node"):
             put(pack.ROOT / name, b"stale")
         pack.build("light")
         verify(self.light, False)

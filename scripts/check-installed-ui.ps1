@@ -11,6 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+. (Join-Path $PSScriptRoot 'test-player-window.ps1')
 $root = Join-Path (Split-Path -Parent $PSScriptRoot) ".cache/v05/qa-$Profile"
 $data = Join-Path $root 'nosociety-music'
 if (Get-Process noctlume -ErrorAction Ignore) { throw 'Close existing players before testing.' }
@@ -25,9 +26,8 @@ $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root 'web'
 $runtime = (Join-Path $data "runtime/$Version-")
 $player = $null
 function Get-PlayerWindow {
-    # Process caches MainWindowHandle. A 16 px helper may exist before the player is ready.
     $player.Refresh()
-    $handle = $player.MainWindowHandle
+    $handle = [LumaTestWindow]::Find($player.Id)
     if ($handle -eq [IntPtr]::Zero) { return }
     try {
         $window = [AutomationElement]::FromHandle($handle)
@@ -126,7 +126,7 @@ try {
 } finally {
     if ($player -and !$player.HasExited) {
         $player.Refresh()
-        [void]$player.CloseMainWindow()
+        [void][LumaTestWindow]::Close($player.Id)
         if (!$player.WaitForExit(20000)) { throw 'Test player did not close normally.' }
     }
 }

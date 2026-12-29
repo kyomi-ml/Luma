@@ -1,6 +1,7 @@
 //! Exports only verified recordings added by the active profile. No path or
 //! encoded data crosses the WebView boundary, including the save destination.
-use super::{Reply, database};
+use super::Reply;
+use super::desktop::Desktop;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -8,7 +9,6 @@ use std::io::{self, Read, Seek, Write};
 use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{Manager, WebviewWindow};
 
 #[path = "media_tags.rs"]
 mod tags;
@@ -20,8 +20,8 @@ const EXISTS: &str = "Выберите новое имя. Плеер не пер
 const SAVE: &str = "Не удалось записать файл. Проверьте доступ и свободное место.";
 const FORMAT_COPY: &str = "Выберите свою запись в формате MP3, FLAC или WAV PCM.";
 
-pub async fn run(window: &WebviewWindow, req: Value) -> Reply {
-    let source = database(window.app_handle(), "ownedRecording", req.clone()).await?;
+pub async fn run(window: Desktop<'_>, req: Value) -> Reply {
+    let source = window.db("ownedRecording", req.clone()).await?;
     let ext = Path::new(source["path"].as_str().ok_or(BAD_SOURCE)?)
         .extension()
         .and_then(|x| x.to_str())
@@ -30,8 +30,8 @@ pub async fn run(window: &WebviewWindow, req: Value) -> Reply {
     if !matches!(ext.as_str(), "wav" | "flac" | "mp3") {
         return Err(FORMAT_COPY.into());
     }
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_parent(window)
+    let Some(file) = window
+        .dialog()
         .add_filter(ext.to_uppercase(), &[ext.as_str()])
         .set_file_name(format!("Luma-copy.{ext}"))
         .save_file()
@@ -47,10 +47,10 @@ pub async fn run(window: &WebviewWindow, req: Value) -> Reply {
         return Err("Расширение файла должно совпадать с выбранным форматом.".into());
     }
     // The profile, tags or library may have changed while the picker was open.
-    if database(window.app_handle(), "ownedRecording", req.clone()).await? != source {
+    if window.db("ownedRecording", req.clone()).await? != source {
         return Err(BAD_SOURCE.into());
     }
-    tauri::async_runtime::spawn_blocking(move || export(&source, &dest, &ext))
+    tokio::task::spawn_blocking(move || export(&source, &dest, &ext))
         .await
         .map_err(|_| SAVE)?
 }

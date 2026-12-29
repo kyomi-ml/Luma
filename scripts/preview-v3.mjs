@@ -20,7 +20,7 @@ for (const name of ['', 'shots', 'board']) mkdirSync(join(work, name), { recursi
 const config = { work, version, ffmpeg, run, step }
 if (step('capture') || step('board') || step('render')) {
   const browser = await chromium.launch({
-    channel: 'chrome',
+    channel: process.env.PLAYWRIGHT_BROWSERS_PATH ? undefined : 'chrome',
     headless: true,
     args: ['--mute-audio', '--disable-background-networking', '--autoplay-policy=no-user-gesture-required'],
   })

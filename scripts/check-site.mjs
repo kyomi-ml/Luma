@@ -60,7 +60,7 @@ async function checkPage(page, width, language) {
     await page.locator('.local').innerText(),
     english ? /library stays on this PC/ : /хранится на этом ПК/,
   )
-  assert.match(await page.locator('.requirements').innerText(), /Windows x64.*WebView2/)
+  assert.match(await page.locator('.requirements').innerText(), /Windows x64.*Vulkan.*DirectX 12/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
   const targets = await page.locator('header a:visible, .language, .links a, .primary, .watch:visible').evaluateAll((links) =>
     links.map((link) => {
@@ -107,6 +107,7 @@ async function checkPage(page, width, language) {
   assert.equal(await page.locator('.eyebrow').innerText(), 'Windows x64 · ' + version)
   const migration = await page.locator('details').first().textContent()
   assert(migration.includes('Luma ' + version))
+  assert.match(migration, /Rust/)
   assert.match(migration, english
     ? /current lyric line in Discord and Smooth.*Settings → Integrations.*artist field for all Windows media widgets/
     : /текущую строку песни в Discord и Smooth.*Настройки → Интеграции.*поле исполнителя во всех медиавиджетах Windows/)
@@ -141,7 +142,7 @@ async function checkPage(page, width, language) {
   }
 }
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSERS_PATH ? undefined : 'chrome', headless: true, args: ['--mute-audio'] })
 try {
   const page = await browser.newPage({ serviceWorkers: 'block' })
   page.setDefaultTimeout(15000)

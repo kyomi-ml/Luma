@@ -128,7 +128,7 @@ fn change(data: Option<Value>, tray: bool) -> Reply {
     }))
 }
 pub async fn call(data: Option<Value>, tray: bool) -> Reply {
-    tauri::async_runtime::spawn_blocking(move || change(data, tray))
+    tokio::task::spawn_blocking(move || change(data, tray))
         .await
         .map_err(|_| FAILED)?
 }

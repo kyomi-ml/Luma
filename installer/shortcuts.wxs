@@ -54,7 +54,7 @@
           <Publish Event="SpawnDialog" Value="NoctlumeLicenseDlg" />
         </Control>
         <Control Id="Requirement" Type="Text" X="18" Y="219" Width="334" Height="12" Hidden="yes" ShowCondition="NOT WIX_UPGRADE_DETECTED"
-                 Text="{\NoctlumeSmall}Для запуска нужен Microsoft Edge WebView2." />
+                 Text="{\NoctlumeSmall}Графика плеера · Vulkan или DirectX 12." />
         <Control Id="ClosePlayer" Type="Text" X="18" Y="219" Width="334" Height="12" Hidden="yes" ShowCondition="WIX_UPGRADE_DETECTED"
                  Text="{\NoctlumeSmall}Перед обновлением закройте плеер, в том числе в области уведомлений." />
         <Control Id="Footer" Type="Line" X="0" Y="234" Width="370" Height="0" />

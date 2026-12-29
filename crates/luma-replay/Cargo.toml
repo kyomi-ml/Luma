@@ -1,0 +1,14 @@
+[package]
+name = "luma-replay"
+version = "4.0.0"
+license = "GPL-3.0-only"
+edition = "2024"
+
+[dependencies]
+ab_glyph = "0.2"
+chrono = {version="0.4",default-features=false,features=["clock","std"]}
+image = {version="0.25",default-features=false,features=["png"]}
+luma-discovery = {path="../luma-discovery"}
+serde_json = "1"
+unicode-normalization = "0.1"
+regex = "1"

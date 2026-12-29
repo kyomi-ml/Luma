@@ -1,7 +1,7 @@
 //! User-initiated exports. The renderer chooses the type, never a path or a command.
+use super::desktop::Desktop;
 use super::{Reply, playlists};
 use serde_json::{Value, json};
-use tauri::WebviewWindow;
 
 fn document(kind: &str) -> Option<(&'static str, &'static str, usize)> {
     let mib = 1024 * 1024;
@@ -12,13 +12,16 @@ fn document(kind: &str) -> Option<(&'static str, &'static str, usize)> {
         "stats" => ("Luma-replay", "csv", 8 * mib),
         "lastfm" => ("Luma-lastfm", "csv", 2 * mib),
         "listenbrainz" => ("Luma-listenbrainz", "json", 2 * mib),
+        "performance" => ("Luma-performance", "json", 2 * mib),
         "diagnostics" => ("Luma-diagnostics", "txt", mib),
+        "home" => ("Luma-home", "json", 64 * 1024),
+        "settings" => ("Luma-settings", "json", 1024 * 1024),
         "theme" => ("Luma-appearance", "json", 64 * 1024),
         _ => return None,
     })
 }
 
-pub async fn save(window: &WebviewWindow, request: Value) -> Reply {
+pub async fn save(window: Desktop<'_>, request: Value) -> Reply {
     let (name, ext, limit) = document(request["kind"].as_str().unwrap_or_default())
         .ok_or("Выберите формат документа.")?;
     let text = request["text"]
@@ -27,8 +30,8 @@ pub async fn save(window: &WebviewWindow, request: Value) -> Reply {
     if text.is_empty() || text.len() > limit || text.contains('\0') {
         return Err("Проверьте размер и содержимое документа.".into());
     }
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_parent(window)
+    let Some(file) = window
+        .dialog()
         .add_filter(ext.to_ascii_uppercase(), &[ext])
         .set_file_name(format!("{name}.{ext}"))
         .save_file()
@@ -43,7 +46,7 @@ pub async fn save(window: &WebviewWindow, request: Value) -> Reply {
     {
         return Err("Расширение файла должно совпадать с выбранным форматом.".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         playlists::write(
             &path,
             request["text"].as_str().unwrap_or_default().as_bytes(),

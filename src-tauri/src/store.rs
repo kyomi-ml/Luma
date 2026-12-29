@@ -236,12 +236,15 @@ fn save_playback(c: &Connection, slot: i64, point: &Value) -> Result<()> {
 }
 fn apply(c: &Connection, state: &Value) -> Result<()> {
     let fields = state.as_object().ok_or("invalid patch")?;
+    apply_fields(c, &fields.iter().map(|(k, v)| (k.as_str(), v)).collect())
+}
+fn apply_fields(c: &Connection, fields: &std::collections::BTreeMap<&str, &Value>) -> Result<()> {
     let mut prune = false;
-    if state["clearListening"] == true {
+    if fields.get("clearListening").is_some_and(|v| **v == true) {
         c.execute("DELETE FROM play_events", [])?;
     }
-    for (key, value) in fields {
-        match key.as_str() {
+    for (&key, &value) in fields {
+        match key {
             "lists" => {
                 c.execute("DELETE FROM collections WHERE name LIKE 'list:%'", [])?;
                 for (n, item) in value
@@ -250,9 +253,14 @@ fn apply(c: &Connection, state: &Value) -> Result<()> {
                     .iter()
                     .enumerate()
                 {
-                    let mut meta = item.as_object().ok_or("invalid list")?.clone();
-                    let items = meta.remove("tracks").ok_or("invalid list")?;
-                    replace_rows(c, &format!("list:{n:012}"), &Value::Object(meta), &items)?;
+                    let obj = item.as_object().ok_or("invalid list")?;
+                    let items = obj.get("tracks").ok_or("invalid list")?;
+                    let meta = obj
+                        .iter()
+                        .filter(|(k, _)| k.as_str() != "tracks")
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect();
+                    replace_rows(c, &format!("list:{n:012}"), &Value::Object(meta), items)?;
                 }
                 prune = true;
             }
@@ -289,8 +297,15 @@ fn apply(c: &Connection, state: &Value) -> Result<()> {
         .iter()
         .any(|k| fields.contains_key(*k))
     {
-        let slot = state["position"].as_u64().ok_or("missing position")?;
-        save_playback(c, i64::try_from(slot)?, &state["resume"])?;
+        let slot = fields
+            .get("position")
+            .and_then(|v| v.as_u64())
+            .ok_or("missing position")?;
+        save_playback(
+            c,
+            i64::try_from(slot)?,
+            fields.get("resume").copied().unwrap_or(&Value::Null),
+        )?;
     }
     if prune {
         c.execute(

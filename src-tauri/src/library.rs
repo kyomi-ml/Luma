@@ -1,10 +1,8 @@
 //! Only the native picker may choose a new root. Private work descriptors
-//! stay on the Rust/Node side of the bridge, including after a restart.
+//! stay on the service side of the bridge, including after a restart.
 use super::*;
 
-pub(super) async fn run(window: &WebviewWindow, name: &str, mut req: Value) -> Reply {
-    let app = window.app_handle();
-    let service = app.state::<Service>();
+pub(super) async fn run(window: Desktop<'_>, name: &str, mut req: Value) -> Reply {
     let mut args = json!({"epoch":req["epoch"],"id":req["id"]});
     match name {
         "libraryChoose" => {
@@ -17,26 +15,21 @@ pub(super) async fn run(window: &WebviewWindow, name: &str, mut req: Value) -> R
             } else {
                 "Добавить папку"
             };
-            let Some(folder) = rfd::AsyncFileDialog::new()
-                .set_title(title)
-                .set_parent(window)
-                .pick_folder()
-                .await
-            else {
+            let Some(folder) = window.dialog().set_title(title).pick_folder().await else {
                 return Ok(Value::Null);
             };
             args["root"] = json!(folder.path().to_str().ok_or("Путь к папке недоступен")?);
             args["mode"] = json!(mode);
-            database(app, "libraryBegin", args).await
+            window.db("libraryBegin", args).await
         }
-        "libraryStatus" => database(app, name, args).await,
+        "libraryStatus" => window.db(name, args).await,
         "libraryCancel" | "libraryPause" => {
             args["paused"] = json!(req["paused"] == true);
             let stop = name == "libraryCancel" || args["paused"] == true;
             let id = args["id"].clone();
-            let result = database(app, name, args).await?;
+            let result = window.db(name, args).await?;
             if stop {
-                let _ = service.request("__cancelFolder", json!([id])).await;
+                let _ = window.request("__cancelFolder", json!([id])).await;
             }
             Ok(result)
         }
@@ -44,7 +37,7 @@ pub(super) async fn run(window: &WebviewWindow, name: &str, mut req: Value) -> R
             if name == "libraryApply" {
                 args["allow"] = req["allow"].take()
             }
-            let mut work = database(app, "libraryWork", args.clone()).await?;
+            let mut work = window.db("libraryWork", args.clone()).await?;
             let stage = work["stage"].take();
             if (stage == "review") != (name == "libraryApply") {
                 return Err("Проверка уже перешла к другому этапу.".into());
@@ -59,31 +52,30 @@ pub(super) async fn run(window: &WebviewWindow, name: &str, mut req: Value) -> R
                 let limit = if work["mode"] == "repair" { 24 } else { 512 };
                 for (i, batch) in rows.chunks(limit).enumerate() {
                     work["proposed"] = json!(batch);
-                    service.request("__folder", json!(["check", work])).await?;
+                    window.request("__folder", json!(["check", work])).await?;
                     if rows.len() > limit {
-                        send(
-                            app,
+                        window.notify(
                             "folder-checked",
                             json!({"id":args["id"], "done":i*limit+batch.len(), "total":rows.len()}),
                         );
                     }
                 }
-                let mut summary = database(app, "libraryCommit", args.clone()).await?;
-                let paths = database(app, "mount", Value::Null).await?;
+                let mut summary = window.db("libraryCommit", args.clone()).await?;
+                let paths = window.db("mount", Value::Null).await?;
                 summary["mounted"] = json!(
-                    service
+                    window
                         .request("__mount", Value::Array(vec![paths]))
                         .await
                         .is_ok()
                 );
-                summary["files"] = database(app, "libraryFiles", args).await?;
+                summary["files"] = window.db("libraryFiles", args).await?;
                 Ok(summary)
             } else {
-                args["result"] = service
+                args["result"] = window
                     .request("__folder", Value::Array(vec![stage.clone(), work]))
                     .await?;
                 args["stage"] = stage;
-                database(app, "libraryRecord", args).await
+                window.db("libraryRecord", args).await
             }
         }
         _ => Err("Недоступно".into()),

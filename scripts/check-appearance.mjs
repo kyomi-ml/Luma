@@ -10,6 +10,7 @@ import {
   themeOf,
 } from '../src/appearance.mjs'
 import { inspectMedia, materialCaption, materialStore } from '../src/backgroundMedia.mjs'
+import { transferBackground } from '../src/backgroundTransfer.mjs'
 import { defaultLayout } from '../src/homeLayout.mjs'
 
 const initial = appearance()
@@ -91,3 +92,56 @@ await assert.rejects(inspectMedia({ type: 'image/jpeg', size: 16 * 1024 * 1024 +
 assert.equal(await inspectMedia(new Blob(['RIFF0000WEBP'], { type: 'image/webp' })), false)
 assert.equal(await inspectMedia(new Blob(['0000ftyp'], { type: 'video/mp4' })), true)
 console.log('PASS grayscale contrast combinations, owner, media signature and size checks')
+
+// The transport handles bounded packets. The Rust host tests the actual
+// decoder and profile authorization using separate synthetic media.
+const bytes = Buffer.alloc(2 * 192 * 1024 + 19, 255)
+bytes.write('RIFF0000WEBP')
+const material = {
+  owner: '14',
+  epoch: 5,
+  video: false,
+  marker: 'ce7bde01-0123-4567-a898-e4012b9328f4',
+  blob: new Blob([bytes], { type: 'image/webp' }),
+}
+const ticket = 'dc99cdd5-8573-4011-8c43-9c2cbe94764c'
+const attempt = async (behavior, source = material) => {
+  const control = new AbortController()
+  const steps = []
+  let written = 0
+  const call = async (command, arg) => {
+    assert.equal(command, 'migrateBackground')
+    steps.push(arg.op)
+    if (arg.op === 'begin') {
+      assert.deepEqual(arg, {
+        op: 'begin', epoch: 5, owner: 14, marker: material.marker, mime: 'image/webp', size: bytes.length,
+      })
+      return behavior === 'exists' ? null : ticket
+    }
+    assert.equal(arg.ticket, ticket)
+    if (arg.op !== 'chunk') return true
+    const body = Buffer.from(arg.data, 'base64')
+    assert.equal(arg.offset, written)
+    assert(body.length <= 192 * 1024)
+    assert.deepEqual(body, bytes.subarray(written, written + body.length))
+    written += body.length
+    if (behavior === 'abort') control.abort()
+    if (behavior === 'wrong-ack') return written + 1
+    return written
+  }
+  const outcome = await transferBackground(source, call, control.signal).catch((error) => {
+    if (error.name !== 'AbortError') throw error
+    return false
+  })
+  return { outcome, steps }
+}
+assert.deepEqual(await attempt('copy'), {
+  outcome: true, steps: ['begin', 'chunk', 'chunk', 'chunk', 'finish'],
+})
+assert.deepEqual(await attempt('exists'), { outcome: false, steps: ['begin'] })
+for (const behavior of ['wrong-ack', 'abort'])
+  assert.deepEqual(await attempt(behavior), { outcome: false, steps: ['begin', 'chunk', 'cancel'] })
+for (const patch of [{ owner: '0' }, { epoch: -1 }, { marker: '../../bad' }, { video: true }])
+  assert.deepEqual(await attempt('copy', { ...material, ...patch }), { outcome: false, steps: [] })
+assert.deepEqual(Buffer.from(await material.blob.arrayBuffer()), bytes)
+console.log('PASS WebView background handoff, bounded chunks, stale entries and cancellation')

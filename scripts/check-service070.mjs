@@ -1,7 +1,9 @@
+// The in-process service introduced in 4.0 restarts with the player. Keep
+// exercising the compatibility WebView's IPC and random loopback endpoint.
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { resolve, join, dirname } from 'node:path'
+import { resolve, join } from 'node:path'
 import assert from 'node:assert/strict'
 import { launch } from './host-test.mjs'
 import { silentWave } from './fixture.mjs'
@@ -12,120 +14,62 @@ assert(!/Portable\.exe$/i.test(exe), 'Use the unpacked test executable')
 const dir = resolve('.cache/v05/qa-' + profile, 'nosociety-music/profile/v5')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, 'silence.wav')
-writeFileSync(file, silentWave(120))
+writeFileSync(file, silentWave(28))
 writeFileSync(join(dir, 'files.json'), JSON.stringify({ clip: file }))
+const count = process.argv.includes('--exhaust') ? 7 : 2
+const endpoints = new Set()
 
-function interruptService(pid) {
-  // Check the direct parent, packaged executable, script and unique profile before
-  // stopping exactly this process. Never enumerate or stop arbitrary Node processes.
+function assertInProcess(pid) {
   const script = [
     "$ErrorActionPreference='Stop'",
-    '$parentId = [int]$env:TEST_PARENT',
-    '$workers = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$parentId AND Name=\'node.exe\'" | Where-Object {',
-    '  $_.ExecutablePath -eq $env:TEST_RUNTIME -and $_.CommandLine.Contains($env:TEST_SCRIPT) -and $_.CommandLine.Contains($env:TEST_PRIVATE)',
-    '})',
-    'if ($workers.Count -ne 1) {throw "Expected exactly one isolated music service"}',
-    '$child = Get-Process -Id $workers[0].ProcessId',
-    '$null = $child.Handle',
-    'if ($child.Path -ne $env:TEST_RUNTIME -or [Math]::Abs(($child.StartTime - $workers[0].CreationDate).TotalMilliseconds) -gt 10) {throw "Process changed"}',
-    '$child.Kill()',
-    'if (!$child.WaitForExit(5000)) {throw "Test process did not exit"}',
+    '$idToCheck = [int]$env:TEST_PARENT',
+    'if ((Get-Process -Id $idToCheck).Path -ne $env:TEST_APP) {throw "Unexpected host"}',
+    'if (Get-CimInstance Win32_Process -Filter "ParentProcessId=$idToCheck AND Name=\'node.exe\'") {throw "Unexpected Node worker"}',
   ].join('\n')
   execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', script], {
     windowsHide: true,
     timeout: 20000,
-    env: {
-      ...process.env,
-      TEST_PARENT: String(pid),
-      TEST_RUNTIME: join(dirname(exe), 'node.exe'),
-      TEST_SCRIPT: join(dirname(exe), 'service.cjs'),
-      TEST_PRIVATE: dir,
-    },
+    env: { ...process.env, TEST_PARENT: String(pid), TEST_APP: exe },
   })
 }
 
-await launch(
-  async (p, ctx, root, pid) => {
-    await p.evaluate(() =>
-      window.music.call('storageWrite', {
-        queue: [{ id: 'local-clip', file: 'clip', title: 'Тишина', artist: 'Тест', seconds: 120 }],
-        position: 0,
-        resume: { id: 'local-clip', time: 18 },
-        settings: { resume: true, originals: false, updates: false, motion: false },
-      }),
-    )
-    await p.reload()
-    await p.locator('.mainPlay[aria-label="Играть"]').click()
-    await p.locator('.mainPlay[aria-label="Пауза"]').waitFor()
-    await p.waitForFunction(() => Number(document.querySelector('input[aria-label="Позиция"]').value) > 18)
-    await p.evaluate(async () => {
-      window.recovery = { lost: [], ready: 0 }
-      window.music.events((event, data) => {
-        if (event === 'service-down') window.recovery.lost.push(data)
-        if (event === 'service-ready') window.recovery.ready++
+for (let cycle = 0; cycle < count; cycle++) {
+  await launch(async (page, _ctx, _root, pid) => {
+    await page.locator('.homeView').waitFor()
+    if (!cycle) {
+      await page.evaluate(async () => {
+        const track = { id: 'local-clip', file: 'clip', title: 'Тишина', artist: 'Тест', seconds: 28 }
+        await window.music.call('storageWrite', {
+          queue: [track], position: 0, resume: { id: 'local-clip', time: 18 },
+          settings: { resume: true, originals: false, updates: false, motion: false },
+          lists: [{ id: 'keep', title: 'Recovery', kind: 'list', tracks: [track] }],
+        })
       })
-      await window.music.call('storageWrite', {
-        lists: [
-          {
-            id: 'keep',
-            title: 'Recovery',
-            kind: 'list',
-            tracks: [{ id: 'local-clip', file: 'clip', title: 'Silence', seconds: 5 }],
-          },
-        ],
-      })
-    })
-    async function check() {
-      // Keep service URLs in the WebView, including on assertion failures.
-      const result = await p.evaluate(async () => {
-        const base = await window.music.call('init')
-        const url = await window.music.call('fileUrl', 'clip')
-        const response = await fetch(url, { headers: { Range: 'bytes=0-3' } })
-        const changed = window.recovery.lastBase !== base
-        window.recovery.lastBase = base
-        return {
-          changed,
-          current: window.musicBase === base && url.startsWith(base),
-          audio: response.status === 206 && (await response.text()) === 'RIFF',
-          retained: (await window.music.call('storageRead')).lists[0]?.tracks[0]?.file === 'clip',
-          inactiveRetry: await window.music.call('serviceRetry'),
-        }
-      })
-      assert.deepEqual(result, {
-        changed: true,
-        current: true,
-        audio: true,
-        retained: true,
-        inactiveRetry: false,
-      })
+      await page.reload()
+      await page.locator('.homeView').waitFor()
     }
-    await check()
-    const count = process.argv.includes('--exhaust') ? 6 : 1
-    for (let i = 1; i <= count; i++) {
-      interruptService(pid)
-      await p.waitForFunction((n) => window.recovery?.lost.length >= n, i, { timeout: 20000 })
-      const event = await p.evaluate(() => window.recovery.lost.at(-1))
-      assert.deepEqual(event, { attempt: Math.min(i, 5), retrying: i <= 5 })
-      if (!event.retrying) {
-        assert(await p.evaluate(() => window.music.call('serviceRetry')))
+    const result = await page.evaluate(async () => {
+      const base = await window.music.call('init')
+      const url = await window.music.call('fileUrl', 'clip')
+      const data = await window.music.call('storageRead')
+      const res = await fetch(url, { headers: { Range: 'bytes=0-3' } })
+      const miss = await fetch(await window.music.call('fileUrl', 'missing'))
+      const tail = await fetch(url, { headers: { Range: 'bytes=44-47' } })
+      return {
+        current: window.musicBase === base && url.startsWith(base),
+        audio: res.status === 206 && (await res.text()) === 'RIFF',
+        recovered: miss.status === 404 && tail.status === 206 && (await tail.arrayBuffer()).byteLength === 4,
+        retained: data.lists[0]?.tracks[0]?.file === 'clip' && data.queue[0]?.id === 'local-clip',
+        inactiveRetry: await window.music.call('serviceRetry'),
+        // Only a digest of a random endpoint leaves the WebView, never a playable URL.
+        fingerprint: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(base)))).join('.'),
       }
-      await p.waitForFunction((n) => window.recovery?.ready === n, i, { timeout: 45000 })
-      await check()
-      const current = p.locator('input[aria-label="Позиция"]')
-      await p.locator('.mainPlay[aria-label="Пауза"]').waitFor()
-      await p.waitForFunction(() => Number(document.querySelector('input[aria-label="Позиция"]').value) > 18)
-      const seconds = Number(await current.inputValue())
-      await p.waitForFunction(
-        (t) => Number(document.querySelector('input[aria-label="Позиция"]').value) > t,
-        seconds,
-      )
-      const plays = await p.evaluate(async () => (await window.music.call('storageRead')).counts.played)
-      assert.equal(plays, 1)
-    }
-    console.log(
-      'PASS isolated service restart, resumed WAV without duplicate history, fresh URL and retained playlist',
-      count,
-    )
-  },
-  { profile, exe },
-)
+    })
+    const { fingerprint, ...checks } = result
+    assert.deepEqual(checks, { current: true, audio: true, recovered: true, retained: true, inactiveRetry: false })
+    assert(!endpoints.has(fingerprint), 'Loopback endpoint reused after shutdown')
+    endpoints.add(fingerprint)
+    assertInProcess(pid)
+  }, { profile, exe })
+}
+console.log('PASS in-process service, fresh URLs, missing-file recovery, retained queue and playlist across launches', count)

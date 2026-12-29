@@ -10,6 +10,7 @@ foreach ($digest in @($env:NOCTLUME_MSI_HASH, $env:PAYLOAD_SHA256)) {
 }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+. (Join-Path $PSScriptRoot 'test-player-window.ps1')
 $version = (Get-Content -Raw (Join-Path $PSScriptRoot '../package.json') | ConvertFrom-Json).version
 $base = $env:UPDATE_BASELINE
 $pins = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'msi-baselines.psd1')
@@ -39,7 +40,7 @@ function Wait-PlayerWindow([string] $Expected) {
         foreach ($candidate in Get-Process noctlume -ErrorAction Ignore) {
             # The launcher, update helper and player share the same executable name.
             $path = $candidate.Path
-            if ($path -and $path.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase) -and $candidate.MainWindowHandle -ne [IntPtr]::Zero) {
+            if ($path -and $path.StartsWith($runtime,[StringComparison]::OrdinalIgnoreCase) -and [LumaTestWindow]::Find($candidate.Id) -ne [IntPtr]::Zero) {
                 if ([Diagnostics.FileVersionInfo]::GetVersionInfo($app).FileVersion -ne $Expected) { throw 'Launcher version mismatch.' }
                 return $candidate
             }
@@ -55,7 +56,7 @@ function Find-PlayerPattern([string] $Name, [AutomationPattern] $Pattern, [int] 
         if ($player.HasExited) { throw 'Player closed before the requested action.' }
         $player.Refresh()
         try {
-            $handle = $player.MainWindowHandle
+            $handle = [LumaTestWindow]::Find($player.Id)
             if ($handle -eq [IntPtr]::Zero) {
                 Start-Sleep -Milliseconds 350
                 continue
@@ -98,7 +99,7 @@ function Open-UpdateSettings([bool] $Automatic, [bool] $Startup) {
 }
 function Close-TestPlayer {
     $player.Refresh()
-    if (!$player.CloseMainWindow() -or !$player.WaitForExit(60000)) { throw 'Test player did not exit normally.' }
+    if (![LumaTestWindow]::Close($player.Id) -or !$player.WaitForExit(60000)) { throw 'Test player did not exit normally.' }
 }
 function Test-UpdateReceipt {
     # Allow atomic replacement and removal while reading, even on a busy runner.

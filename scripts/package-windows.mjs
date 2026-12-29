@@ -1,20 +1,10 @@
 import { readdirSync, cpSync, writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
-import { build } from 'esbuild'
 const out = resolve('release/noctlume-x64')
 mkdirSync(out, { recursive: true })
 cpSync('.cache/target/release/noctlume.exe', join(out, 'noctlume.exe'))
-cpSync('node_modules/node-win-x64/bin/node.exe', join(out, 'node.exe'))
-cpSync('node_modules/@primno/dpapi/prebuilds/win32-x64/@primno+dpapi.node', join(out, 'dpapi.node'))
-await build({
-  entryPoints: ['desktop/service.mjs'],
-  bundle: true,
-  format: 'cjs',
-  platform: 'node',
-  external: ['./dpapi.node'],
-  outfile: join(out, 'service.cjs'),
-})
 const packages = JSON.parse(readFileSync('package-lock.json')).packages
+const included = new Set()
 const notices = [
   'Luma · Copyright 2026 kyomi-ml · GPL-3.0-only\nSource: https://github.com/kyomi-ml/Luma\n' +
     readFileSync('LICENSE', 'utf8'),
@@ -31,10 +21,11 @@ for (const [folder, pkg] of Object.entries(packages)) {
         readFileSync(join(folder, file), 'utf8'),
     )
 }
-for (const license of ['src/components/liquid-glass/LICENSE', 'public/LICENSE.rustify.txt'])
+for (const license of ['src/components/liquid-glass/LICENSE', 'public/LICENSE.rustify.txt',
+  'crates/luma-ui/assets/LICENSE-Lucide.txt', 'crates/luma-catalog/LICENSE-SDK.txt'])
   notices.push(readFileSync(license, 'utf8'))
 notices.push('AutoEq · Jaakko Pasanen, https://github.com/jaakkopasanen/AutoEq (measurement credits in profiles)')
-for (const file of ['AutoEq-LICENSE.txt', 'Node-LICENSE.txt', 'Apache-2.txt'])
+for (const file of ['AutoEq-LICENSE.txt', 'Apache-2.txt'])
   notices.push(readFileSync(join('licenses', file), 'utf8'))
 for (const manifest of ['native', 'src-tauri']) {
   const cargo = JSON.parse(
@@ -51,12 +42,14 @@ for (const manifest of ['native', 'src-tauri']) {
         '--filter-platform',
         'x86_64-pc-windows-msvc',
       ],
-      { maxBuffer: 16777216 },
+      { maxBuffer: 67108864 },
     ),
   )
   for (const pkg of cargo.packages.filter((p) => p.source)) {
+    if (included.has(pkg.id)) continue
+    included.add(pkg.id)
     const dir = dirname(pkg.manifest_path)
-    notices.push(pkg.name + ' ' + pkg.version + ' ' + pkg.license)
+    notices.push(pkg.name + ' ' + pkg.version + ' ' + pkg.license + '\nhttps://crates.io/crates/' + pkg.name + '/' + pkg.version)
     for (const f of readdirSync(dir).filter((n) => /^licen[cs]e/i.test(n) && !n.includes('apache')))
       if ((await import('node:fs')).statSync(join(dir, f)).isFile())
         notices.push(readFileSync(join(dir, f), 'utf8'))

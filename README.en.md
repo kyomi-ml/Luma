@@ -6,12 +6,12 @@
 
 **A Windows music player that starts with your music folder.**
 
-[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-3.4.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x64.msi)
-[![Watch the video](https://img.shields.io/badge/Watch_the_tour-30_seconds-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-322.mp4)
+[![Download the MSI for Windows x64](https://img.shields.io/badge/Download_MSI_for_Windows_x64-4.0.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/Luma-4.0.0-x64.msi)
+[![Watch the video](https://img.shields.io/badge/Video_tour_3.2.2-30_seconds-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-322.mp4)
 
 [Русский](README.md) · [Website](https://music.yukihoshi.online) · [What’s new](CHANGELOG.md) · [Guide](docs/GUIDE.md) · [All releases](https://github.com/kyomi-ml/Luma/releases)
 
-[![Luma running on Windows. Click to watch the full video](docs/media/preview.gif)](https://music.yukihoshi.online/preview-322.mp4)
+[![The Luma 4.0.0 native window with a sample library](docs/media/home-400-en.png)](docs/WHATS-NEW-400.en.md)
 
 </div>
 
@@ -19,9 +19,9 @@ Add your recordings, choose your start screen and pick up at the exact second yo
 
 ## Install on Windows x64
 
-The [MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+The [MSI](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/Luma-4.0.0-x64.msi) includes the player. Choose a Start menu shortcut (on by default), a desktop shortcut (off by default), both or neither. With both off, press **Win + R** and enter `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
 
-**Luma 3.4.0** brings playlist tools together in **Library → Playlists**. Your queue, listening history and profile settings stay on this PC. Settings tabs now have a sliding glass highlight. The optional Discord integration can display public Yandex Music artwork.
+**Luma 4.0.0 runs on Rust.** The player renders its own window, decodes audio and reads your library in one process. A regular launch needs neither Node.js nor WebView2. Your existing queue, playlists, history and preferences carry over. [Learn about the upgrade and compatibility mode](docs/WHATS-NEW-400.en.md).
 
 **Upgrading from noctlume?** Back up your profile, quit the player and run the new MSI over your existing installation. Older versions check the repository name, so they cannot install Luma automatically. Your library and settings stay in place. [Installation and repair](installer/README.md) · [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
 
@@ -34,7 +34,7 @@ The [MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x
 - **Listen on your other devices.** Open **Settings → Account → My files in Yandex Music** and upload your recordings to a private playlist. The original files stay on your computer.
 - **Tune your headphones.** Compare two sound profiles at the same point in a track. Assign your preferred profile to an output.
 
-[What changed in 3.4.0](docs/WHATS-NEW-340.en.md) · [Feature index and limitations in Russian](docs/FEATURES-320.md)
+[What changed in 4.0.0](docs/WHATS-NEW-400.en.md) · [Feature index and limitations in Russian](docs/FEATURES-320.md)
 
 ## Find music for what you’re doing
 
@@ -74,7 +74,7 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 ## First launch
 
-1. **[Download Luma-3.4.0-x64.msi](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x64.msi)**, run the installer and open **Luma** from Start if you kept that shortcut. You’ll need Microsoft Edge WebView2.
+1. **[Download Luma-4.0.0-x64.msi](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/Luma-4.0.0-x64.msi)**, run the installer and open **Luma** from Start if you kept that shortcut. The native window uses Vulkan or DirectX 12. WebView2 is used for compatibility mode and importing a background saved by an earlier release.
 2. The app starts in Russian. Choose **Настройки → Интерфейс → Язык интерфейса → English**. English is in beta. Some messages and system dialogs may still appear in Russian. Sense accepts English and Russian queries in either interface language. You can also use its preset buttons.
 3. Open **My files → Add folder**. Review the tracks the player found and confirm the import. A folder with one album is a good starting point.
 4. Click the cover in the list. Then click the track title at the bottom and select **Artwork**, **Vinyl** or **Lyrics**. Press `Esc` to return to the list.
@@ -82,10 +82,10 @@ Open the **Albums** or **Artists** tab in **Library**. The player uses the album
 
 > Back up your profile in Storage before upgrading. For compatibility with earlier versions, Luma still runs as `noctlume.exe` in Task Manager. Your profiles stay in `%LOCALAPPDATA%\nosociety-music` after you uninstall the app.
 
-The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
+The build is unsigned. Compare the file’s hash with [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/SHA256SUMS.txt) on the release page. Open PowerShell in your download folder and run
 
 ```powershell
-Get-FileHash .\Luma-3.4.0-x64.msi -Algorithm SHA256
+Get-FileHash .\Luma-4.0.0-x64.msi -Algorithm SHA256
 ```
 
 ## Things to try
@@ -122,7 +122,7 @@ Get-FileHash .\Luma-3.4.0-x64.msi -Algorithm SHA256
 
 **Profile data.** Luma keeps playlists, the queue, listening history and preferences on this PC. To move a playlist to a second computer, export it as a CSV or JSON file without file paths, then match it against the other library. See [privacy and integrations](docs/PRIVACY.md) for what each optional service receives.
 
-**Platforms.** Version 3.4.0 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
+**Platforms.** Version 4.0.0 targets Windows x64. To use your phone as a remote on your local network, keep the player running on your PC.
 
 ## License
 

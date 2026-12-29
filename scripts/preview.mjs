@@ -1,4 +1,5 @@
-// Windows only. Run after building release/noctlume-x64. No personal profile or live catalog.
+// Historical layout, archived with the pre-4.0 sources. Current builds do not ship a Node worker.
+// Route existing capture commands through the self-contained compatibility fixture.
 import { chromium } from 'playwright-core'
 import { launch } from './host-test.mjs'
 import { silentWave } from './fixture.mjs'
@@ -8,11 +9,16 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 
+if (Number(JSON.parse(readFileSync('package.json')).version.split('.')[0]) >= 4) {
+  await import('./preview-v3.mjs')
+} else await legacyPreview()
+
+async function legacyPreview() {
 const work = resolve('.cache/preview-work')
 const out = resolve('docs/media')
 for (const dir of [work, out, join(work, 'frames')]) mkdirSync(dir, { recursive: true })
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSERS_PATH ? undefined : 'chrome', headless: true })
 try {
   const page = await browser.newPage()
   if (!process.argv.includes('--render')) await capture(await page.evaluate(sleeves))
@@ -264,4 +270,5 @@ async function capture(art) {
     },
     { profile, exe: join(bin, 'noctlume.exe') },
   )
+}
 }

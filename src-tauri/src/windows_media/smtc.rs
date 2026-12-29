@@ -210,10 +210,12 @@ pub(super) fn png(data: &str) -> Option<Vec<u8>> {
 // Only a bounded, already rasterized cover is accepted. No disk cache,
 // filenames, app-owned file tokens or network locations cross this boundary.
 pub(super) async fn image(data: &str) -> Option<RandomAccessStreamReference> {
-    let bytes = png(data)?;
+    from_png(&png(data)?).await
+}
+pub(super) async fn from_png(bytes: &[u8]) -> Option<RandomAccessStreamReference> {
     let stream = InMemoryRandomAccessStream::new().ok()?;
     let writer = DataWriter::CreateDataWriter(&stream).ok()?;
-    writer.WriteBytes(&bytes).ok()?;
+    writer.WriteBytes(bytes).ok()?;
     if writer.StoreAsync().ok()?.await.ok()? as usize != bytes.len() {
         return None;
     }

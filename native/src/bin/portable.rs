@@ -175,6 +175,7 @@ fn run() -> Result<()> {
     ensure_dir(&base)?;
     let dest = runtime(&base.join("runtime"), fs::File::open(env::current_exe()?)?)?;
     Command::new(dest.join("noctlume.exe"))
+        .args(env::args_os().skip(1).filter(|v| v == "--classic"))
         .env("NOSOCIETY_PORTABLE", env::current_exe()?)
         .current_dir(&dest)
         .spawn()?;

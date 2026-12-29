@@ -525,6 +525,8 @@ fn yandex_sources_belong_to_current_verified_profile() -> Result<()> {
     )?;
     let request = |profile: &Value| json!({"epoch":profile["epoch"],"op":"upload","key":"x"});
     let owned = |profile: &Value| json!({"epoch":profile["epoch"],"op":"owned"});
+    let batch =
+        |profile: &Value, keys: Value| json!({"epoch":profile["epoch"],"op":"owned","keys":keys});
     // A binding may outlive removal from the device library. Mounting it for
     // playback alone must not make it an approved upload source.
     assert!(hub.run(&v5, "yandexContext", request(&a)).is_err());
@@ -580,17 +582,47 @@ fn yandex_sources_belong_to_current_verified_profile() -> Result<()> {
         hub.run(&v5, "yandexContext", request(&a))?["source"]["digest"],
         "mine"
     );
-    for op in ["syncQueue", "syncPlaylists", "circle", "download", "state", "start"] {
-        assert!(hub.run(&v5, "yandexContext", json!({"epoch":a["epoch"], "op":op})).is_err());
+    for op in [
+        "syncQueue",
+        "syncPlaylists",
+        "circle",
+        "download",
+        "state",
+        "start",
+    ] {
+        assert!(
+            hub.run(&v5, "yandexContext", json!({"epoch":a["epoch"], "op":op}))
+                .is_err()
+        );
     }
     let context = hub.run(&v5, "yandexContext", owned(&a))?;
     assert_eq!(context["keys"], json!(["x"]));
+    for (keys, expected) in [
+        (json!([]), json!([])),
+        (json!(["unknown", "missing"]), json!([])),
+        (json!(["missing", "x", "x"]), json!(["x"])),
+    ] {
+        let filtered = hub.run(&v5, "yandexContext", batch(&a, keys))?;
+        assert_eq!(filtered["keys"], expected);
+        assert!(!filtered.to_string().contains("track.wav"));
+    }
+    for invalid in [Value::Null, json!("x"), json!([1]), json!([""]), json!({})] {
+        assert!(hub.run(&v5, "yandexContext", batch(&a, invalid)).is_err());
+    }
     assert!(!context.to_string().contains("track.wav"));
     for key in ["queue", "playlists", "source", "position", "resume"] {
         assert!(context.get(key).is_none());
     }
     let b = hub.run(&v5, "profileOpen", open(78))?;
     assert_eq!(hub.run(&v5, "yandexContext", owned(&b))?["keys"], json!([]));
+    assert_eq!(
+        hub.run(&v5, "yandexContext", batch(&b, json!(["x"])))?["keys"],
+        json!([])
+    );
+    assert!(
+        hub.run(&v5, "yandexContext", batch(&a, json!(["x"])))
+            .is_err()
+    );
     assert!(hub.run(&v5, "yandexContext", request(&a)).is_err());
     assert!(hub.run(&v5, "yandexContext", request(&b)).is_err());
     let local = hub.run(&v5, "profileOpen", json!({}))?;
@@ -598,5 +630,60 @@ fn yandex_sources_belong_to_current_verified_profile() -> Result<()> {
     assert!(hub.run(&v5, "yandexContext", request(&local)).is_err());
     drop(hub);
     fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn shared_snapshot_is_atomic_even_across_a_profile_change() -> Result<()> {
+    use std::sync::Arc;
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let mut hub = profiles::Hub::default();
+    let a = json!({"account":{"uid":301},"snapshot":{}});
+    let active = hub.run(&root, "profileOpen", a.clone())?;
+    let epoch = active["epoch"].as_u64().unwrap();
+    let tracks = Value::Array(
+        (0..2511)
+            .map(|i| json!({"id":i,"title":"fixture"}))
+            .collect(),
+    );
+    let lists = json!([{"id":"q","shared":true,"title":"test","tracks":tracks}]);
+    let fields = luma_ui::SharedFields::from([
+        ("files".to_owned(), Arc::new(tracks.clone())),
+        ("likes".to_owned(), Arc::new(tracks.clone())),
+        ("lists".to_owned(), Arc::new(lists.clone())),
+        ("queue".to_owned(), Arc::new(tracks.clone())),
+    ]);
+    // Failed writes roll back both the profile DB and the attached device DB.
+    let bad = json!({"position":9000,"resume":null});
+    assert!(hub.write_snapshot(epoch, bad, &fields).is_err());
+    let state = hub.run(&root, "storageRead", Value::Null)?;
+    assert_ne!(state["files"], tracks);
+    assert_ne!(state["lists"], lists);
+    let point =
+        json!({"position":1234,"resume":{"id":"1234","time":9.2},"settings":{"sounds":false}});
+    hub.write_snapshot(epoch, point.clone(), &fields)?;
+    let read = hub.run(&root, "storageRead", Value::Null)?;
+    for (key, value) in &fields {
+        assert_eq!(read[key], **value);
+    }
+    assert_eq!(read["position"], 1234);
+    assert_eq!(read["resume"], point["resume"]);
+    assert_eq!(read["settings"]["sounds"], false);
+    assert!(
+        hub.write_snapshot(epoch, json!({"queue":[],"position":0}), &fields)
+            .is_err()
+    );
+    hub.run(&root, "profileOpen", json!({"account":{"uid":302}}))?;
+    assert!(hub.write_snapshot(epoch, point, &fields).is_err());
+    let other = hub.run(&root, "storageRead", Value::Null)?;
+    assert_eq!(other["files"], tracks);
+    assert_ne!(other["likes"], tracks);
+    assert_ne!(other["queue"], tracks);
+    assert_ne!(other["lists"], lists);
+    hub.run(&root, "profileOpen", a)?;
+    let reopened = hub.run(&root, "storageRead", Value::Null)?;
+    assert_eq!(reopened["lists"], lists);
+    assert_eq!(reopened["position"], 1234);
     Ok(())
 }

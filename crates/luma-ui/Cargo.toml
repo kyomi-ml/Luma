@@ -1,0 +1,31 @@
+[package]
+name = "luma-ui"
+version = "4.0.0"
+license = "GPL-3.0-only"
+edition = "2024"
+
+[features]
+qa = []
+[dependencies]
+chrono = {version="0.4",default-features=false,features=["clock","std"]}
+pollster = "0.4"
+qrcode = {version="0.14.1", default-features=false}
+luma-engine = {path="../luma-engine"}
+luma-replay = {path="../luma-replay"}
+luma-queue = {path="../luma-queue"}
+luma-import = {path="../luma-import"}
+luma-discovery = {path="../luma-discovery"}
+luma-links = {path="../luma-links"}
+eframe = { version = "0.33.3", default-features = false, features = ["wgpu", "accesskit", "default_fonts"] }
+wgpu = { version = "27.0.1", default-features = false, features = ["std", "dx12", "wgsl", "vulkan"] }
+bytemuck = {version = "1", features = ["derive"]}
+raw-window-handle = "0.6"
+serde_json = "1"
+serde = {version = "1", features = ["derive"]}
+image = { version = "0.25", default-features = false, features = ["png","jpeg","webp","gif"] }
+unicode-normalization = "0.1"
+regex = "1"
+uuid = {version="1", features=["v4"]}
+
+[dev-dependencies]
+naga = { version = "27.0.0", features = ["wgsl-in"] }

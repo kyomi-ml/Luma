@@ -51,8 +51,11 @@ pub async fn copy_replay(window: WebviewWindow, request: Request<'_>) -> Result<
     if bytes.len() > MAX_BYTES {
         return Err("Слишком большая карточка".into());
     }
-    let bytes = bytes.to_vec();
-    tauri::async_runtime::spawn_blocking(move || {
+    copy_bytes(bytes.to_vec()).await
+}
+
+pub(crate) async fn copy_bytes(bytes: Vec<u8>) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || {
         use clipboard_win::{Clipboard, formats, raw, register_format};
         if !valid_card(&bytes) {
             return Err("Не удалось проверить карточку".to_string());
@@ -82,11 +85,15 @@ pub async fn export_replay(window: WebviewWindow, request: Request<'_>) -> Resul
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Нужна карточка PNG".into());
     };
+    save_bytes(crate::Desktop::Classic(&window), bytes).await
+}
+
+pub(crate) async fn save_bytes(desktop: crate::Desktop<'_>, bytes: &[u8]) -> Result<bool, String> {
     if !valid_card(bytes) {
         return Err("Не удалось проверить карточку".into());
     }
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_parent(&window)
+    let Some(file) = desktop
+        .dialog()
         .set_file_name("Luma-Replay.png")
         .add_filter("PNG", &["png"])
         .save_file()

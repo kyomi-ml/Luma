@@ -329,10 +329,13 @@ fn digest(asset: &Value) -> Result<String> {
         .ok_or("metadata")
 }
 fn release<'a>(data: &'a Value, v: &str) -> Result<(&'a Value, Option<&'a Value>)> {
-    if !newer(v, VERSION)
-        || data["tag_name"] != format!("v{v}")
-        || data["draft"] != false
-        || data["prerelease"] != false
+    if !newer(v, VERSION) {
+        return Err("version");
+    }
+    assets(data, v)
+}
+fn assets<'a>(data: &'a Value, v: &str) -> Result<(&'a Value, Option<&'a Value>)> {
+    if data["tag_name"] != format!("v{v}") || data["draft"] != false || data["prerelease"] != false
     {
         return Err("version");
     }
@@ -357,6 +360,49 @@ fn release<'a>(data: &'a Value, v: &str) -> Result<(&'a Value, Option<&'a Value>
         }
     }
     Ok((msi.ok_or("metadata")?, sums))
+}
+fn inspect_latest(data: &Value) -> Result<Value> {
+    let tag = data["tag_name"]
+        .as_str()
+        .and_then(|s| s.strip_prefix('v'))
+        .ok_or("metadata")?;
+    if valid_version(tag).is_none() || data["draft"] != false || data["prerelease"] != false {
+        return Err("metadata");
+    }
+    if newer(VERSION, tag) {
+        return Ok(json!({"latest":VERSION, "update":false}));
+    }
+    let (msi, _) = assets(data, tag).map_err(|_| "incomplete")?;
+    let hash = digest(msi).map_err(|_| "incomplete")?;
+    Ok(json!({"latest":tag, "update":tag != VERSION, "size":msi["size"], "sha256":hash}))
+}
+pub async fn latest() -> Reply {
+    use std::time::Instant;
+    type Recent = tokio::sync::Mutex<Option<(Instant, Reply)>>;
+    static RECENT: OnceLock<Recent> = OnceLock::new();
+    const FAILED: &str =
+        "Не удалось проверить обновления. Проверьте подключение к GitHub и повторите попытку.";
+    let mut slot = RECENT.get_or_init(Recent::default).lock().await;
+    if let Some((at, result)) = &*slot
+        && at.elapsed().as_secs() < 3
+    {
+        return result.clone();
+    }
+    let result = tokio::task::spawn_blocking(|| {
+        small(LATEST, 2 * 1024 * 1024, JOB.load(Ordering::Acquire))
+            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|_| "metadata"))
+            .and_then(|data| inspect_latest(&data))
+            .map_err(|e| match e {
+                "incomplete" => {
+                    "Установщик MSI ещё недоступен. Повторите проверку позже.".to_string()
+                }
+                _ => FAILED.to_string(),
+            })
+    })
+    .await
+    .map_err(|_| FAILED.to_string())?;
+    *slot = Some((Instant::now(), result.clone()));
+    result
 }
 fn check_sums(bytes: &[u8], name: &str, hash: &str) -> Result<()> {
     let text = std::str::from_utf8(bytes).map_err(|_| "integrity")?;
@@ -687,7 +733,7 @@ fn command(name: &str, v: &str, restart: bool) -> Result<Value> {
     Ok(state.status.clone())
 }
 pub async fn call(name: String, v: String, restart: bool) -> Reply {
-    tauri::async_runtime::spawn_blocking(move || command(&name, &v, restart))
+    tokio::task::spawn_blocking(move || command(&name, &v, restart))
         .await
         .map_err(|_| "busy".to_string())?
         .map_err(str::to_string)

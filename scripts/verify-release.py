@@ -29,7 +29,9 @@ def verify(target, offline):
             if size in (24, 256):
                 preview = Path("public/tray.png" if size == 24 else "public/icon.png")
                 assert png == preview.read_bytes(), f"Stale {preview.name}"
-        for data in [launcher, *(z.read(name) for name in ("noctlume.exe", "service.cjs"))]:
+        assert not set(names).intersection({"node.exe", "service.cjs", "dpapi.node"}), "Unexpected sidecar"
+        assert b"LUMA_QA_ROOT" not in app, "QA-only host in release payload"
+        for data in [launcher, app]:
             for enc in ("utf-8", "utf-16le"):
                 for prefix in (os.environ["USERPROFILE"], str(Path.cwd())):
                     for s in (prefix, prefix.replace("\\", "/")):

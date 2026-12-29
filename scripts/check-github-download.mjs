@@ -13,7 +13,7 @@ assert.match(expected, /^[a-f0-9]{64}$/i)
 const dir = resolve('.cache', 'public-msi', version)
 await mkdir(dir, { recursive: true })
 const file = 'Luma-' + version + '-x64.msi'
-const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSERS_PATH ? undefined : 'chrome', headless: true })
 try {
   const page = await browser.newPage({ acceptDownloads: true, serviceWorkers: 'block' })
   const response = await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 60000 })

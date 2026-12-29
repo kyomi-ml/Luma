@@ -1,0 +1,447 @@
+//! Native Luma. The renderer is disposable; the database, deck generations
+//! and profile-bound RPC permissions all live in the host.
+mod core;
+pub(crate) use core::Core;
+mod artwork;
+mod audio;
+mod instance;
+pub(crate) mod legacy;
+pub(crate) use instance::Instance;
+pub(crate) mod appearance;
+#[cfg(feature = "qa")]
+pub(crate) mod qa;
+mod shell;
+mod statistics;
+mod window;
+
+use crate::{Reply, desktop::WindowId, startup, updater, windows_media};
+use luma_ui::{
+    Event, Luma, Request,
+    eframe::{
+        self,
+        egui::{self, Context, ViewportCommand},
+    },
+    string,
+};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use std::sync::{Arc, atomic::Ordering, mpsc};
+use std::time::Duration;
+use tokio::runtime::Handle;
+
+#[cfg(not(feature = "qa"))]
+fn media_enabled() -> bool {
+    true
+}
+#[cfg(feature = "qa")]
+fn media_enabled() -> bool {
+    qa::media_test()
+}
+
+enum Message {
+    Ui(Event),
+    Artwork(u64, u64, windows_media::Thumbnail),
+}
+#[derive(Clone)]
+struct Dispatch(mpsc::Sender<Message>, Context);
+impl Dispatch {
+    fn send(&self, event: Message) {
+        if self.0.send(event).is_ok() {
+            self.1.request_repaint();
+        }
+    }
+    fn ui(&self, event: Event) {
+        self.send(Message::Ui(event))
+    }
+    fn done(&self, id: u64, answer: Reply) {
+        self.ui(Event::Result(id, answer))
+    }
+    fn notifier(&self) -> luma_runtime::Notify {
+        let sender = self.clone();
+        Arc::new(move |topic, value| sender.ui(Event::Notify(topic.into(), value)))
+    }
+}
+struct Host {
+    app: Luma,
+    core: Arc<Core>,
+    channel: Dispatch,
+    events: mpsc::Receiver<Message>,
+    ordered: tokio::sync::mpsc::UnboundedSender<Request>,
+    window: window::Window,
+    shell: shell::Shell,
+    last_thumb: Option<(u64, u64)>,
+    exiting: bool,
+    #[cfg(feature = "qa")]
+    qa: qa::Probe,
+}
+impl Host {
+    fn new(
+        cc: &eframe::CreationContext<'_>,
+        profile: PathBuf,
+        instance: Arc<std::sync::Mutex<Instance>>,
+    ) -> std::io::Result<Self> {
+        let Ok(RawWindowHandle::Win32(handle)) = cc.window_handle().map(|h| h.as_raw()) else {
+            return Err(std::io::Error::other("Нет окна Windows"));
+        };
+        #[cfg(feature = "qa")]
+        qa::memory("adapter");
+        let hwnd = handle.hwnd.get() as *mut std::ffi::c_void;
+        let (sender, events) = mpsc::channel();
+        let channel = Dispatch(sender, cc.egui_ctx.clone());
+        let notify = channel.notifier();
+        let shell = shell::Shell::new(notify.clone());
+        let hidden = shell.ready() && startup::hidden();
+        let window = window::Window::new(hwnd, &profile, hidden);
+        if media_enabled() {
+            windows_media::install_native(windows::Win32::Foundation::HWND(hwnd), notify.clone());
+        }
+        #[cfg(feature = "qa")]
+        qa::memory("window");
+        let core = Arc::new(Handle::current().block_on(Core::new(
+            WindowId(handle.hwnd),
+            notify.clone(),
+            profile,
+            shell.ready(),
+        ))?);
+        if let Ok(mut guard) = instance.lock() {
+            guard.listen(move || notify("reveal", Value::Null));
+        }
+        let (ordered, mut requests) = tokio::sync::mpsc::unbounded_channel::<Request>();
+        let state = core.clone();
+        let dispatch = channel.clone();
+        tokio::spawn(async move {
+            while let Some(Request {
+                id,
+                name,
+                epoch,
+                args,
+                ..
+            }) = requests.recv().await
+            {
+                let answer = state.request(epoch, &name, args).await;
+                dispatch.done(id, answer);
+            }
+        });
+        if !hidden {
+            cc.egui_ctx
+                .send_viewport_cmd(ViewportCommand::Visible(true));
+        }
+        #[cfg(feature = "qa")]
+        qa::memory("services");
+        let app = Luma::new(cc);
+        #[cfg(feature = "qa")]
+        qa::memory("view");
+        Ok(Self {
+            app,
+            core,
+            channel,
+            events,
+            ordered,
+            window,
+            shell,
+            last_thumb: None,
+            exiting: false,
+            #[cfg(feature = "qa")]
+            qa: qa::Probe::new(),
+        })
+    }
+
+    fn media(&mut self, v: &mut Value) -> Reply {
+        let item = v[0].take();
+        self.shell.update(&item);
+        if !media_enabled() {
+            return Ok(Value::Null);
+        }
+        let epoch = item["epoch"].as_u64().unwrap_or(0);
+        let serial = item["serial"].as_u64().unwrap_or(0);
+        let art = string(&v[1]).to_owned();
+        let publish = item["private"] == false && !art.is_empty();
+        let outcome = windows_media::sync_native(item);
+        #[cfg(feature = "qa")]
+        if !outcome.is_null() {
+            self.qa.publication = outcome.clone();
+        }
+        if publish && self.last_thumb != Some((epoch, serial)) {
+            self.last_thumb = Some((epoch, serial));
+            let dispatch = self.channel.clone();
+            let state = self.core.clone();
+            tokio::spawn(async move {
+                if let Some(data) = state.artwork(epoch, &art, 256, artwork::png).await
+                    && let Some(thumbnail) = windows_media::thumbnail(&data).await
+                {
+                    dispatch.send(Message::Artwork(epoch, serial, thumbnail));
+                }
+            });
+        }
+        Ok(outcome)
+    }
+    fn handle(&mut self, req: Request, ctx: &Context) {
+        let Request {
+            id,
+            epoch,
+            name,
+            mut args,
+            fields,
+        } = req;
+        let op = name.as_str();
+        let first = string(&args[0]);
+        #[cfg(feature = "qa")]
+        if let Some(answer) = self.qa.intercept(op, &args, epoch) {
+            self.channel.done(id, answer);
+            return;
+        }
+        let answer = match op {
+            "exitAfterSave" => {
+                self.exiting = true;
+                self.window.tick(ctx, true);
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+                return;
+            }
+            "showSaveError" => {
+                self.window.command(ctx, "show", false);
+                return;
+            }
+            "window" => {
+                self.window.command(ctx, first, args[1] != false);
+                Ok(Value::Null)
+            }
+            "hotkeys" => self.shell.bind(&args[0]),
+            "tray" => Ok(json!(self.shell.ready())),
+            "mediaSync" => self.media(&mut args),
+            "storageWrite" | "transfer" | "replayStats" | "continuation" if !fields.is_empty() => {
+                let state = self.core.clone();
+                let dispatch = self.channel.clone();
+                tokio::spawn(async move {
+                    let result = if matches!(name.as_str(), "transfer" | "continuation") {
+                        state.task(epoch, &name, args, fields).await
+                    } else if name == "replayStats" {
+                        state.statistics(epoch, &name, args, fields).await
+                    } else {
+                        state.write_snapshot(epoch, args[0].take(), fields).await
+                    };
+                    dispatch.done(id, result);
+                });
+                return;
+            }
+            "open" | "chooseLocal" | "logout" | "revoke" | "presence" | "obsStart" | "remote"
+            | "obsUpdate" | "obsStop" | "widgetNow" => {
+                if self
+                    .ordered
+                    .send(Request {
+                        id,
+                        epoch,
+                        name,
+                        args,
+                        fields,
+                    })
+                    .is_err()
+                {
+                    self.channel.done(id, Err("Плеер завершает работу".into()));
+                }
+                return;
+            }
+            "art" => {
+                let key = first.to_owned();
+                let path = string(&args[1]).to_owned();
+                let size = args[2].as_u64().unwrap_or(100) as u32;
+                let state = self.core.clone();
+                let dispatch = self.channel.clone();
+                tokio::spawn(async move {
+                    let image = state.artwork(epoch, &path, size, artwork::pixels).await;
+                    dispatch.ui(Event::Artwork(key, image));
+                });
+                return;
+            }
+            _ => {
+                if let Some(answer) = self.core.audio.command(op, &args) {
+                    answer
+                } else {
+                    let ticket = self.core.audio.ticket(op);
+                    let state = self.core.clone();
+                    let dispatch = self.channel.clone();
+                    tokio::spawn(async move {
+                        let answer = if let Some(ticket) = ticket {
+                            state.prepare(ticket, epoch, args).await
+                        } else {
+                            state.request(epoch, &name, args).await
+                        };
+                        dispatch.done(id, answer);
+                    });
+                    return;
+                }
+            }
+        };
+        self.app.receive(Event::Result(id, answer));
+    }
+    fn poll(&mut self, ctx: &Context) {
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Message::Artwork(epoch, serial, thumb) => {
+                    if self.core.epoch.load(Ordering::Acquire) == epoch {
+                        windows_media::native_art(epoch, serial, &thumb);
+                    }
+                }
+                Message::Ui(Event::Notify(topic, _)) if topic == "reveal" => {
+                    self.window.command(ctx, "show", self.app.animations())
+                }
+                Message::Ui(Event::Notify(topic, data)) if topic == "key" => {
+                    if let Some(key) = self.shell.hotkey(data.as_u64().unwrap_or_default() as u32) {
+                        self.app
+                            .receive(Event::Notify("control".into(), json!(key)));
+                    }
+                }
+                Message::Ui(event) => self.app.receive(event),
+            }
+        }
+        while let Some(event) = self.core.audio.poll() {
+            self.app.receive(event);
+        }
+        if let Some(status) = self.core.audio.snapshot() {
+            self.app.status(status);
+        }
+    }
+}
+
+impl eframe::App for Host {
+    #[cfg(feature = "qa")]
+    fn raw_input_hook(&mut self, _: &Context, input: &mut egui::RawInput) {
+        self.qa.pointer_input(input);
+    }
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0., 0., 0., 0.]
+    }
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        if self.exiting {
+            return;
+        }
+        #[cfg(feature = "qa")]
+        if self.qa.frames <= 3 {
+            qa::memory("pre-frame");
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            if self.app.tray() {
+                self.window.command(ctx, "tray", self.app.animations())
+            } else {
+                self.app.close()
+            }
+        }
+        self.poll(ctx);
+        appearance::input_delays(&mut self.app);
+        if let Some(frame) = self.core.appearance.take_frame() {
+            self.app.wallpaper(frame);
+        }
+        self.window.tick(ctx, false);
+        let visible = self.window.visible();
+        self.app
+            .controls(visible, self.window.maximized(), self.window.fullscreen);
+        #[cfg(feature = "qa")]
+        self.qa
+            .tick(&mut self.app, &self.core, &mut self.window, ctx);
+        if visible {
+            self.app.render(ctx);
+        } else {
+            self.app.background_tick(ctx);
+        }
+        if self.app.overlay_visible() {
+            let id = egui::ViewportId::from_hash_of("luma-lyrics");
+            let options = egui::ViewportBuilder::default()
+                .with_title("Luma · Текст песни")
+                .with_inner_size([530., 92.])
+                .with_transparent(true)
+                .with_taskbar(false)
+                .with_always_on_top()
+                .with_resizable(false)
+                .with_active(false)
+                .with_decorations(false);
+            ctx.show_viewport_immediate(id, options, |overlay, _| {
+                if overlay.input(|i| i.viewport().close_requested()) {
+                    self.app.set_overlay_visible(false);
+                    return;
+                }
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::NONE)
+                    .show(overlay, |ui| {
+                        self.app.lyrics_overlay(ui, overlay.content_rect());
+                    });
+            });
+        }
+        for request in self.app.requests() {
+            self.handle(request, ctx);
+        }
+        #[cfg(feature = "qa")]
+        if self.qa.frames <= 3 {
+            qa::memory("post-frame");
+        }
+        if !self.exiting {
+            let interval = if self.app.playback_active() {
+                if visible && self.app.animations() {
+                    32
+                } else {
+                    125
+                }
+            } else {
+                600
+            };
+            luma_ui::repaint_in(ctx, Duration::from_millis(interval));
+        }
+    }
+    fn on_exit(&mut self) {
+        let _ = self.core.audio.command("stop", &Value::Null);
+        Handle::current().block_on(async {
+            self.window.placement.finish().await;
+            self.core.service.shutdown().await;
+        });
+        if self.exiting {
+            updater::after_save();
+        }
+    }
+}
+pub fn run(
+    profile: PathBuf,
+    instance: Arc<std::sync::Mutex<Instance>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(10)
+        .thread_name("luma-worker")
+        .enable_all()
+        .build()?;
+    let guard = rt.enter();
+    let icon = image::load_from_memory(include_bytes!("../../public/icon.png"))?
+        .thumbnail(256, 256)
+        .into_rgba8();
+    let (width, height) = icon.dimensions();
+    let hidden = !cfg!(feature = "qa") && startup::hidden();
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Luma")
+        .with_inner_size([1330., 875.])
+        .with_min_inner_size([870., 600.])
+        .with_icon(egui::IconData {
+            rgba: icon.into_raw(),
+            width,
+            height,
+        })
+        .with_decorations(false)
+        .with_active(!cfg!(feature = "qa") && !hidden)
+        .with_visible(true)
+        .with_resizable(true);
+    #[cfg(feature = "qa")]
+    qa::memory("start");
+    let options = eframe::NativeOptions {
+        viewport,
+        persist_window: false,
+        vsync: true,
+        wgpu_options: luma_ui::scene::renderer(),
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "Luma",
+        options,
+        Box::new(move |cc| Ok(Box::new(Host::new(cc, profile, instance)?))),
+    );
+    drop(guard);
+    rt.shutdown_timeout(Duration::from_secs(2));
+    result.map_err(Into::into)
+}

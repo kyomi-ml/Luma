@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ImagePlus, Trash2 } from 'lucide-react'
 import { windowHidden } from './windowMotion'
 import { materialCaption, materialStore, prepareMaterial, readMaterial } from './backgroundMedia.mjs'
+import { transferBackground } from './backgroundTransfer.mjs'
 import { lookText as text } from './appearanceText.mjs'
 import { Button } from './panels'
 
@@ -9,18 +10,20 @@ import { Button } from './panels'
 // created profile cannot inherit a different user's blob by reusing a row ID.
 export function useMaterial(profile, settings, change) {
   const owner = Number.isSafeInteger(profile.owner) ? String(profile.owner) : ''
+  const epoch = profile.epoch
+  const binding = owner + '/' + epoch
   const id = settings.materialId
   const [saved, setSaved] = useState(null)
   const [missing, markMissing] = useState(false)
-  const current = useRef(owner)
-  current.current = owner
+  const current = useRef(binding)
+  current.current = binding
   useEffect(() => {
     markMissing(false)
-    if (!id || !owner || (saved?.marker === id && saved.owner === owner)) return
+    if (!id || !owner || (saved?.marker === id && saved.owner === owner && saved.epoch === epoch)) return
     let active = true
     readMaterial(owner, id).then(
       (media) => {
-        if (active) setSaved({ ...media, owner })
+        if (active) setSaved({ ...media, owner, epoch, fromStore: true })
       },
       () => {
         if (active) markMissing(true)
@@ -29,15 +32,15 @@ export function useMaterial(profile, settings, change) {
     return () => {
       active = false
     }
-  }, [owner, id])
-  const media = saved?.owner === owner && saved.marker === id ? saved : null
+  }, [owner, epoch, id])
+  const media = saved?.owner === owner && saved.epoch === epoch && saved.marker === id ? saved : null
   async function apply(file) {
     if (!owner) throw Error('storage')
     const marker = file ? id || crypto.randomUUID() : null
     const material = file && { ...file, marker }
     await materialStore(owner, material, id)
-    if (owner !== current.current) return
-    setSaved(material && { ...material, owner })
+    if (binding !== current.current) return
+    setSaved(material && { ...material, owner, epoch })
     markMissing(false)
     change({ materialId: marker })
   }
@@ -53,14 +56,25 @@ export function BackgroundLayer({ media, motion, fail, preview = false }) {
       node.defaultMuted = node.muted = true
       node.volume = 0
     }
+    // Let Windows validate and copy only a saved, successfully displayed
+    // background. A failed transfer must never hide the working classic one.
+    const lifetime = new AbortController()
+    if (!preview && media.fromStore && window.__TAURI__) {
+      node.addEventListener(
+        media.video ? 'loadeddata' : 'load',
+        () => transferBackground(media, window.music.call, lifetime.signal).catch(() => {}),
+        { once: true, signal: lifetime.signal },
+      )
+    }
     node.src = url
     return () => {
+      lifetime.abort()
       if (media.video) node.pause()
       node.removeAttribute('src')
       if (media.video) node.load()
       URL.revokeObjectURL(url)
     }
-  }, [media])
+  }, [media, preview])
   useEffect(() => {
     if (!media.video) return
     const node = ref.current

@@ -28,7 +28,7 @@ export async function launch(test, opts = {}) {
     env.WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = resolve(
       '.cache/v05/edge/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.78.x64',
     )
-  const child = spawn(path, [], { env, windowsHide: true, stdio: 'ignore' })
+  const child = spawn(path, ['--classic'], { env, windowsHide: true, stdio: 'ignore' })
   let browser, p
   try {
     const url = 'http://127.0.0.1:' + port
@@ -60,7 +60,7 @@ export async function launch(test, opts = {}) {
         signal: child.signalCode,
         transport,
         targets,
-        runtime: existsSync(join(path, '..', 'service.cjs')),
+        runtime: existsSync(join(path, '..', 'noctlume.exe')),
         expanded: existsSync(join(data, 'runtime')),
         appStarted: existsSync(join(data, 'profile', 'v5')),
         web: existsSync(env.WEBVIEW2_USER_DATA_FOLDER || join(data, 'profile', 'v5', 'web')),

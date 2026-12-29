@@ -1,14 +1,14 @@
 name: Проверки Luma
 on:
   push:
-    branches: [main, 'release/3.2.3', 'release/3.3.0', 'release/3.3.1', 'release/3.4.0']
+    branches: [main, 'release/3.2.3', 'release/3.3.0', 'release/3.3.1', 'release/3.4.0', 'release/4.0.0']
   pull_request:
 permissions:
   contents: read
 jobs:
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,8 +22,29 @@ jobs:
       - run: node scripts/check-cloud-form.mjs
       - run: npm.cmd run build
       - run: node scripts/check-release-source.mjs
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked -- --test-threads=1
-      - run: cargo test --manifest-path native/Cargo.toml --locked
+      - run: node crates/luma-ui/scripts/check-native-locale.mjs --json
+      - name: Provide the WebView2 prerequisite on the disposable runner
+        shell: pwsh
+        run: |
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
+          if (Get-ChildItem -Path "$edge\*\msedgewebview2.exe" -ErrorAction SilentlyContinue) {
+            Write-Output 'System WebView2 found'
+          } else {
+            Write-Output 'System WebView2 missing. Preparing the pinned Microsoft runtime used by Offline.'
+            python -c "import runpy; p=runpy.run_path('scripts/portable.py'); p['ensure_runtime'](p['CAB'],p['CAB_URL'],p['CAB_SHA256'],512*1024*1024)"
+            if ($LASTEXITCODE) { throw 'Could not verify Microsoft WebView2' }
+            New-Item -ItemType Directory -Force .cache/v05/edge | Out-Null
+            expand.exe .cache/v05/webview.cab -F:* .cache/v05/edge | Out-Null
+            if ($LASTEXITCODE) { throw 'Could not expand WebView2' }
+            $runtime = Get-ChildItem -Path '.cache/v05/edge/*/msedgewebview2.exe' -File | Select-Object -First 1
+            if (!$runtime) { throw 'Missing runtime executable' }
+            "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
+            'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
+          }
+      - run: ./scripts/check-native.ps1 -Upgrade
+      - name: System media transport on the disposable machine
+        shell: powershell
+        run: ./scripts/check-native-media.ps1 -Exe .cache/verify/debug/noctlume.exe
   interface:
     runs-on: windows-latest
     timeout-minutes: 12

@@ -30,18 +30,18 @@ fn cut(text: &str, limit: usize) -> String {
 }
 
 #[derive(Debug)]
-struct Status<'a> {
-    en: bool,
-    text: String,
-    tooltip: String,
-    toggle: &'static str,
-    like: &'static str,
-    ticket: Option<&'a str>,
-    queue: bool,
-    next: bool,
+pub(crate) struct Status<'a> {
+    pub(crate) en: bool,
+    pub(crate) text: String,
+    pub(crate) tooltip: String,
+    pub(crate) toggle: &'static str,
+    pub(crate) like: &'static str,
+    pub(crate) ticket: Option<&'a str>,
+    pub(crate) queue: bool,
+    pub(crate) next: bool,
 }
 
-fn status(v: &Value) -> Status<'_> {
+pub(crate) fn status(v: &Value) -> Status<'_> {
     let en = v["en"] == true;
     let label = |ru, english| if en { english } else { ru };
     let hidden = v["hidden"] != false;

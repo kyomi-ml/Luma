@@ -28,14 +28,12 @@ for (const pass of [0, 1])
     if (!pass) {
       for (const f of [
         'noctlume.exe',
-        'node.exe',
-        'service.cjs',
         'THIRD-PARTY-NOTICES.txt',
-        'dpapi.node',
       ]) {
         assert.equal(digest(join(data, 'runtime', dirs[0], f)), digest(join('release/noctlume-x64', f)))
       }
-      assert(!existsSync(join(data, 'runtime', dirs[0], 'noctlume-output.exe')))
+      for (const old of ['noctlume-output.exe','node.exe','service.cjs','dpapi.node'])
+        assert(!existsSync(join(data, 'runtime', dirs[0], old)))
       const sounds = readdirSync('public/sounds')
       const decoded = await p.evaluate(async (names) => {
         const ac = new OfflineAudioContext(1, 1, 16000)

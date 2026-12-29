@@ -104,13 +104,34 @@ fn state(c: &Connection) -> Result<Value> {
     }
     Ok(result)
 }
-fn update(c: &Connection, owner: i64, mut patch: Value) -> Result<()> {
+fn update(c: &Connection, owner: i64, patch: Value) -> Result<()> {
+    update_shared(c, owner, patch, &Default::default())
+}
+fn update_shared(
+    c: &Connection,
+    owner: i64,
+    mut patch: Value,
+    shared: &luma_ui::SharedFields,
+) -> Result<()> {
     let map = patch.as_object_mut().ok_or("invalid patch")?;
-    if let Some(files) = map.remove("files") {
+    if shared.keys().any(|k| {
+        map.contains_key(k)
+            || matches!(
+                k.as_str(),
+                "settings" | "position" | "resume" | "clearListening" | "listening"
+            )
+    }) {
+        return Err("duplicate or invalid column".into());
+    }
+    let inline_files = map.remove("files");
+    if let Some(files) = inline_files
+        .as_ref()
+        .or_else(|| shared.get("files").map(AsRef::as_ref))
+    {
         if !files.is_array() {
             return Err("invalid files".into());
         }
-        put(c, "files", &files)?;
+        put(c, "files", files)?;
     }
     if let Some(settings) = map.get_mut("settings") {
         let options = settings.as_object_mut().ok_or("invalid preferences")?;
@@ -124,21 +145,35 @@ fn update(c: &Connection, owner: i64, mut patch: Value) -> Result<()> {
             put(c, "common", &common)?;
         }
     }
-    if let Some(lists) = map.get("lists") {
+    let mut fields = map
+        .iter()
+        .map(|(k, v)| (k.as_str(), v))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    fields.extend(
+        shared
+            .iter()
+            .filter(|(k, _)| k.as_str() != "files")
+            .map(|(k, v)| (k.as_str(), v.as_ref())),
+    );
+    if let Some(lists) = fields.get("lists") {
         c.execute("DELETE FROM device.published WHERE owner=?", [owner])?;
         for l in lists.as_array().ok_or("invalid lists")? {
             if l["shared"] == true {
                 let key = l["id"].as_str().ok_or("invalid list id")?;
-                let item =
-                    json!({"id":key,"title":l["title"],"cover":l["cover"],"tracks":l["tracks"]});
+                let item = std::collections::BTreeMap::from([
+                    ("id", &l["id"]),
+                    ("title", &l["title"]),
+                    ("cover", &l["cover"]),
+                    ("tracks", &l["tracks"]),
+                ]);
                 c.execute(
                     "INSERT INTO device.published(owner,list,data) VALUES(?,?,?)",
-                    params![owner, key, item.to_string()],
+                    params![owner, key, serde_json::to_string(&item)?],
                 )?;
             }
         }
     }
-    apply(c, &patch)
+    apply_fields(c, &fields)
 }
 fn available(c: &Connection, old: &Value) -> Result<Value> {
     let mut result = json!({});
@@ -385,6 +420,25 @@ impl Hub {
         self.summary()
     }
 
+    /// Validate one classic background transfer without materializing the
+    /// library. The caller holds the Hub lock until the final file is linked.
+    pub(crate) fn matches_material(&self, epoch: u64, owner: i64, marker: &str) -> bool {
+        epoch > 0
+            && owner > 0
+            && self.epoch == epoch
+            && self.owner == owner
+            && self.db.as_ref().is_some_and(|db| {
+                db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM profile_values WHERE key='settings'
+                    AND json_type(value,'$.materialId')='text'
+                    AND json_extract(value,'$.materialId')=?1)",
+                    [marker],
+                    |row| row.get::<_, bool>(0),
+                )
+                .unwrap_or(false)
+            })
+    }
+
     fn summary(&self) -> Result<Value> {
         let c = self.db.as_ref().ok_or("closed")?;
         let name: String = c.query_row(
@@ -423,6 +477,21 @@ impl Hub {
             json!({"owner":self.owner,"online":self.online,"name":name,"epoch":self.epoch,
          "people":people,"shared":shared,"groups":groups,"unowned":unowned,"deferred":device_value(c,"deferred")?==true}),
         )
+    }
+    pub(crate) fn write_snapshot(
+        &mut self,
+        epoch: u64,
+        inline: Value,
+        fields: &luma_ui::SharedFields,
+    ) -> Result<Value> {
+        if self.epoch != epoch || epoch == 0 {
+            return Err("obsolete snapshot".into());
+        }
+        let c = self.db.as_mut().ok_or("profile is closed")?;
+        let tx = c.transaction()?;
+        update_shared(&tx, self.owner, inline, fields)?;
+        tx.commit()?;
+        Ok(Value::Null)
     }
     pub fn run(&mut self, legacy: &Path, cmd: &str, mut request: Value) -> Result<Value> {
         if cmd == "profileOpen" {
@@ -498,14 +567,35 @@ impl Hub {
                     _ => return Err("unsupported file operation".into()),
                 }
                 if request["op"] == "owned" {
-                    let mut q = tx.prepare(
-                        "SELECT key FROM device.locations JOIN temp.library_files USING(key)
-                         WHERE owner=?",
-                    )?;
-                    let keys = q
-                        .query_map([owner], |r| r.get::<_, String>(0))?
-                        .collect::<rusqlite::Result<Vec<_>>>()?;
-                    context["keys"] = json!(keys);
+                    // Batch requests can only narrow the same ownership
+                    // check. An empty or malformed batch must never fall
+                    // back to enumerating the account's entire library.
+                    let keys = if let Some(keys) = request.get("keys") {
+                        let requested = keys.as_array().ok_or("invalid key batch")?;
+                        if requested.len() > 100_000
+                            || requested
+                                .iter()
+                                .any(|k| k.as_str().is_none_or(|s| s.is_empty() || s.len() > 512))
+                        {
+                            return Err("invalid key batch".into());
+                        }
+                        let mut q = tx.prepare_cached(
+                            "SELECT key FROM device.locations JOIN temp.library_files USING(key)
+                             WHERE owner=?1 AND key IN (SELECT value FROM json_each(?2))",
+                        )?;
+                        q.query_map(params![owner, keys.to_string()], |r| {
+                            r.get::<_, String>(0).map(Value::String)
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?
+                    } else {
+                        let mut q = tx.prepare_cached(
+                            "SELECT key FROM device.locations JOIN temp.library_files USING(key)
+                             WHERE owner=?",
+                        )?;
+                        q.query_map([owner], |r| r.get::<_, String>(0).map(Value::String))?
+                            .collect::<rusqlite::Result<Vec<_>>>()?
+                    };
+                    context["keys"] = Value::Array(keys);
                 }
                 if request["op"] == "upload" {
                     // Recheck the live profile on every transfer, including after a

@@ -6,12 +6,12 @@
 
 **Музыкальный плеер для Windows, который начинается с вашей папки с музыкой.**
 
-[![Скачать MSI для Windows x64](https://img.shields.io/badge/Скачать_MSI_для_Windows_x64-3.4.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x64.msi)
-[![Смотреть видео](https://img.shields.io/badge/Смотреть_обзор-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-322.mp4)
+[![Скачать MSI для Windows x64](https://img.shields.io/badge/Скачать_MSI_для_Windows_x64-4.0.0-eeeeee?style=for-the-badge&labelColor=252525)](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/Luma-4.0.0-x64.msi)
+[![Смотреть видео](https://img.shields.io/badge/Обзор_3.2.2-30_секунд-373737?style=for-the-badge&labelColor=151515)](https://music.yukihoshi.online/preview-322.mp4)
 
 [English](README.en.md) · [Сайт](https://music.yukihoshi.online) · [Что нового](CHANGELOG.md) · [Руководство](docs/GUIDE.md) · [Все выпуски](https://github.com/kyomi-ml/Luma/releases)
 
-[![Демонстрация Luma в Windows. Нажмите для просмотра полного ролика](docs/media/preview.gif)](https://music.yukihoshi.online/preview-322.mp4)
+[![Нативное окно Luma 4.0.0 с демонстрационной медиатекой](docs/media/home-400.png)](docs/NATIVE.md)
 
 </div>
 
@@ -19,9 +19,9 @@
 
 ## Установка в Windows x64
 
-В [MSI](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x64.msi) уже есть сам плеер. В мастере выберите ярлык в меню «Пуск», на рабочем столе, в обоих местах или нигде. По умолчанию выбран только «Пуск». Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
+В [MSI](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/Luma-4.0.0-x64.msi) уже есть сам плеер. В мастере выберите ярлык в меню «Пуск», на рабочем столе, в обоих местах или нигде. По умолчанию выбран только «Пуск». Без ярлыков нажмите **Win + R** и введите `%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe`.
 
-**В Luma 3.4.0** плейлисты собраны в **Медиатека → Списки**. Очередь, история и настройки профиля остаются на вашем ПК. В настройках появился плавный переход между вкладками, а Discord теперь получает публичные обложки Яндекс Музыки при включённой интеграции.
+**Luma 4.0.0 работает на Rust.** Плеер сам рисует окно, декодирует звук и читает медиатеку. При обычном запуске ему не нужны Node.js и WebView2. После обновления можно продолжить старую очередь, открыть свои списки в медиатеке и пользоваться прежними клавишами. [Что изменилось и как вернуться к привычному интерфейсу](docs/NATIVE.md).
 
 **Переход с noctlume.** Сохраните копию профиля, закройте плеер и запустите новый MSI поверх прежней установки. Старые версии проверяют имя репозитория и не могут установить Luma автоматически. Профиль и медиатека сохранятся. [Установка и восстановление](installer/README.md) · [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)
 
@@ -77,17 +77,17 @@
 
 ## Первый запуск
 
-1. **[Скачайте Luma-3.4.0-x64.msi](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x64.msi)**, установите плеер и запустите **Luma** через «Пуск», если оставили этот ярлык. Для запуска нужен Microsoft Edge WebView2.
+1. **[Скачайте Luma-4.0.0-x64.msi](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/Luma-4.0.0-x64.msi)**, установите плеер и запустите **Luma** через «Пуск», если оставили этот ярлык. Для основного окна нужны Vulkan или DirectX 12. Для режима совместимости и переноса старых фотофонов нужен WebView2.
 2. Откройте **Мои файлы → Добавить папку**. Проверьте найденные записи и подтвердите добавление. Для первой пробы подойдёт папка с одним альбомом.
 3. Нажмите обложку в списке. Нажмите название трека внизу и выберите **Обложка**, **Винил** или **Текст**. Нажмите `Esc`, чтобы вернуться к списку.
 4. На **Главной** нажмите **Настроить**. Переставьте разделы, спрячьте лишнее и укажите, какую страницу открывать при запуске.
 
 > Перед обновлением сохраните копию профиля в настройках хранилища. Для совместимости с прежними версиями процесс Luma в Диспетчере задач называется `noctlume.exe`, а данные остаются в `%LOCALAPPDATA%\nosociety-music` даже после удаления приложения.
 
-Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
+Сборка без цифровой подписи. Сверьте файл с [SHA256SUMS.txt](https://github.com/kyomi-ml/Luma/releases/download/v4.0.0/SHA256SUMS.txt) на странице релиза. В PowerShell из папки загрузки выполните
 
 ```powershell
-Get-FileHash .\Luma-3.4.0-x64.msi -Algorithm SHA256
+Get-FileHash .\Luma-4.0.0-x64.msi -Algorithm SHA256
 ```
 
 ## Что попробовать сегодня
@@ -124,7 +124,7 @@ Get-FileHash .\Luma-3.4.0-x64.msi -Algorithm SHA256
 
 **Данные профиля.** Luma хранит плейлисты, очередь, историю и настройки на этом ПК. Для переноса на другой компьютер можно [экспортировать список без путей](docs/IMPORT-320.md) и сопоставить его с файлами на втором ПК. В [руководстве по приватности](docs/PRIVACY.md) описано, что передают интеграции.
 
-**Платформы.** Выпуск 3.4.0 предназначен для Windows x64. Управление с телефона по локальной сети требует запущенного плеера на ПК.
+**Платформы.** Выпуск 4.0.0 предназначен для Windows x64. Управление с телефона по локальной сети требует запущенного плеера на ПК.
 
 ## Лицензия
 

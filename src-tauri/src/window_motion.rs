@@ -71,7 +71,7 @@ impl Drop for Batch {
     }
 }
 
-fn system_motion() -> bool {
+pub(crate) fn system_motion() -> bool {
     let n = size_of::<ANIMATIONINFO>() as u32;
     let mut info = ANIMATIONINFO {
         cbSize: n,

@@ -1,0 +1,23 @@
+[package]
+name = "luma-runtime"
+version = "4.0.0"
+license = "GPL-3.0-only"
+edition = "2024"
+publish = false
+
+[dependencies]
+luma-links = { path = "../luma-links" }
+luma-files = { path = "../luma-files" }
+luma-catalog = { path = "../luma-catalog" }
+tokio = { version = "1.55", features = ["fs", "rt-multi-thread", "sync", "net", "time", "io-util", "macros"] }
+tokio-util = {version = "0.7", features = ["io","rt"]}
+reqwest = {version="0.13", default-features=false, features=["native-tls","stream","system-proxy"]}
+hyper = { version = "1", features = ["http1", "server"] }
+http-body-util = "0.1"
+futures-util = "0.3"
+bytes = "1"
+serde_json = "1"
+uuid = {version="1",features=["v4"]}
+
+[dev-dependencies]
+tempfile = "3"

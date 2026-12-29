@@ -13,9 +13,8 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 ROOT = Path("release/noctlume-x64")
 LAUNCHER = Path(".cache/launcher.exe")
 # Files are allowlisted. Earlier build directories may still contain optional workers.
-PROGRAMS = ("noctlume.exe", "node.exe", "service.cjs", "dpapi.node")
+PROGRAMS = ("noctlume.exe",)
 LICENSES = {
-    "Node-LICENSE.txt": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace",
     "AutoEq-LICENSE.txt": "a6e96e96a51b5bd7df0b926c325f7cef267064bc4b3c013a61a7565521a6a77a",
     "Apache-2.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
 }

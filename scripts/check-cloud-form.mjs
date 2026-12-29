@@ -15,7 +15,7 @@ try {
   app = await testCloud({ origin })
   const start = await app.api('/auth/start', 'POST', { name: 'Проверка формы' })
   const { cookie, ticket } = await app.handshake('123', undefined, start)
-  browser = await chromium.launch({ channel: 'chrome', headless: true })
+  browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSERS_PATH ? undefined : 'chrome', headless: true })
   const page = await browser.newPage()
   const [name, value] = cookie.split('=')
   await page.context().addCookies([{ name, value, url: origin + '/api/v1/auth/', httpOnly: true }])

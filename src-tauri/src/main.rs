@@ -1,5 +1,8 @@
 #![windows_subsystem = "windows"]
+mod desktop;
 mod distribution;
+mod native;
+use desktop::Desktop;
 mod documents;
 mod library;
 mod media_export;
@@ -22,8 +25,11 @@ type Database = Arc<Mutex<store::profiles::Hub>>;
 async fn database(app: &AppHandle, op: &str, data: Value) -> Reply {
     let store = app.state::<Database>().inner().clone();
     let dir = app.state::<Ui>().dir.clone();
+    query(store, dir, op, data).await
+}
+async fn query(store: Database, dir: PathBuf, op: &str, data: Value) -> Reply {
     let op = op.to_owned();
-    tauri::async_runtime::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         store.lock().map_err(|_| "Хранилище недоступно".to_string())?
             .run(&dir, &op, data).map_err(|_| match op.as_str() {
                 "importSelected" | "profileOpen" => "Не удалось открыть данные профиля. Проверьте исходную медиатеку и свободное место.".to_string(),
@@ -204,6 +210,17 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
     match name.as_str() {
         "resourceHint" => return Ok(resources::hint()),
         "rendererMemory" => return Ok(resources::memory(&window).await),
+        "migrateBackground" => {
+            if !ui.profile_read.load(Ordering::Acquire) {
+                return Err("Медиатека ещё не открыта.".to_string());
+            }
+            return native::appearance::migrate_background(
+                app.state::<Database>().inner().clone(),
+                ui.dir.with_file_name("v6"),
+                args.get_mut(0).map(Value::take).unwrap_or_default(),
+            )
+            .await;
+        }
         "mediaSync" => return windows_media::sync(&window, args[0].take()).await,
         "mediaArt" => return windows_media::art(&window, args[0].take()).await,
         "updateStatus" | "updateDownload" | "updateCancel" | "updateInstall" => {
@@ -281,18 +298,21 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             return svc.request(&name, json!([args[0], args[1], context])).await;
         }
         "ownedFiles" => {
-            let mut context = database(app, "yandexContext", json!({"epoch":args[0]["epoch"],"op":"owned"})).await?;
+            let mut scope = json!({"epoch":args[0]["epoch"],"op":"owned"});
+            if let Some(keys) = args[0].get("keys") {
+                scope["keys"] = keys.clone();
+            }
+            let mut context = database(app, "yandexContext", scope).await?;
             return Ok(context["keys"].take());
         }
         "yandexFiles" => {
             let req = &args[0]["request"];
-            let context = database(
-                app,
-                "yandexContext",
-                json!({"epoch":args[0]["epoch"],"op":req["op"],"key":req["key"],
-                    "automatic":req["automatic"]}),
-            )
-            .await?;
+            let mut scope = json!({"epoch":args[0]["epoch"],"op":req["op"],"key":req["key"],
+                "automatic":req["automatic"]});
+            if req["op"] == "owned" && req["sizes"] == true {
+                scope["keys"] = req["keys"].clone();
+            }
+            let context = database(app, "yandexContext", scope).await?;
             return svc.request("__yandexFiles", json!([context, req])).await;
         }
         "storageMount" => {
@@ -316,14 +336,15 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         }
         n if n.starts_with("library") => {
             return library::run(
-                &window,
+                Desktop::Classic(&window),
                 n,
                 args.get_mut(0).map(Value::take).unwrap_or_default(),
             )
             .await;
         }
         n if n.starts_with("__") => return Err("Недоступно".into()),
-        "serviceRetry" => return svc.retry(),
+        "serviceRetry" => return Ok(json!(false)),
+        "checkVersion" => return updater::latest().await,
         "showProfileFolder" => {
             // Resolve the fixed directory exactly as Hub does, without accepting
             // a path from the webview or creating an empty replacement profile.
@@ -338,7 +359,7 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             let target = window.clone();
             let _ =
                 tauri::async_runtime::spawn_blocking(move || window_placement::save(&target)).await;
-            svc.stop();
+            svc.stop().await;
             updater::after_save();
             app.exit(0)
         }
@@ -378,10 +399,10 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             return Ok(json!(true));
         }
         "saveDocument" => {
-            return documents::save(&window, args[0].take()).await;
+            return documents::save(Desktop::Classic(&window), args[0].take()).await;
         }
         "exportTagged" => {
-            return media_export::run(&window, args[0].take()).await;
+            return media_export::run(Desktop::Classic(&window), args[0].take()).await;
         }
         "open" => {
             let url = match arg {
@@ -460,7 +481,12 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             return Ok(picked["items"].take());
         }
         "playlistImport" | "playlistExport" => {
-            return playlists::run(&window, name == "playlistExport", args[0].clone()).await;
+            return playlists::run(
+                Desktop::Classic(&window),
+                name == "playlistExport",
+                args[0].clone(),
+            )
+            .await;
         }
         "exportPrefs" => {
             if let Some(f) = rfd::AsyncFileDialog::new()
@@ -519,9 +545,70 @@ fn close_overlay(window: WebviewWindow) {
         let _ = window.destroy();
     }
 }
+fn application_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
 fn main() {
     if updater::helper() {
         return;
+    }
+    let dir = env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .map(|root| root.join("nosociety-music").join("profile").join("v5"));
+    let Some(dir) = dir.filter(|path| fs::create_dir_all(path).is_ok()) else {
+        rfd::MessageDialog::new()
+            .set_title("Luma")
+            .set_description("Не удалось открыть папку профиля. Проверьте свободное место и доступ к %LOCALAPPDATA%\\nosociety-music. Не удаляйте папку с медиатекой.")
+            .show();
+        return;
+    };
+    if native::legacy::requested() {
+        #[cfg(feature = "qa")]
+        native::qa::init(&dir);
+        native::legacy::reader(dir);
+        return;
+    }
+    let instance = match native::Instance::first(&dir) {
+        Ok(Some(guard)) => Arc::new(Mutex::new(guard)),
+        Ok(None) => return,
+        Err(_) => {
+            let _ = rfd::MessageDialog::new()
+                .set_title("Luma")
+                .set_description("Не удалось открыть сеанс приложения.")
+                .show();
+            return;
+        }
+    };
+    #[cfg(feature = "qa")]
+    native::qa::init(&dir);
+    let classic = env::args_os().any(|arg| arg == "--classic");
+    if !classic {
+        let result = native::run(dir.clone(), instance.clone());
+        if result.is_ok() {
+            return;
+        }
+        #[cfg(feature = "qa")]
+        panic!("Native initialization failed: {result:?}");
+        #[cfg(not(feature = "qa"))]
+        {
+            // Winit and WebView2 both own the UI message loop. Restart cleanly
+            // if creating the GPU adapter failed, before the user loaded a view.
+            let choice = rfd::MessageDialog::new()
+                .set_title("Luma")
+                .set_description(
+                    "Не удалось запустить нативное окно. Открыть плеер в режиме совместимости?",
+                )
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show();
+            if choice == rfd::MessageDialogResult::Yes
+                && let Ok(exe) = env::current_exe()
+            {
+                drop(instance);
+                let _ = std::process::Command::new(exe).arg("--classic").spawn();
+            }
+            return;
+        }
     }
     let root = env::current_exe().unwrap().parent().unwrap().to_path_buf();
     if tauri::webview_version().is_err() && env::var_os("NOSOCIETY_FIXED").is_none() {
@@ -571,17 +658,6 @@ fn main() {
             .spawn();
         return;
     }
-    let dir = env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|root| root.is_absolute())
-        .map(|root| root.join("nosociety-music").join("profile").join("v5"));
-    let Some(dir) = dir.filter(|path| fs::create_dir_all(path).is_ok()) else {
-        rfd::MessageDialog::new()
-            .set_title("Luma")
-            .set_description("Не удалось открыть папку профиля. Проверьте свободное место и доступ к %LOCALAPPDATA%\\nosociety-music. Не удаляйте папку с медиатекой.")
-            .show();
-        return;
-    };
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal(app)))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -597,8 +673,12 @@ fn main() {
             replay::copy_replay
         ])
         .setup(move |app| {
+            let activation = app.handle().clone();
+            if let Ok(mut gate) = instance.lock() {
+                gate.listen(move || reveal(&activation));
+            }
             let h = app.handle().clone();
-            app.manage(Service::start(h.clone(), &root, &dir)?);
+            app.manage(Service::start(h.clone(), &dir)?);
             let tray = player_tray::setup(&h).is_ok();
             let hidden = tray && startup::hidden();
             h.state::<Ui>().tray_ready.store(tray, Ordering::Release);
@@ -664,7 +744,7 @@ fn main() {
             });
             Ok(())
         })
-        .run(tauri::generate_context!());
+        .run(application_context());
     if result.is_err() {
         rfd::MessageDialog::new()
             .set_title("Luma")
