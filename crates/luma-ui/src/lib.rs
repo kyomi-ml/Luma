@@ -118,6 +118,8 @@ struct Storage {
     after: Vec<OnSave>,
     pending_profile: Option<OnProfileSave>,
     dirty: BTreeSet<String>,
+    public_checkpoint: Option<ProfileData>,
+    private_queue_edit: bool,
     due: Option<Instant>,
     writing: bool,
     failed: Option<String>,
@@ -125,6 +127,9 @@ struct Storage {
     reload: bool,
     switching: bool,
     pending_close: bool,
+}
+fn playback_field(key: &str) -> bool {
+    matches!(key, "queue" | "queueOrder" | "position" | "resume")
 }
 #[derive(Default)]
 struct Navigation {
@@ -418,10 +423,18 @@ impl Luma {
         let mut patch = json!({});
         let mut fields = SharedFields::new();
         for k in &keys {
-            if let Some(value) = self.data.snapshot(k) {
+            let source = if playback_field(k) {
+                self.storage
+                    .public_checkpoint
+                    .as_ref()
+                    .unwrap_or(&self.data)
+            } else {
+                &self.data
+            };
+            if let Some(value) = source.snapshot(k) {
                 fields.insert(k.clone(), value);
             } else {
-                patch[k] = self.data[k].clone();
+                patch[k] = source[k].clone();
             }
         }
         let times = patch["listening"].as_object().cloned().unwrap_or_default();
@@ -445,6 +458,8 @@ impl Luma {
                     app.storage.failed = Some(message);
                     app.nav.modal = "save-error".into();
                     app.fire("showSaveError", json!([]));
+                } else if !app.storage.dirty.iter().any(|k| playback_field(k)) {
+                    app.storage.public_checkpoint = None;
                 }
                 app.tick_save();
             },
@@ -492,10 +507,32 @@ impl Luma {
             );
         }
     }
+    /// A delayed write or failed write can still refer to the public queue
+    /// when a private play replaces it. Freeze only those pending fields.
+    fn pause_queue_writes(&mut self) {
+        if !self.player.private
+            && (self.storage.writing || self.storage.dirty.iter().any(|k| playback_field(k)))
+        {
+            self.storage.public_checkpoint = Some(self.data.playback_snapshot());
+        }
+    }
     pub fn changed(&mut self, key: &str) {
         self.revise(key);
         if !self.ready {
             return;
+        }
+        if key == "settings" && self.settings()["privateMode"] == true {
+            self.pause_queue_writes();
+        }
+        if playback_field(key) {
+            if self.player.private || self.settings()["privateMode"] == true {
+                self.storage.private_queue_edit |= key == "queue";
+                return;
+            }
+            self.storage.public_checkpoint = None;
+            if std::mem::take(&mut self.storage.private_queue_edit) {
+                self.storage.dirty.insert("queue".into());
+            }
         }
         self.storage.dirty.insert(key.to_owned());
         self.storage

@@ -448,6 +448,13 @@ try {
   await button('Импорт плейлиста', page).click()
   await button('Оставить как есть').waitFor()
   await assertFit('native-duplicate')
+  // The standalone duplicate prompt has no playlistTransfer parent. Its
+  // shadow canvas is sized on a later frame, after the controls are visible.
+  await dialog.evaluate(async () => {
+    await document.fonts.ready
+    for (let frame = 0; frame < 4; frame++) await new Promise(requestAnimationFrame)
+  })
+  await assertFit('native-duplicate-painted')
   assert.equal(await page.evaluate(() => window.writeCount), 2)
   await button('Создать копию').click()
   await dialog.waitFor({ state: 'hidden' })

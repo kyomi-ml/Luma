@@ -81,7 +81,7 @@ dialog.wide:has(.playlistTransfer) .dialogBody > .section {
 }
 /* GlassLayer allocates extra transparent canvas space for the button shadow.
    Keep that overscan out of the dialog's scrollable area. */
-:is(.playlistTransfer, .playlistDocument) button[data-glass-host] {
+:is(.playlistTransfer, .playlistDocument, .ptDuplicate) button[data-glass-host] {
   overflow: clip;
   overflow-clip-margin: 9px;
 }

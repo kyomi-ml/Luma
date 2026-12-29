@@ -166,6 +166,15 @@ impl Presence {
         Self { tx }
     }
     pub async fn publish(&self, id: &Value, track: &Value) -> Reply {
+        self.enqueue(id, track).await?.await.map_err(|_| ERROR)?
+    }
+    // Admission and acknowledgment are separate. Only the actor owns the
+    // pipe and the rate limit. A newer line replaces a pending one there.
+    pub async fn enqueue(
+        &self,
+        id: &Value,
+        track: &Value,
+    ) -> Result<oneshot::Receiver<Reply>, String> {
         let invalid = || "Проверьте Application ID Discord".to_string();
         let id = if id.is_null() || id == "" || id == false {
             ""
@@ -188,7 +197,7 @@ impl Presence {
         )
         .await
     }
-    async fn send(&self, id: &str, card: Value) -> Reply {
+    async fn send(&self, id: &str, card: Value) -> Result<oneshot::Receiver<Reply>, String> {
         let (answer, rx) = oneshot::channel();
         self.tx
             .send(Message {
@@ -198,7 +207,7 @@ impl Presence {
             })
             .await
             .map_err(|_| ERROR)?;
-        rx.await.map_err(|_| ERROR)?
+        Ok(rx)
     }
 }
 
@@ -474,6 +483,63 @@ mod tests {
     }
 
     use std::sync::Arc;
+    #[tokio::test(start_paused = true)]
+    async fn native_queue_revokes_in_order_before_a_delayed_ack() {
+        let (client, server) = tokio::io::duplex(8192);
+        let mut server = Some(Box::new(server) as Pipe);
+        let mut client = Some(Box::new(client) as Pipe);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let dir = tempfile::tempdir().unwrap();
+        let links = crate::Links {
+            presence: Presence::with_connector(
+                Arc::new(move |_, v| tx.send(v).unwrap()),
+                Box::new(move || client.take()),
+            ),
+            remote: crate::phone::Remote::new(Arc::new(|_, _| {})),
+            obs: Default::default(),
+            widget: crate::widget::Widget::new(dir.path()),
+        };
+        let mut buf = vec![];
+        let mut t = track();
+        t["line"] = json!("Test line 1");
+        let before = Instant::now();
+        // The native host processes these calls serially. The IPC actor must
+        // see a revoke even if Discord has not acknowledged the first line.
+        timeout(Duration::from_millis(100), async {
+            links
+                .call("__queuePresence", &[json!(CLIENT), t.clone()])
+                .await
+                .unwrap();
+            assert_eq!(read(&mut server, &mut buf).await.unwrap().0, 0);
+            write(server.as_mut().unwrap(), 1, &json!({"evt":"READY"}))
+                .await
+                .unwrap();
+            let first = read(&mut server, &mut buf).await.unwrap().1;
+            assert_eq!(first["args"]["activity"]["state"], "Test line 1");
+            for n in 2..=30 {
+                t["line"] = json!(format!("Test line {n}"));
+                links
+                    .call("__queuePresence", &[json!(CLIENT), t.clone()])
+                    .await
+                    .unwrap();
+            }
+            links
+                .call("presence", &[Value::Null, Value::Null])
+                .await
+                .unwrap();
+            let clear = read(&mut server, &mut buf).await.unwrap().1;
+            assert_eq!(clear["cmd"], "SET_ACTIVITY");
+            assert_eq!(clear["args"]["activity"], Value::Null);
+            assert!(read(&mut server, &mut buf).await.is_err());
+        })
+        .await
+        .expect("Discord ACK blocked the ordered native queue");
+        assert!(before.elapsed() < LINE);
+        tokio::time::advance(WINDOW + TIMEOUT).await;
+        tokio::task::yield_now().await;
+        assert!(rx.try_recv().is_err());
+    }
+
     #[tokio::test]
     async fn handshake_ping_and_latest_ack_only() {
         let (client, server) = tokio::io::duplex(8192);

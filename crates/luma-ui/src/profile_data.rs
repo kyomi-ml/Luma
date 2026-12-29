@@ -38,6 +38,17 @@ impl IndexMut<&str> for ProfileData {
     }
 }
 impl ProfileData {
+    /// Keep a pending public checkpoint immutable across a private listening
+    /// session. Share the queue until an edit, including on large libraries.
+    pub fn playback_snapshot(&self) -> Self {
+        Self(
+            self.0
+                .iter()
+                .filter(|(k, _)| crate::playback_field(k))
+                .map(|(k, v)| (k.clone(), Arc::clone(v)))
+                .collect(),
+        )
+    }
     /// Share a read-only list between profile keys. Mutations split through IndexMut.
     pub fn share(&mut self, key: &str, value: Arc<Value>) {
         self.0.insert(key.to_owned(), value);

@@ -202,6 +202,16 @@ impl Drop for Internet {
         }
     }
 }
+// A GitHub API quota response is not a transient network failure. In
+// particular, do not immediately retry it or relax the MSI verification.
+fn follow_redirect(address: &str, status: &str) -> Result<bool> {
+    match status {
+        "200" => Ok(false),
+        "403" | "429" if address == LATEST => Err("rateLimited"),
+        "301" | "302" | "303" | "307" | "308" if address != LATEST => Ok(true),
+        _ => Err("network"),
+    }
+}
 // Retry a transient handshake or redirect failure once, before the first byte
 // reaches the sink. Never replay a partial MSI into the same file.
 fn get(
@@ -276,14 +286,9 @@ fn get_once(
             }
             (session, conn, req)
         };
-        match req.header(WINHTTP_QUERY_STATUS_CODE)?.as_str() {
-            "200" => (),
-            "301" | "302" | "303" | "307" | "308" if address != LATEST => {
-                url = url::Url::parse(&req.header(WINHTTP_QUERY_LOCATION)?)
-                    .map_err(|_| "metadata")?;
-                continue;
-            }
-            _ => return Err("network"),
+        if follow_redirect(address, &req.header(WINHTTP_QUERY_STATUS_CODE)?)? {
+            url = url::Url::parse(&req.header(WINHTTP_QUERY_LOCATION)?).map_err(|_| "metadata")?;
+            continue;
         }
         let mut buf = vec![0u8; 64 * 1024];
         let mut total = 0;
@@ -393,6 +398,10 @@ pub async fn latest() -> Reply {
             .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|_| "metadata"))
             .and_then(|data| inspect_latest(&data))
             .map_err(|e| match e {
+                "rateLimited" => {
+                    "Сервис GitHub временно ограничил запросы. Проверьте обновления позже."
+                        .to_string()
+                }
                 "incomplete" => {
                     "Установщик MSI ещё недоступен. Повторите проверку позже.".to_string()
                 }
@@ -476,8 +485,8 @@ fn previous_result(v: &str, result: &str) -> Value {
             updated["restartFailed"] = json!(true);
             updated
         }
-        "network" | "metadata" | "integrity" | "storage" | "version" | "restart"
-        | "unsupported" | "busy" | "handoff" | "installCancelled" | "reboot" => {
+        "network" | "rateLimited" | "metadata" | "integrity" | "storage" | "version"
+        | "restart" | "unsupported" | "busy" | "handoff" | "installCancelled" | "reboot" => {
             status(true, "error", v, result)
         }
         _ => status(true, "error", v, "installer"),
@@ -1095,6 +1104,20 @@ mod tests {
     }
 
     #[test]
+    fn metadata_limits_do_not_trigger_immediate_network_retries_or_redirects() {
+        for code in ["403", "429"] {
+            assert_eq!(follow_redirect(LATEST, code), Err("rateLimited"));
+        }
+        assert_eq!(follow_redirect(LATEST, "200"), Ok(false));
+        assert_eq!(follow_redirect(LATEST, "302"), Err("network"));
+        assert_eq!(follow_redirect(LATEST, "503"), Err("network"));
+        assert_eq!(follow_redirect("https://github.com/x", "302"), Ok(true));
+        assert_eq!(
+            follow_redirect("https://github.com/x", "403"),
+            Err("network")
+        );
+    }
+    #[test]
     fn reboot_cancel_and_old_receipts_do_not_confirm_a_new_install() {
         let path = Path::new("synthetic.bin");
         for code in [3010, 1641] {
@@ -1112,6 +1135,7 @@ mod tests {
         assert_eq!(manual["profileVerified"], true);
         for code in [
             "network",
+            "rateLimited",
             "metadata",
             "integrity",
             "storage",

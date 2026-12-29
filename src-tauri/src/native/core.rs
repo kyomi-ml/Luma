@@ -468,9 +468,23 @@ impl Core {
                 Ok(result)
             }
             n if n.starts_with("library") => library::run(desktop, n, scoped(&mut args)).await,
-            n if n.starts_with("__") || n == "stream" => Err("Недоступно".into()),
-            _ => self.service.request(name, args).await,
+            _ => {
+                self.service
+                    .request(service_action(name, &args)?, args)
+                    .await
+            }
         }
+    }
+}
+
+// Only the native core may map a publication to the internal queue command.
+// Check the public action before translating it. Clears must still wait for
+// the Discord actor to release its pipe, but lyrics must not wait for an ACK.
+fn service_action<'a>(name: &'a str, args: &Value) -> Result<&'a str, String> {
+    match name {
+        n if n.starts_with("__") || n == "stream" => Err("Недоступно".into()),
+        "presence" if !args[1].is_null() => Ok("__queuePresence"),
+        _ => Ok(name),
     }
 }
 
@@ -529,6 +543,21 @@ fn decode_text(raw: &[u8]) -> Reply {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn public_presence_is_queued_only_after_checking_the_action() {
+        use super::service_action;
+        let line = serde_json::json!(["app", {"title":"fixture"}]);
+        let clear = serde_json::json!(["app", null]);
+        assert_eq!(
+            service_action("presence", &line).unwrap(),
+            "__queuePresence"
+        );
+        assert_eq!(service_action("presence", &clear).unwrap(), "presence");
+        assert_eq!(service_action("revoke", &clear).unwrap(), "revoke");
+        for forbidden in ["__queuePresence", "__identity", "stream"] {
+            assert!(service_action(forbidden, &line).is_err());
+        }
+    }
     #[test]
     fn continuation_handles_mixed_inline_and_shared_profile_columns() {
         use serde_json::json;

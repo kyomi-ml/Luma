@@ -41,8 +41,11 @@ jobs:
             "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
             'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
           }
-      - run: ./scripts/check-native.ps1 -Upgrade
+      - run: ./scripts/check-native.ps1
+      - name: Migrate a pre-SQLite profile and its WebView2 background
+        run: python -B scripts/check-native-player.py .cache/verify/debug/noctlume.exe --upgrade
       - name: System media transport on the disposable machine
+        if: ${{ !cancelled() && hashFiles('.cache/verify/debug/noctlume.exe') != '' }}
         shell: powershell
         run: ./scripts/check-native-media.ps1 -Exe .cache/verify/debug/noctlume.exe
   interface:

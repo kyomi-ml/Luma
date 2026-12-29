@@ -162,8 +162,8 @@ impl Runtime {
                 }
                 result
             }
-            "presence" | "remote" | "remoteStatus" | "obsStart" | "obsUpdate" | "obsStop"
-            | "widgetNow" => self.links.call(name, &args).await,
+            "presence" | "__queuePresence" | "remote" | "remoteStatus" | "obsStart"
+            | "obsUpdate" | "obsStop" | "widgetNow" => self.links.call(name, &args).await,
             "revoke" => {
                 self.links.revoke().await;
                 Ok(Value::Null)

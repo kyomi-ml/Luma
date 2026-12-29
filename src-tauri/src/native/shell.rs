@@ -97,6 +97,23 @@ pub struct Shell {
     manager: Option<GlobalHotKeyManager>,
     keys: Vec<(&'static str, HotKey)>,
 }
+fn tray_view(v: &Value) -> Value {
+    // SMTC can display a lyric in place of the artist. The tray always uses
+    // the sanitized artist and never includes that line or a private title.
+    let mut title = String::new();
+    if v["private"] == false {
+        title.push_str(v["title"].as_str().unwrap_or_default());
+        if !title.is_empty()
+            && let Some(artist) = v["artist"].as_str().filter(|s| !s.is_empty())
+        {
+            title.push_str(" — ");
+            title.push_str(artist);
+        }
+    }
+    json!({"hidden":v["private"],"en":v["en"],"state":v["status"],"title":title,
+        "hasQueue":v["canPlay"]==true||v["canPause"]==true,"hasNext":v["canNext"],
+        "favorite":v["favorite"],"ticket":v["ticket"]})
+}
 impl Shell {
     pub fn new(notify: Notify) -> Self {
         if cfg!(any(test, feature = "qa")) {
@@ -159,9 +176,7 @@ impl Shell {
         let Some(icon) = self.tray.as_ref() else {
             return;
         };
-        let now = json!({"hidden":v["private"],"en":v["en"],"state":v["status"],"title":v["title"],
-            "hasQueue":v["canPlay"]==true||v["canPause"]==true,"hasNext":v["canNext"],
-            "favorite":v["favorite"],"ticket":v["ticket"]});
+        let now = tray_view(v);
         if self.last != now {
             let _ = icon.set_tooltip(Some(status(&now).tooltip));
             icon.set_menu(Some(Box::new(menu(&now))));
@@ -176,6 +191,28 @@ impl Drop for Shell {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tray_shows_artist_only_with_a_public_title() {
+        use super::{status, tray_view};
+        use serde_json::json;
+        let mut v = json!({"status":"playing","canPause":true,"private":false,"en":true,
+            "title":"Test","artist":"One & Two","line":"Do not show","canNext":true});
+        let public = tray_view(&v);
+        let item = status(&public);
+        assert_eq!(item.tooltip, "Luma · Playing · Test — One & Two");
+        assert_eq!(item.text, "Playing · Test — One && Two");
+        assert!(item.next);
+        v["private"] = json!(true);
+        v["canNext"] = json!(false);
+        let hidden = tray_view(&v);
+        assert_eq!(hidden["title"], "");
+        assert_eq!(status(&hidden).tooltip, "Luma · Playing · Private mode");
+        assert!(!status(&hidden).next);
+        v["private"] = json!(false);
+        v["artist"] = json!("");
+        assert_eq!(tray_view(&v)["title"], "Test");
+    }
+
     #[test]
     fn rejects_conflicts_before_unregistering() {
         use serde_json::json;

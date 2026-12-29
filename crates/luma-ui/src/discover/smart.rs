@@ -273,7 +273,8 @@ impl Luma {
                                 ("smart-result", self.epoch, i),
                                 &t,
                                 Some(i + 1),
-                            ) {
+                            ) && !self.toggle_current_row(&t)
+                            {
                                 self.play_rows(result.materialize(self), i, false);
                             }
                         }

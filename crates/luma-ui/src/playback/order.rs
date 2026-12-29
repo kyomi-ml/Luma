@@ -28,6 +28,12 @@ impl Luma {
         self.player.wave = self.player.order.wave();
     }
     pub(super) fn save_order(&mut self) {
+        if self.player.private || self.settings()["privateMode"] == true {
+            // Recompute on the next public play, even if it starts at the
+            // same slot and QueueOrder's revision has not changed.
+            self.player.order_saved = u64::MAX;
+            return;
+        }
         if self.player.order.revision() != self.player.order_saved
             || self.player.order.heard() != (self.data["queueOrder"]["heard"] == true)
             || self.player.wave != (self.data["queueOrder"]["wave"] == true)

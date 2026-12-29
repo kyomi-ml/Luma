@@ -418,12 +418,8 @@ impl Luma {
                 w,
                 54.,
             );
-            if self.song_row(ui, r, ("chart", i), &t, Some(i + 1)) {
-                if self.player.playing && self.player.active["id"] == t["id"] {
-                    self.control("pause");
-                } else {
-                    self.play_rows(self.remote["chart"].clone(), i, false);
-                }
+            if self.song_row(ui, r, ("chart", i), &t, Some(i + 1)) && !self.toggle_current_row(&t) {
+                self.play_rows(self.remote["chart"].clone(), i, false);
             }
         }
     }

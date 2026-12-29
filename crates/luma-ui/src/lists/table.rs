@@ -407,8 +407,8 @@ impl Luma {
                     let current = self.lists.table.active == Some(n);
                     let modal = self.nav.modal.is_empty();
                     if self.song_row_at(ui, r, (&key, n), &t, Some(n + 1), current) {
-                        if current && self.player.playing {
-                            self.control("pause");
+                        if current {
+                            self.control("toggle");
                         } else {
                             start = Some(n);
                         }

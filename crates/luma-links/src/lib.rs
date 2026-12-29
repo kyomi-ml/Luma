@@ -34,6 +34,12 @@ impl Links {
         let second = args.get(1).unwrap_or(&Value::Null);
         match name {
             "presence" => self.presence.publish(first, second).await,
+            "__queuePresence" => {
+                // Native Discord status is delivered by the actor's
+                // discord-status events. Admission alone is not an ACK.
+                drop(self.presence.enqueue(first, second).await?);
+                Ok(json!("queued"))
+            }
             "obsStart" => self.obs.start(first).await,
             "obsStop" => Ok(json!(self.obs.stop(first))),
             "obsUpdate" => Ok(json!(self.obs.update(

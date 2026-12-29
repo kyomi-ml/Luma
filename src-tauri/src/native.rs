@@ -43,6 +43,26 @@ enum Message {
     Ui(Event),
     Artwork(u64, u64, windows_media::Thumbnail),
 }
+
+fn reserve_thumbnail(
+    last: &mut Option<(u64, u64)>,
+    identity: (u64, u64),
+    public_art: bool,
+    outcome: &Value,
+) -> bool {
+    // Rejected/out-of-order snapshots have no effect on the live session.
+    if outcome.is_null() {
+        return false;
+    }
+    // A restored queue or the first Loading state has no SMTC target yet.
+    // Marking it now would suppress the same cover once playback starts.
+    if !public_art || outcome["active"] != true {
+        *last = None;
+        return false;
+    }
+    last.replace(identity) != Some(identity)
+}
+
 #[derive(Clone)]
 struct Dispatch(mpsc::Sender<Message>, Context);
 impl Dispatch {
@@ -162,8 +182,7 @@ impl Host {
         if !outcome.is_null() {
             self.qa.publication = outcome.clone();
         }
-        if publish && self.last_thumb != Some((epoch, serial)) {
-            self.last_thumb = Some((epoch, serial));
+        if reserve_thumbnail(&mut self.last_thumb, (epoch, serial), publish, &outcome) {
             let dispatch = self.channel.clone();
             let state = self.core.clone();
             tokio::spawn(async move {
@@ -278,7 +297,9 @@ impl Host {
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Message::Artwork(epoch, serial, thumb) => {
-                    if self.core.epoch.load(Ordering::Acquire) == epoch {
+                    if self.last_thumb == Some((epoch, serial))
+                        && self.core.epoch.load(Ordering::Acquire) == epoch
+                    {
                         windows_media::native_art(epoch, serial, &thumb);
                     }
                 }
@@ -444,4 +465,36 @@ pub fn run(
     drop(guard);
     rt.shutdown_timeout(Duration::from_secs(2));
     result.map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smtc_art_waits_for_activation_and_resets_after_privacy_or_transport_loss() {
+        let inactive = json!({"smtc":true,"active":false});
+        let playing = json!({"smtc":true,"active":true});
+        let failed = json!({"smtc":false,"active":false});
+        let key = (6, 12);
+        let mut last = None;
+        // Restored pause, first load, then Playing for the same recording.
+        assert!(!reserve_thumbnail(&mut last, (6, 11), true, &inactive));
+        assert!(!reserve_thumbnail(&mut last, key, true, &inactive));
+        assert_eq!(last, None);
+        assert!(reserve_thumbnail(&mut last, key, true, &playing));
+        // Old callbacks, lyric changes and pauses must not restart that load.
+        assert!(!reserve_thumbnail(&mut last, (6, 11), true, &Value::Null));
+        assert!(!reserve_thumbnail(&mut last, key, true, &playing));
+        assert_eq!(last, Some(key));
+        assert!(!reserve_thumbnail(&mut last, key, true, &failed));
+        assert_eq!(last, None);
+        assert!(reserve_thumbnail(&mut last, key, true, &playing));
+        assert!(!reserve_thumbnail(&mut last, key, false, &playing));
+        assert_eq!(last, None);
+        assert!(reserve_thumbnail(&mut last, (7, 12), true, &playing));
+        assert!(reserve_thumbnail(&mut last, (7, 13), true, &playing));
+        assert!(!reserve_thumbnail(&mut last, (7, 14), false, &inactive));
+        assert_eq!(last, None);
+    }
 }

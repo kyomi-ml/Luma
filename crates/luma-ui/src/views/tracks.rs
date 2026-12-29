@@ -8,7 +8,20 @@ use crate::{
 use eframe::egui::*;
 use serde_json::{Value, json};
 
+#[cfg(test)]
+mod tests;
+
 impl Luma {
+    /// A click on the current recording is a transport command, including
+    /// while paused or still opening. Keep its original queue and position.
+    pub(crate) fn toggle_current_row(&mut self, track: &Value) -> bool {
+        if track["id"].is_null() || self.player.active["id"] != track["id"] {
+            return false;
+        }
+        self.control("toggle");
+        true
+    }
+
     pub(crate) fn favorite_view(&mut self) {
         self.catalog_favorite_view();
     }
@@ -157,12 +170,10 @@ impl Luma {
                             vec2(ui.available_width(), height),
                             Sense::hover(),
                         );
-                        if self.song_row(ui, r, ("browse-files", self.epoch, i), &t, None) {
-                            if self.player.active["id"] == t["id"] && self.player.playing {
-                                self.control("pause");
-                            } else {
-                                play = Some(i);
-                            }
+                        if self.song_row(ui, r, ("browse-files", self.epoch, i), &t, None)
+                            && !self.toggle_current_row(&t)
+                        {
+                            play = Some(i);
                         }
                     }
                     self.table_playback(n, play, true);
@@ -337,6 +348,36 @@ impl Luma {
         }
         self.track_table(ui, count);
     }
+    /// An ID can occur more than once in a Yandex playlist. Match its ordinal
+    /// in the filtered rows to the same ordinal in the original queue, as in
+    /// local lists. Only look it up when the current ID is actually on screen.
+    fn provider_playing_slot(&mut self, visible: usize) -> Option<usize> {
+        let id = &self.player.active["id"];
+        let index = self.player.index;
+        let cached = &self.temp["playlistPlaying"];
+        // filterKey includes the route, profile, query and queue/catalog revisions.
+        if cached["filter"] == self.temp["filterKey"]
+            && cached["index"] == index
+            && cached["id"] == *id
+        {
+            return cached["slot"].as_u64().map(|n| n as usize);
+        }
+        let prior = rows(&self.data["queue"]).get(..index)?;
+        let occurrence = prior.iter().filter(|t| t["id"] == *id).count();
+        let tracks = self.collection();
+        let filtered = &self.temp["filtered"];
+        let slot = (0..visible)
+            .filter(|&n| {
+                let i = filtered[n].as_u64().unwrap_or(n as u64) as usize;
+                tracks[i]["id"] == *id
+            })
+            .nth(occurrence);
+        self.temp["playlistPlaying"] = json!({
+            "filter":self.temp["filterKey"], "index":index, "id":id, "slot":slot
+        });
+        slot
+    }
+
     /// Virtualized table shared by album pages, search, library and queue.
     /// Keyboard navigation uses logical slots, preserving repeated occurrences.
     pub(crate) fn track_table(&mut self, ui: &mut Ui, count: usize) {
@@ -479,9 +520,12 @@ impl Luma {
                 let number = (r.width() >= 360.).then_some(n + 1);
                 self.catalog_state.row_source =
                     (t["changed"] == true).then(|| self.track_at(i).clone());
-                if self.song_row(ui, r, (row_id, n), &t, number) {
-                    if self.player.active["id"] == t["id"] && self.player.playing {
-                        self.control("pause");
+                let current = !t["id"].is_null()
+                    && self.player.active["id"] == t["id"]
+                    && (page != "playlist" || self.provider_playing_slot(visible) == Some(n));
+                if self.song_row_at(ui, r, (row_id, n), &t, number, current) {
+                    if current {
+                        self.control("toggle");
                     } else {
                         start = Some(n);
                     }

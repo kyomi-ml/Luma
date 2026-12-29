@@ -1,4 +1,4 @@
-"""Exercise the native QA build twice on an isolated, noninteractive desktop.
+"""Exercise the native QA build twice on an isolated desktop or disposable VM.
 
 Only the executable built with --features qa can be passed here. It contains
 the test driver, silent output and deterministic library. No desktop switch,
@@ -50,16 +50,25 @@ kernel.GetExitCodeProcess.argtypes = [w.HANDLE, ctypes.POINTER(w.DWORD)]
 kernel.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
 
 
+def hosted_windows() -> bool:
+    return (os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and os.environ.get("RUNNER_OS") == "Windows"
+            and os.environ.get("GITHUB_REPOSITORY", "").lower() == "kyomi-ml/luma")
+
+
 def run(exe: Path, root: Path) -> None:
     name = "LumaQA" + uuid.uuid4().hex
-    # Create a new desktop without switching to it. Never touch the input desktop.
-    desktop = user.CreateDesktopW(name, None, None, 0, 0x000F01FF, None)
-    if not desktop:
+    # Local tests always get a separate desktop. On an ephemeral hosted VM
+    # run the WebView2 migration on the same desktop as the MSI upgrade test.
+    hosted = hosted_windows() and os.environ.get("LUMA_QA_BACKGROUND") == "1"
+    desktop = None if hosted else user.CreateDesktopW(name, None, None, 0, 0x000F01FF, None)
+    if not hosted and not desktop:
         raise ctypes.WinError(ctypes.get_last_error())
     cmd = ctypes.create_unicode_buffer(subprocess.list2cmdline([str(exe)]))
     try:
         start, process = Startup(), Process()
-        start.cb, start.desktop = ctypes.sizeof(start), name
+        start.cb, start.desktop = ctypes.sizeof(start), None if hosted else name
         if not kernel.CreateProcessW(
             str(exe), cmd, None, None, False, 0x08000000, None, None,
             ctypes.byref(start), ctypes.byref(process),
@@ -82,7 +91,8 @@ def run(exe: Path, root: Path) -> None:
         finally:
             kernel.CloseHandle(process.process)
     finally:
-        user.CloseDesktop(desktop)
+        if desktop:
+            user.CloseDesktop(desktop)
 
 
 def check_motion(root: Path) -> None:
@@ -169,7 +179,11 @@ def main():
     exe = Path(sys.argv[1]).resolve(strict=True)
     if exe.name.lower() != "noctlume.exe" or b"LUMA_QA_ROOT" not in exe.read_bytes():
         raise SystemExit("Refusing to start a non-QA executable.")
-    with tempfile.TemporaryDirectory(prefix="luma-native-") as temp:
+    fixture_dir = None
+    if hosted_windows():
+        fixture_dir = Path(".cache").resolve()
+        fixture_dir.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="luma-native-", dir=fixture_dir) as temp:
         root = Path(temp).resolve()
         os.environ["LUMA_QA_ROOT"] = str(root)
         for key, subdir in [("LOCALAPPDATA", "local"), ("APPDATA", "roaming")]:
@@ -187,6 +201,17 @@ def main():
             os.environ["LUMA_QA_MOTION"] = "1" if attempt == 0 else "0"
             run(exe, root)
             if attempt == 0:
+                if not (root / "motion.json").is_file():
+                    # The normal application profile is never read by this driver.
+                    # Report only the last synthetic stage and the number of readers.
+                    result = root / "result.jsonl"
+                    rows = result.read_text(encoding="utf-8").splitlines() if result.is_file() else []
+                    state = json.loads(rows[-1]) if rows else {}
+                    count = root / "reader-count"
+                    readers = count.stat().st_size if count.is_file() else 0
+                    raise RuntimeError(f"No motion report, readers={readers}, stage={state.get('stage')}, "
+                                       f"error={state.get('error')}, storage={state.get('storage')}, "
+                                       f"elapsed={state.get('at')} ms")
                 check_motion(root)
             saved = inspect(root, saved)
             if upgrade:

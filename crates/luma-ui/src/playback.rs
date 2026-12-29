@@ -7,6 +7,8 @@ mod edits;
 mod links;
 mod listening;
 mod order;
+#[cfg(test)]
+mod privacy_tests;
 mod source;
 mod transport;
 use transport::Stage;
@@ -188,6 +190,7 @@ impl Luma {
         self.restore_order(i);
         self.player.active = self.resolve(&self.data["queue"][i]);
         self.player.duration = num(&self.player.active["seconds"], 0.);
+        self.player.private = self.settings()["privateMode"] == true;
         if self.settings()["resume"] != false
             && self.data["resume"]["id"] == self.player.active["id"]
             && self.settings()["privateMode"] != true
@@ -336,8 +339,12 @@ impl Luma {
         }
         self.player.order.select(index, direction, true);
         self.player.index = index;
-        self.player.private = self.settings()["privateMode"] == true
+        let private = self.settings()["privateMode"] == true
             || (direction == "retry" && self.temp["failedOccurrence"]["private"] == true);
+        if private {
+            self.pause_queue_writes();
+        }
+        self.player.private = private;
         self.open_recording(track, at, false);
     }
     fn open_recording(&mut self, track: Value, at: f64, same_listen: bool) {
@@ -437,10 +444,15 @@ impl Luma {
         });
     }
     pub(crate) fn checkpoint(&mut self) {
+        self.player.checkpoint = Instant::now();
+        if self.player.private || self.settings()["privateMode"] == true {
+            // No position or queue metadata from a private play may reach
+            // SQLite. The prior public resume is still valid on disk.
+            self.data["resume"] = Value::Null;
+            return;
+        }
         let t = &self.player.active;
-        let hidden = self.player.private || self.settings()["privateMode"] == true;
         let point = if self.settings()["resume"] != false
-            && !hidden
             && !t.is_null()
             && self.player.elapsed > 0.
             && (self.player.duration == 0. || self.player.elapsed < self.player.duration - 1.)
@@ -455,7 +467,6 @@ impl Luma {
         self.changed("position");
         self.changed("resume");
         self.save_order();
-        self.player.checkpoint = Instant::now();
     }
     pub fn suspend(&mut self) {
         self.end_listening();
