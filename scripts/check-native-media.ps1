@@ -10,7 +10,8 @@
   Only the QA child sees LUMA_QA_SMTC=1. It selects the virtual audio output
   and writes one result.jsonl marker per stage in a fresh test directory.
   The script observes the Windows session, then acknowledges the stage. It
-  does not send system media commands, open a widget or change system volume.
+  sends play and pause requests only to the verified synthetic session on
+  that VM. It never uses global keys, opens a widget or changes volume.
   A VM missing a transport reports SKIP. Pass -RequireTransport on Windows
   images offering SMTC to turn a missing transport into a hard failure.
 .EXAMPLE
@@ -73,7 +74,11 @@ function Get-LumaMediaMismatch($Expected, $View, [string] $Baseline) {
             $issues.Add("$field=$kind")
         }
     }
-    foreach ($field in @('PlayEnabled','PauseEnabled','PreviousEnabled','NextEnabled')) {
+    # Luma registers both commands on SystemMediaTransportControls. The
+    # global reader exposes the command available in the CURRENT state.
+    # Validate pause during playback and play after we actually pause.
+    $action = if ($Expected.Status -ceq 'Playing') { 'PauseEnabled' } else { 'PlayEnabled' }
+    foreach ($field in @($action,'PreviousEnabled','NextEnabled')) {
         if (!$View.$field) { $issues.Add("$field=false") }
     }
     if ($null -eq $View.Duration -or [double]::IsNaN($View.Duration) -or
@@ -185,6 +190,18 @@ function Invoke-LumaMediaFixtures {
         }
         if ($expected.Private) { $view.Cover = '' }
         if (!(Test-LumaMediaSnapshot $expected $view $baseline)) { throw "Fixture did not validate at $name." }
+        # Cover both the publisher's paired flags and the state-dependent
+        # projection observed in the Windows global session manager.
+        $action = if ($expected.Status -ceq 'Playing') { 'PauseEnabled' } else { 'PlayEnabled' }
+        $view.PlayEnabled = $expected.Status -ceq 'Paused'
+        $view.PauseEnabled = $expected.Status -ceq 'Playing'
+        if (!(Test-LumaMediaSnapshot $expected $view $baseline)) { throw "Wrong command required for $name." }
+        $reversed = $view.PSObject.Copy()
+        $reversed.PlayEnabled = !$view.PlayEnabled
+        $reversed.PauseEnabled = !$view.PauseEnabled
+        if ((Get-LumaMediaMismatch $expected $reversed $baseline) -cne "$action=false") {
+            throw "Accepted an unusable play/pause button at $name."
+        }
         $badView = $view.PSObject.Copy()
         $badView.Title = 'synthetic-only'
         $badView.Artist = 'synthetic-only'
@@ -197,7 +214,7 @@ function Invoke-LumaMediaFixtures {
         }
         $issues = Get-LumaMediaMismatch $expected $badView $baseline
         $coverIssue = if ($expected.Private) { 'private-leak' } else { 'invalid' }
-        if ($issues -cne "status=unknown,Title=different,Artist=different,Album=different,PlayEnabled=false,PauseEnabled=false,PreviousEnabled=false,NextEnabled=false,duration=0,cover=$coverIssue") {
+        if ($issues -cne "status=unknown,Title=different,Artist=different,Album=different,$action=false,PreviousEnabled=false,NextEnabled=false,duration=0,cover=$coverIssue") {
             throw 'The SMTC mismatch diagnostic leaked data or omitted a failing field.'
         }
         $view.Cover = [Convert]::ToBase64String([byte[]](1..32))
@@ -345,7 +362,45 @@ function Get-LumaSnapshot($Session, [bool] $Private) {
         PreviousEnabled=$info.Controls.IsPreviousEnabled; NextEnabled=$info.Controls.IsNextEnabled
     }
 }
-function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index) {
+function Test-LumaTransportCommands($Session, [int] $Round) {
+    # Called after three matching snapshots of the first tagged test track.
+    # Only address this session object, never whatever happens to be current.
+    $expected = Get-LumaExpectedMedia 'media-playing'
+    foreach ($status in @('Paused','Playing')) {
+        $info = $Session.GetPlaybackInfo()
+        if ($Round -eq 2) {
+            if (!$info.Controls.IsPlayPauseToggleEnabled) { throw 'Play/pause toggle unavailable.' }
+            $operation = $Session.TryTogglePlayPauseAsync()
+        } elseif ($status -ceq 'Paused') {
+            if (!$info.Controls.IsPauseEnabled) { throw 'Pause unavailable during playback.' }
+            $operation = $Session.TryPauseAsync()
+        } else {
+            if (!$info.Controls.IsPlayEnabled) { throw 'Play unavailable while paused.' }
+            $operation = $Session.TryPlayAsync()
+        }
+        if (!(Read-LumaAsyncResult $operation ([bool]))) { throw "Windows rejected the request for $status." }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        do {
+            $observed = Get-LumaSession
+            if (!$observed -or $observed.SourceAppUserModelId -cne $Session.SourceAppUserModelId) {
+                throw 'The verified media session disappeared during a transport request.'
+            }
+            $view = Get-LumaSnapshot $Session $false
+            if ($view -and $view.Status -ceq $status) {
+                if ($view.Title -cne $expected.Title -or $view.Artist -cne $expected.Artist -or
+                    $view.Album -cne $expected.Album -or $view.Cover -cne $script:CoverHash) {
+                    throw 'The selected track or artwork changed during pause/resume.'
+                }
+                if (($status -ceq 'Paused' -and $view.PlayEnabled) -or
+                    ($status -ceq 'Playing' -and $view.PauseEnabled)) { break }
+            }
+            if ($clock.Elapsed.TotalSeconds -gt 3.5) { throw "No $status response to the Windows command." }
+            Start-Sleep -Milliseconds 100
+        } while ($true)
+    }
+    Write-Output "PASS SMTC pause and resume, current track and artwork retained, run $Round."
+}
+function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index, [int] $Round) {
     $mark = $null
     $stable = 0
     $name = $script:Steps[$Index]
@@ -390,6 +445,9 @@ function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index) {
             }
             if ($valid) { $stable++ } else { $stable = 0 }
             if ($stable -ge 3) {
+                if ($Index -eq 0 -and $script:TransportAvailable) {
+                    Test-LumaTransportCommands $session $Round
+                }
                 [IO.File]::WriteAllText((Join-Path $script:Root ($name + '.ack')), 'ok')
                 return
             }
@@ -417,7 +475,7 @@ function Invoke-LumaRun([int] $Round) {
     $player = [Diagnostics.Process]::Start($start)
     try {
         for ($i = 0; $i -lt $script:Steps.Count; $i++) {
-            Wait-LumaStage $player $i
+            Wait-LumaStage $player $i $Round
         }
         $clock = [Diagnostics.Stopwatch]::StartNew()
         do {
