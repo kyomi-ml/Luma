@@ -154,7 +154,12 @@ impl Controls {
         if changed || old.rate != view.rate {
             let _ = controls.SetPlaybackRate(view.rate);
         }
+        #[cfg(feature = "qa")]
+        super::probe::flag("seekHook", self.seek.is_some());
         if self.seek.is_some() {
+            #[cfg(feature = "qa")]
+            super::probe::result("timelineHr", &self.timeline(view));
+            #[cfg(not(feature = "qa"))]
             let _ = self.timeline(view);
         }
         if !self.active {

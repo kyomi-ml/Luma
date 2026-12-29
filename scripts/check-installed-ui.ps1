@@ -25,6 +25,7 @@ $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--mute-audio --force-renderer-acce
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $root 'web'
 $runtime = (Join-Path $data "runtime/$Version-")
 $player = $null
+$script:playerHandle = [IntPtr]::Zero
 function Get-PlayerWindow {
     $player.Refresh()
     $handle = [LumaTestWindow]::Find($player.Id)
@@ -32,7 +33,11 @@ function Get-PlayerWindow {
     try {
         $window = [AutomationElement]::FromHandle($handle)
         $bounds = $window.Current.BoundingRectangle
-        if (!$bounds.IsEmpty -and $bounds.Width -ge 400 -and $bounds.Height -ge 300) { return $window }
+        if (!$bounds.IsEmpty -and $bounds.Width -ge 400 -and $bounds.Height -ge 300) {
+            # Keep the verified HWND for shutdown even if the test fails while minimized.
+            if ($script:playerHandle -eq [IntPtr]::Zero) { $script:playerHandle = $handle }
+            return $window
+        }
     } catch [ElementNotAvailableException] {
         # A transient window can disappear between enumeration and UIA lookup.
         return
@@ -70,7 +75,9 @@ function Invoke-PlayerButton([string] $Name, [string] $English, [string] $Expect
     } else {
         throw "No supported action pattern for $English"
     }
-    Start-Sleep -Milliseconds 400
+    # Probe immediately on minimize. The restore helper waits for the real
+    # transition instead of relying on the timing of the graphics driver.
+    if ($English -ne 'Minimize') { Start-Sleep -Milliseconds 400 }
 }
 function Test-WindowControls {
     [void](Find-PlayerButton 'Во весь экран' 'Full screen')
@@ -81,7 +88,7 @@ function Test-WindowControls {
     Invoke-PlayerButton 'Во весь экран' 'Full screen' 'Off'
     [void](Find-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen')
     Invoke-PlayerButton 'Свернуть' 'Minimize'
-    & (Join-Path $PSScriptRoot 'restore-test-window.ps1') -ProcessId $player.Id -Executable $player.Path
+    & (Join-Path $PSScriptRoot 'restore-test-window.ps1') -ProcessId $player.Id -Executable $player.Path -WindowHandle $initialHandle
     Invoke-PlayerButton 'Выйти из полноэкранного режима' 'Exit full screen' 'On'
     [void](Find-PlayerButton 'Во весь экран' 'Full screen')
     Start-Sleep -Milliseconds 1100
@@ -126,7 +133,7 @@ try {
 } finally {
     if ($player -and !$player.HasExited) {
         $player.Refresh()
-        [void][LumaTestWindow]::Close($player.Id)
+        if (![LumaTestWindow]::Close($player.Id, $script:playerHandle)) { throw 'Cannot send WM_CLOSE to the test player.' }
         if (!$player.WaitForExit(20000)) { throw 'Test player did not close normally.' }
     }
 }

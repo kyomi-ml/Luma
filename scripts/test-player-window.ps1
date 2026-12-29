@@ -32,8 +32,9 @@ public static class LumaTestWindow {
         }, IntPtr.Zero);
         return found;
     }
-    public static bool Close(int pid) {
-        IntPtr window = Find(pid);
+    public static bool Close(int pid) => Close(pid, IntPtr.Zero);
+    public static bool Close(int pid, IntPtr window) {
+        if (window == IntPtr.Zero) window = Find(pid);
         int id;
         if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out id) == 0 || id != pid) return false;
         return PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero);

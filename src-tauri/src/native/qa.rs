@@ -16,6 +16,9 @@ pub fn init(profile: &Path) {
     assert!(dir.join(".luma-test-only").is_file() && dir.is_absolute());
     assert_eq!(profile, dir.join("local/nosociety-music/profile/v5"));
     assert!(!profile.join("session.bin").exists());
+    if media_test() {
+        crate::windows_media::probe::start(&dir);
+    }
     std::panic::set_hook(Box::new(move |p| {
         let _ = std::fs::write(
             dir.join("panic.log"),

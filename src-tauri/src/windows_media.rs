@@ -1,5 +1,7 @@
 //! Windows projects one transport state onto SMTC and the taskbar. All UI
 //! objects and shell handles remain on the owning HWND's thread.
+#[cfg(feature = "qa")]
+pub(crate) mod probe;
 mod smtc;
 #[cfg(test)]
 mod tests;
@@ -189,6 +191,8 @@ struct Session {
 }
 impl Session {
     fn replace(&mut self, view: Snapshot) -> Value {
+        #[cfg(feature = "qa")]
+        probe::state(&self.last, &view);
         self.events.update(&view);
         if let Some(toolbar) = self.taskbar.as_mut() {
             toolbar.update(&view);
@@ -202,7 +206,10 @@ impl Session {
             self.controls = smtc::Controls::open(self.hwnd, &self.events);
         }
         let smtc = self.controls.as_mut().is_some_and(|controls| {
-            if controls.update(&self.last, &view).is_ok() {
+            let update = controls.update(&self.last, &view);
+            #[cfg(feature = "qa")]
+            probe::result("transportHr", &update);
+            if update.is_ok() {
                 true
             } else {
                 // In particular, do not leave the old cover displayed if a
@@ -405,7 +412,17 @@ pub fn sync_native(data: Value) -> Value {
 }
 pub type Thumbnail = windows::Storage::Streams::RandomAccessStreamReference;
 pub async fn thumbnail(data: &[u8]) -> Option<Thumbnail> {
-    smtc::from_png(data).await
+    #[cfg(feature = "qa")]
+    {
+        probe::flag("coverPng", !data.is_empty());
+        let thumb = smtc::from_png(data).await;
+        probe::flag("coverStream", thumb.is_some());
+        thumb
+    }
+    #[cfg(not(feature = "qa"))]
+    {
+        smtc::from_png(data).await
+    }
 }
 pub fn native_art(epoch: u64, serial: u64, thumb: &Thumbnail) {
     SESSION.with(|slot| {
@@ -414,6 +431,9 @@ pub fn native_art(epoch: u64, serial: u64, thumb: &Thumbnail) {
             && s.last.accepts_art(epoch, serial)
             && let Some(c) = s.controls.as_ref().filter(|s| s.active)
         {
+            #[cfg(feature = "qa")]
+            probe::result("coverHr", &c.art(thumb));
+            #[cfg(not(feature = "qa"))]
             let _ = c.art(thumb);
         }
     });

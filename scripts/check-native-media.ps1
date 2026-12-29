@@ -111,6 +111,33 @@ function Read-LumaStageLog([string] $File) {
     } finally { $stream.Dispose() }
 }
 
+function Get-LumaMediaTrace([string] $Text) {
+    # This file is separate from stage markers because the artwork can be
+    # ready after the first marker. Allow only known flags and numeric codes.
+    $values = [ordered]@{}
+    foreach ($line in ($Text -split "\x0a")) {
+        if ($line -cmatch '^recording=00000001$') {
+            $values.Clear()
+        } elseif ($line -cmatch '^(private|title|artist|album|line|next|previous|seek|duration60|seekHook|coverPng|coverStream)=0000000([01])$') {
+            $values[$Matches[1]] = $Matches[2]
+        } elseif ($line -cmatch '^(transportHr|timelineHr|coverHr)=([0-9A-F]{8})$') {
+            $values[$Matches[1]] = '0x' + $Matches[2]
+        }
+    }
+    if (!$values.Count) { return 'unavailable' }
+    return (($values.GetEnumerator() | ForEach-Object { $_.Key + '=' + $_.Value }) -join ',')
+}
+
+function Read-LumaMediaTrace {
+    try {
+        $file = Join-Path $script:Root 'smtc-qa.txt'
+        if ([IO.File]::Exists($file) -and (Get-Item -LiteralPath $file).Length -lt 65536) {
+            return Get-LumaMediaTrace (Read-LumaStageLog $file)
+        }
+    } catch { return 'unavailable' }
+    return 'unavailable'
+}
+
 function ConvertFrom-LumaStage([string] $Text, [int] $Index) {
     # Never parse the last, potentially incomplete write.
     $lines = @($Text -split "\x0a")
@@ -137,6 +164,15 @@ function ConvertFrom-LumaStage([string] $Text, [int] $Index) {
 }
 
 function Invoke-LumaMediaFixtures {
+    $trace = @(
+        'recording=00000001', 'coverPng=00000001', 'coverHr=00000000',
+        'recording=00000001', 'private=00000000', 'next=00000001',
+        'title=synthetic-only', 'unexpected=00000001', 'timelineHr=80070057',
+        'coverStream=00000000', 'coverHr=DEADBEEF injected', 'coverHr=000'
+    ) -join [char]10
+    if ((Get-LumaMediaTrace $trace) -cne 'private=0,next=1,timelineHr=0x80070057,coverStream=0') {
+        throw 'SMTC trace accepted stale, incomplete or untrusted fields.'
+    }
     $baseline = [Convert]::ToBase64String((New-Object 'System.Byte[]' 32))
     $record = ''
     for ($i = 0; $i -lt $script:Steps.Count; $i++) {
@@ -360,7 +396,8 @@ function Wait-LumaStage([Diagnostics.Process] $Player, [int] $Index) {
         }
         Start-Sleep -Milliseconds 120
     } while ($clock.Elapsed.TotalSeconds -lt 8)
-    throw "Timeout at $name waiting for $reason. Reads=$reads stable=$stable mismatches=$lastMismatch."
+    $trace = Read-LumaMediaTrace
+    throw "Timeout at $name waiting for $reason. Reads=$reads stable=$stable mismatches=$lastMismatch. Native=$trace."
 }
 
 function Invoke-LumaRun([int] $Round) {
