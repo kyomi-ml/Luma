@@ -12,7 +12,11 @@ const browser = await chromium.launch({
   args: graphicsTestArgs,
 })
 try {
-  const page = await browser.newPage({ viewport: { width: 1180, height: 800 }, serviceWorkers: 'block' })
+  const page = await browser.newPage({
+    viewport: { width: 1180, height: 800 },
+    serviceWorkers: 'block',
+    reducedMotion: 'no-preference',
+  })
   const errors = []
   page.on('pageerror', (err) => errors.push(err.message))
   await page.route('**/*', serve)
@@ -24,6 +28,30 @@ try {
   const section = (name) => nav.getByRole('button', { name, exact: true })
   const lens = nav.locator('[data-glass-base]')
   await lens.waitFor()
+  await page.evaluate(() => {
+    // A React commit can take more than one microtask. On software renderers
+    // an entire flight can also finish between frames and leave getAnimations().
+    // Observe the actual WAAPI call on this pill without changing its playback.
+    window.startSettingsFlight = async (pill, button) => {
+      const animate = pill.animate
+      let flight
+      pill.animate = function (...args) {
+        flight = animate.apply(this, args)
+        return flight
+      }
+      try {
+        button.click()
+        await Promise.resolve()
+        const deadline = performance.now() + 5000
+        while (!flight && performance.now() < deadline) await new Promise(requestAnimationFrame)
+        if (!flight) throw Error('No settings lens animation for ' + button.textContent)
+        if (!button.hasAttribute('aria-current')) throw Error('Wrong settings selection for ' + button.textContent)
+        return flight
+      } finally {
+        delete pill.animate
+      }
+    }
+  })
   const motion = await nav.evaluate(async (root) => {
     const glass = root.querySelector('[data-glass-base]')
     const options = [...root.querySelectorAll('button')]
@@ -36,15 +64,14 @@ try {
     }
     for (const [to, reverseAfter] of [[5, 72], [0, 205], [2, Infinity]]) {
       const start = position()
-      options[to].click()
-      await Promise.resolve()
-      const animation = glass.getAnimations()[0]
-      if (!animation) throw Error('The settings lens did not animate')
+      const animation = await window.startSettingsFlight(glass, options[to])
       const transforms = animation.effect.getKeyframes().map((key) => new DOMMatrix(key.transform))
       const times = []
       while (animation.playState === 'running') {
         times.push(await frame())
-        if (times.at(-1) - times[0] >= reverseAfter) break
+        // A slow first paint can precede the compositor's start time. Do not
+        // reverse from an unchanged position, which would produce no flight.
+        if (animation.currentTime >= reverseAfter && Math.abs(position() - start) > 1) break
       }
       for (let i = 1; i < times.length; i++) frames.push(times[i] - times[i - 1])
       flights.push({ start, end: position(), stretch: Math.max(...transforms.map((m) => m.d)) })
@@ -56,7 +83,7 @@ try {
     frames.sort((a, b) => a - b)
     return { flights, drift, offset, frames: frames.length, p95: frames[Math.floor(frames.length * 0.95)] }
   })
-  assert.ok(motion.flights.every((f) => f.stretch > 1 && Math.abs(f.end - f.start) > 1))
+  assert.ok(motion.flights.every((f) => f.stretch > 1 && Math.abs(f.end - f.start) > 1), JSON.stringify(motion))
   assert.ok(motion.drift < 0.5 && motion.offset < 1, JSON.stringify(motion))
   console.log('PASS settings spring, reversals and one second after settling', motion)
 
@@ -109,10 +136,7 @@ try {
     const pill = root.querySelector('[data-glass-base]')
     const before = pill.getBoundingClientRect()
     const next = root.querySelector('[aria-current]').previousElementSibling
-    next.click()
-    await Promise.resolve()
-    const animation = pill.getAnimations()[0]
-    if (!animation) throw Error('The compact row did not animate')
+    const animation = await window.startSettingsFlight(pill, next)
     const first = new DOMMatrix(animation.effect.getKeyframes()[0].transform)
     await animation.finished
     const after = pill.getBoundingClientRect()
