@@ -12,7 +12,7 @@ The silver navigation lens follows your pointer when dragged. The seek bar keeps
 
 - Open **My files** to add tracks or folders. Local playback needs no account.
 - Press **Ctrl + K** to search. If you connect Yandex Music, results from the service appear alongside your files. Private mode keeps search local.
-- Open **Library → Lists** to import playlists. Review alternate recordings before saving.
+- Open **Library → Playlists → Import** to import playlists. Review alternate recordings before saving.
 - Open **Settings → Sound** to select your audio output. Review equalizer settings and effects before raising the volume.
 - In **Settings → Integrations**, choose what other apps can see. Discord, system media controls, the local widget, OBS and the phone remote still use your sharing preferences.
 - From **History**, open Replay, choose a period and export the card on your computer.

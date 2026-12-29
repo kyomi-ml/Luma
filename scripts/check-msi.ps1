@@ -238,7 +238,7 @@ if ($Previous) {
         throw 'Previous player differs from its pinned SHA-256.'
     }
     Test-InstalledPlayer first $base[0]
-    if ($CheckPlayer -and $base[0] -cin '3.2.0','3.2.1','3.2.2','3.2.3','3.3.0','3.3.1','3.4.0' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted') {
+    if ($CheckPlayer -and $base[0] -cin '3.2.0','3.2.1','3.2.2','3.2.3','3.3.0','3.3.1','3.4.0','4.0.0' -and $env:RUNNER_ENVIRONMENT -ceq 'github-hosted') {
         $wizardCheck = Join-Path $PSScriptRoot 'check-msi-wizard.ps1'
         & $wizardCheck -Path $msi.FullName -ExpectedState kept -OldVersion $base[0]
         if ((Get-FileHash -LiteralPath $app).Hash -ine $base[2]) { throw 'Inspection changed the previous player.' }
