@@ -1,7 +1,7 @@
 // Exercise the pre-migration upload protocol against the server in compatibility tests only.
 // The shipping desktop client never posts audio to noctlume.
 import { createReadStream } from 'node:fs'
-import { createPersonalCloud as createClient } from '../desktop/cloud-client.mjs'
+import { createPersonalCloud as createClient } from './legacy-cloud-client.mjs'
 
 const MiB = 1024 ** 2
 const requireValue = (ok, message = 'Invalid upload') => {

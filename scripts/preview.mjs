@@ -37,7 +37,7 @@ async function capture(art) {
   const bin = join(work, 'bin')
   for (const dir of [v5, bin]) mkdirSync(dir, { recursive: true })
   const src = resolve('release/noctlume-x64')
-  for (const file of ['noctlume.exe', 'noctlume-output.exe', 'node.exe', 'dpapi.node'])
+  for (const file of ['noctlume.exe', 'node.exe', 'dpapi.node'])
     copyFileSync(join(src, file), join(bin, file))
   // Only the disposable service copy has this network guard. The original host stays untouched.
   copyFileSync(join(src, 'service.cjs'), join(bin, 'runtime.cjs'))

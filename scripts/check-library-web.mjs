@@ -12,15 +12,16 @@ function installBridge() {
     artist: 'Artist ' + (i % 8), album: 'Album ' + Math.floor(i / 4), seconds: 20,
   }))
   const profile = { epoch: 1, name: 'Test', unowned: [], groups: {}, shared: [], people: [] }
-  const cloudTrack = (key) => {
+  if (params.has('saved')) profile.account = { uid: '1234', name: 'Test' }
+  const legacyTrack = (key) => {
     const digest = key.repeat(64)
     return { id: 'personal-' + digest, file: 'cloud-' + digest, digest, title: 'Private ' + key, artist: 'Test', seconds: 20 }
   }
   files[0].digest = 'a'.repeat(64)
-  const mixed = [cloudTrack('a'), cloudTrack('b'), files[1], cloudTrack('a')]
+  const mixed = [legacyTrack('a'), legacyTrack('b'), files[1], legacyTrack('a')]
   profile.shared = [
     { owner: '123', by: 'Owner', id: 'one', title: 'Shared', tracks: mixed },
-    { owner: '123', by: 'Owner', id: 'two', title: 'Missing', tracks: [cloudTrack('b')] },
+    { owner: '123', by: 'Owner', id: 'two', title: 'Missing', tracks: [legacyTrack('b')] },
   ]
   const state = window.fixture = {
     settings: { sounds: false, updates: false, autoplay: false, originals: false, motion: false, solid: true, privateMode: params.has('private') },
@@ -41,7 +42,26 @@ function installBridge() {
           case 'versions': return { albums: {}, tracks: {}, count: 0 }
           case 'chart': return []
           case 'device': return { id: '', name: 'Test' }
-          case 'cloud': return { connected: false, cached: [], local: [] }
+          case 'account': return profile.account ?? null
+          case 'playlists': return { items: [] }
+          case 'favorites': return []
+          case 'savedCopies':
+            return params.has('saved') ? [
+              { id: 'a'.repeat(64), title: 'Duplicate', artist: 'Test', seconds: 20 },
+              { id: 'b'.repeat(64), title: 'Offline', artist: 'Test', seconds: 20 },
+              { id: 'c'.repeat(64) },
+            ] : []
+          case 'ownedFiles': return files.map((t) => t.file)
+          case 'cloud':
+          case 'yandexFiles':
+          case 'upload':
+            sessionStorage.unexpected = name
+            throw Error('Unexpected online operation')
+          case 'libraryChoose':
+            window.folderRequest = args[0]
+            return null
+          case 'pick':
+            return [{ id: 'local-new', file: 'new', title: 'Unlisted', artist: 'Sample', seconds: 15 }]
           case 'playlistImport':
             return { title: 'Example', keys: (params.has('long') ? [9,0,1,0,2,3,4,5,6] : [0, 1, 0, 2]).map((i) => files[i].file), skipped: 0 }
           case 'search':
@@ -73,6 +93,8 @@ try {
   await page.route('**/*', serve)
   const wave = silence(20 * 88200 + 44)
   await page.route(origin + '/files/key-*', (route) => route.fulfill({ contentType: 'audio/wav', body: wave }))
+  await page.route(origin + '/files/cloud-*', (route) =>
+    route.fulfill({ contentType: 'audio/wav', body: wave }))
   await page.routeWebSocket('**/*', (socket) => socket.close())
   await page.addInitScript(installBridge)
   const main = page.locator('main')
@@ -83,6 +105,9 @@ try {
   const open = async (q = '') => {
     await page.goto(origin + '/?' + q)
     await page.locator('.shell').waitFor()
+    await main.getByRole('heading', { name: 'Медиатека', exact: true }).waitFor()
+    assert.ok(await radio('Списки').isChecked(), 'Legacy lists preference opens Library → Lists')
+    assert.equal(await page.locator('aside .libraryTabs').getByRole('radio', { name: 'Плейлисты', exact: true }).count(), 0)
   }
   const search = async (text) => {
     await input.fill(text)
@@ -106,6 +131,18 @@ try {
   await page.waitForFunction(() => window.catalogQueries.length === 3)
   assert.deepEqual(await page.evaluate(() => window.catalogQueries), ['Track 2', 'Track 2', 'Track 2'])
   console.log('PASS unified search, forward/back and original input')
+  const addLocal = main.locator('.localSearchAdd')
+  await open()
+  await search('Unlisted')
+  await button('Добавить файлы', addLocal).click()
+  await page.waitForFunction(() => window.fixture.files[0]?.file === 'new')
+  await main.locator('[data-track="local-new"]').first().waitFor()
+  await open('private')
+  await search('Unlisted')
+  await button('Добавить папку', addLocal).click()
+  await page.waitForFunction(() => window.folderRequest?.mode === 'add')
+  assert.deepEqual(await page.evaluate(() => window.catalogQueries), [])
+  console.log('PASS missing tracks can be added from a file or folder, including in private mode')
   for (const n of [1499, 1500]) {
     await open('private&n=' + n)
     await search('Track')
@@ -181,11 +218,55 @@ try {
   await main.locator('.publicLists button').nth(1).click()
   assert.ok(await button('Скопировать доступные').isDisabled())
   assert.ok(await button('Слушать', main).isDisabled())
+  await open('saved')
+  await main.locator('.publicLists button').nth(1).click()
+  await rows.first().locator('.artButton').waitFor()
+  await button('Сохранить копию').click()
+  await page.waitForFunction(() => window.fixture.lists?.length === 1)
+  assert.deepEqual(await page.evaluate(() => window.fixture.lists[0].tracks.map((t) => t.file)), ['cloud-' + 'b'.repeat(64)])
+  await radio('Мои файлы').click()
+  await button('Ещё', rows.nth(1)).click()
+  await button('В плейлист').waitFor()
+  assert.equal(await button('Слушать офлайн-копию').count(), 0)
+  await page.keyboard.press('Escape')
+  // The original is still indexed, but its drive is disconnected.
+  await page.route(origin + '/files/key-0', (route) => route.fulfill({ status: 404 }))
+  const alternate = 'cloud-' + 'a'.repeat(64)
+  await button('Ещё', rows.first()).click()
+  await Promise.all([
+    page.waitForRequest(origin + '/files/' + alternate),
+    button('Слушать офлайн-копию').click(),
+  ])
+  await page.locator('.mainPlay[aria-label="Пауза"]').waitFor()
+  await page.waitForFunction((key) => window.fixture.queue?.[0]?.file === key, alternate)
+  assert.equal(await page.evaluate(() => window.fixture.files[0].file), 'key-0')
+  console.log('PASS matching offline copy plays independently of a disconnected original')
+  await open('saved&private')
+  await radio('Мои файлы').click()
+  const offline = rows.filter({ hasText: 'Offline' })
+  await offline.waitFor()
+  assert.equal(await rows.count(), 14)
+  assert.ok(!(await titles()).includes('Duplicate'))
+  assert.ok((await titles()).includes('Офлайн-копия cccccccc'))
+  await button('Ещё', offline).click()
+  await button('В плейлист').waitFor()
+  assert.equal(await button('Убрать из медиатеки').count(), 0)
+  assert.equal(await button('Слушать офлайн-копию').count(), 0)
+  await page.keyboard.press('Escape')
+  await offline.locator('.artButton').click()
+  await page.locator('.mainPlay[aria-label="Пауза"]').waitFor()
+  await search('Offline')
+  await offline.waitFor()
+  assert.deepEqual(await titles(), ['Offline'])
+  assert.equal(await page.evaluate(() => window.fixture.files.length), 12, 'Private copies stay outside the device library')
+  assert.deepEqual(await page.evaluate(() => window.catalogQueries), [])
+  console.log('PASS saved copies in My files, duplicate suppression, fallback labels, playback and private search')
   await open('owner')
   await saved.click()
   await button('Доступ к плейлисту').click()
   assert.match(await page.locator('dialog').innerText(), /Без локальной копии · 1/)
-  console.log('PASS shared playlists resolve device files and exclude unavailable private cloud recordings')
+  assert.equal(await page.evaluate(() => sessionStorage.unexpected), undefined)
+  console.log('PASS Library → Lists, local sharing, saved copies and unavailable legacy recordings')
   assert.deepEqual(errors, [])
 } finally {
   await browser.close()

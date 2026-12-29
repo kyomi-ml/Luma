@@ -3,7 +3,7 @@
 export function playbackFailure(error, track, media) {
   const message = String(error?.message ?? error ?? '')
   if (error?.name === 'TimeoutError') return 'timeout'
-  if (/device|аудиоустройств|аудиовыход|audio context|wasapi/i.test(message)) return 'deviceError'
+  if (/device|аудиоустройств|аудиовыход|audio context/i.test(message)) return 'deviceError'
   if (/\b40[13]\b|unauthori[sz]ed|авторизац|войдите|вход в яндекс/i.test(message)) return 'login'
   if (/\b40[4]\b|not found|ENOENT|нет файла|файл не найден/i.test(message))
     return track?.file ? 'missing' : 'unavailable'

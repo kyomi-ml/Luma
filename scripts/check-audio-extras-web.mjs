@@ -87,7 +87,6 @@ function bridge() {
           case 'versions': return { tracks: {}, albums: {}, count: 0 }
           case 'device': return { id: 'mock', name: 'Synthetic stereo' }
           case 'cloud': return { connected: false, local: [], cached: [] }
-          case 'exclusive': return null
           default: return null
         }
       },
@@ -361,8 +360,8 @@ async function controls(page, lang) {
   if (en) assert.doesNotMatch(await body.locator('.levelReadout').innerText(), /[А-Яа-яЁё]/)
   await nav('Звук')
   await body.locator('.signalPath').getByText(/LUFS.*-17/).waitFor()
-  await button(body, t('Включить WASAPI Exclusive')).click()
-  await body.locator('.signalPath').getByRole('status').filter({ hasText: /резервный|fallback/ }).waitFor()
+  assert.doesNotMatch(await body.innerText(), /WASAPI|Exclusive|Direct/)
+  await body.locator('.signalPath').getByText(t('Микшер Windows'), { exact: true }).waitFor()
   await nav('Воспроизведение')
   await body.locator('.transitionOptions summary').click()
   await body.locator('.transitionOptions select').selectOption('equalPower')
@@ -374,7 +373,7 @@ async function controls(page, lang) {
   assert.equal(await body.getByRole('button', { name: /^[AB] ·/ }).count(), 0)
   assert.equal(await body.getByRole('switch', { name: /Автосведение|beat matching/i }).count(), 0)
   await page.locator('.mainPlay').click()
-  console.log('PASS', lang, 'worker range reads, LUFS cache, fallback diagnostics, album exclusions and playback options')
+  console.log('PASS', lang, 'worker range reads, LUFS cache, shared output diagnostics, album exclusions and playback options')
 }
 
 const browser = await chromium.launch({

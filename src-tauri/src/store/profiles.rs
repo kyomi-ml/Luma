@@ -482,7 +482,7 @@ impl Hub {
                 };
                 json!({"path":path, "track":track, "tags":tags["patch"], "art":art})
             }
-            "cloudContext" => {
+            "yandexContext" => {
                 if !self.online || request["epoch"].as_u64() != Some(self.epoch) {
                     return Err("unavailable account".into());
                 }
@@ -492,67 +492,10 @@ impl Hub {
                     |r| r.get(0),
                 )?;
                 let mut context = json!({"uid":uid});
-                let sync_queue = request["op"] == "syncQueue";
-                if sync_queue {
-                    // This transaction captures the queue, its exact occurrence and
-                    // the private-mode setting together. Ignore renderer-supplied rows.
-                    let private: bool = tx.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM profile_values WHERE key='settings'
-                         AND COALESCE(json_extract(value,'$.privateMode'),0)<>0)",
-                        [],
-                        |r| r.get(0),
-                    )?;
-                    context["privateMode"] = json!(private);
-                    if !private {
-                        let (slot, point): (Option<i64>, String) = tx.query_row(
-                            "SELECT e.slot,p.resume FROM playback p LEFT JOIN entries e
-                             ON p.current_id=e.id WHERE singleton=1",
-                            [],
-                            |r| Ok((r.get(0)?, r.get(1)?)),
-                        )?;
-                        let count: i64 = tx.query_row(
-                            "SELECT count(*) FROM entries WHERE collection='queue'",
-                            [],
-                            |r| r.get(0),
-                        )?;
-                        if count > 10_000 {
-                            context["tooLarge"] = json!(true);
-                        } else {
-                            context["queue"] = get_rows(&tx, "queue")?;
-                            context["position"] = json!(slot);
-                            context["resume"] = serde_json::from_str(&point)?;
-                        }
-                    }
-                }
-                let needs_owners = context["queue"].as_array().is_some_and(|queue| {
-                    queue
-                        .iter()
-                        .any(|t| t["file"].as_str().is_some_and(|f| !f.starts_with("cloud-")))
-                });
-                if needs_owners
-                    || matches!(
-                        request["op"].as_str(),
-                        Some("syncPlaylists" | "owned" | "upload")
-                    )
-                {
-                    search::index_files(&tx)?;
-                }
-                if request["op"] == "syncPlaylists" || needs_owners {
-                    // Use one verified SQLite snapshot. No renderer-provided list,
-                    // digest or file path is authoritative for automatic exchange.
-                    let mut q = tx.prepare(
-                        "SELECT key,digest FROM device.locations JOIN temp.library_files USING(key)
-                         WHERE owner=? AND digest IS NOT NULL",
-                    )?;
-                    let owned = q
-                        .query_map([owner], |r| {
-                            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-                        })?
-                        .collect::<rusqlite::Result<Vec<_>>>()?;
-                    context["owned"] = json!(owned);
-                    if !sync_queue {
-                        context["playlists"] = read_playlists(&tx)?;
-                    }
+                match request["op"].as_str() {
+                    Some("owned" | "upload") => search::index_files(&tx)?,
+                    Some("files" | "cancel") => (),
+                    _ => return Err("unsupported file operation".into()),
                 }
                 if request["op"] == "owned" {
                     let mut q = tx.prepare(

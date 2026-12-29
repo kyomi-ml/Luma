@@ -4,7 +4,7 @@ import { tr } from './uiText.mjs'
 import { offlineText as t, sizeLabel } from './offlineText.mjs'
 import './offline.css'
 
-export function TransferQueue({ cloud: c }) {
+export function TransferQueue({ transfer: c }) {
   const plan = c.uploadQueue
   const send = (key) => c.run('Передача файлов', (job) => c.upload(job, key))
   const [limit, more] = useState(10)
@@ -86,68 +86,5 @@ export function TransferQueue({ cloud: c }) {
         </Button>
       </div>
     </section>
-  )
-}
-
-export function FollowLists({ cloud: c }) {
-  const [limit, more] = useState(20)
-  const [expanded, show] = useState(false)
-  const choices = c.snapshot.data.playlists.filter((l) => l.id !== c.follow)
-  const chosen = new Set(c.followed.slice(1))
-  const valid = new Set(choices.map((l) => l.id))
-  const available = [...chosen].filter((id) => valid.has(id))
-  const change = (personalLists) => c.change({ personalLists })
-  return (
-    <div className="transferFollow">
-      {(choices.length > 0 || chosen.size > 0) && (
-        <div>
-          <button type="button" className="link" aria-expanded={expanded} onClick={() => show(!expanded)}>
-            {t('moreLists', chosen.size)}
-          </button>
-          {expanded && (
-            <>
-              {choices.slice(0, limit).map((list) => (
-                <label key={list.id} className="field">
-                  <span className="grow truncate" dir="auto" title={list.title}>
-                    {list.title}
-                  </span>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={chosen.has(list.id)}
-                    onChange={(event) =>
-                      change(
-                        event.target.checked
-                          ? [...chosen, list.id]
-                          : [...chosen].filter((id) => id !== list.id),
-                      )
-                    }
-                  />
-                </label>
-              ))}
-              {choices.length > limit && (
-                <button type="button" className="link" onClick={() => more(limit + 20)}>
-                  {t('nextRows')}
-                </button>
-              )}
-              {chosen.size > available.length && (
-                <button type="button" className="link" onClick={() => change(available)}>
-                  {t('removeUnavailable')}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
-      <button
-        className="link"
-        type="button"
-        disabled={!!c.busy || c.paused}
-        onClick={() => c.run('На устройство', c.updateOffline)}
-      >
-        {t('updateNow')}
-      </button>
-      {!!c.offlineReport && <p role="status">{c.offlineReport}</p>}
-    </div>
   )
 }

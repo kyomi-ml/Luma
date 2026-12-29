@@ -14,7 +14,7 @@ function install() {
     artist: 'Fixture artist',
     title: 'Row ' + id,
     seconds: 33,
-    cover: 'https://avatars.yandex.net/get-music-content/100/a.1/400x400',
+    cover: id === 2 ? 'nm://app/files/art-' + 'a'.repeat(64) : 'https://avatars.yandex.net/get-music-content/100/a.1/400x400',
   })
   const journal = Array.from({ length: 13 }, (_, i) => ({
     ...song(100 + i),
@@ -233,7 +233,8 @@ try {
   await until(() => fixture.presence.at(-1)?.[1]?.title === 'Row 1')
   const initial = await run(() => fixture.presence.at(-1)[1])
   assert.equal(initial.artist, 'Fixture artist')
-  assert(!initial.cover)
+  assert.equal(initial.cover, 'https://avatars.yandex.net/get-music-content/100/a.1/400x400')
+  assert.equal(await toggle('Показывать обложку Яндекс Музыки').isChecked(), true)
   assert.equal(await run(() => fixture.presence.at(-1)[0]), '1587174823493243142')
   assert.equal(await run(() => fixture.requests.length), 0)
   assert.equal(await run(() => fixture.widgets.length), 0)
@@ -261,6 +262,8 @@ try {
   await summary('Дополнительно').click()
   await toggle('Показывать исполнителя').click()
   await until(() => fixture.presence.at(-1)?.[1] && !fixture.presence.at(-1)[1].artist)
+  await toggle('Показывать обложку Яндекс Музыки').click()
+  await until(() => fixture.presence.at(-1)?.[1]?.title === 'Row 1' && !fixture.presence.at(-1)[1].cover)
   await toggle('Показывать обложку Яндекс Музыки').click()
   await until(() => !!fixture.presence.at(-1)?.[1]?.cover)
   const old = await run(() => fixture.presence.at(-1)[1].end)
@@ -309,6 +312,7 @@ try {
   await until(
     () => fixture.updates.at(-1)?.title === 'Row 2' && fixture.presence.at(-1)?.[1]?.title === 'Row 2',
   )
+  assert.equal(await run(() => fixture.presence.at(-1)[1].cover), undefined)
   await nav.getByText('Аккаунт', { exact: true }).click()
   await toggle('Приватное прослушивание').click()
   await until(() => fixture.stopped >= 3 && !fixture.presence.at(-1)?.[0])

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
+import { assertEnglishCloudCopy } from './check-cloud-copy.mjs'
 
 function bridge(language) {
   const solo = location.search.includes('yandex-only')
   const account = { uid: '111', name: 'Test' }
-  const deviceId = 'a'.repeat(32)
   const files = ['A', 'B', 'C', 'D'].map((title, i) => ({
     id: 'local-' + title,
     title,
@@ -14,28 +14,26 @@ function bridge(language) {
     file: title,
     digest: ['a', 'b', 'a', 'd'][i].repeat(64),
   }))
-  const cloudFiles = ['e', 'f'].map((s) => ({
-    id: s.repeat(64),
-    title: 'Remote ' + s,
+  const legacy = ['e', 'f'].map((s) => ({
+    id: 'personal-' + s.repeat(64),
+    file: 'cloud-' + s.repeat(64),
+    title: 'Legacy ' + s,
     artist: 'Test',
-    type: 'audio/wav',
-    size: 1024,
-  }))
-  const pending = ['one', 'two'].map((id, i) => ({
-    id,
-    title: 'Personal ' + (i + 1),
-    tracks: [{ id: '50', title: 'Catalog' }, { fileId: cloudFiles[i].id }, { fileId: cloudFiles[0].id }],
+    seconds: 45,
   }))
   const catalog = { id: '56', title: 'Catalog', artist: 'Test', albumId: '88', seconds: 120 }
   const lists = [{ id: 'mix', title: 'My Mix', tracks: [catalog, files[0], files[1], catalog], kind: 'list' }]
+  lists.push({ id: 'legacy', title: 'Saved', tracks: legacy, kind: 'list' })
   window.data = {
     files,
     lists,
     homeLayout: { start: 'files' },
-    settings: { language, updates: false, originals: false, motion: false, sounds: false, personalAuto: true },
+    settings: {
+      language, updates: false, originals: false, motion: false, sounds: false, personalAuto: true,
+      personalList: 'legacy', personalLists: ['mix'], personalQuotaMiB: 512,
+    },
     volume: 0,
   }
-  const local = []
   const uploads = []
   window.seen = []
   window.picks = []
@@ -83,6 +81,11 @@ function bridge(language) {
             return { items: [] }
           case 'device':
             return { name: 'Test', id: '' }
+          case 'savedCopies':
+            return ['e'.repeat(64)]
+          case 'ownedFiles':
+            if (args[0]?.epoch !== 9) sessionStorage.unexpected = name
+            return ['A', 'B']
           case 'offlineAvailability':
             return ['C', 'D']
           case 'libraryChoose':
@@ -116,17 +119,15 @@ function bridge(language) {
           case 'upload':
             window.seen.push([name, ...args])
             return { added: args[1].length }
-          case 'cloud': {
+          case 'cloud':
+            sessionStorage.unexpected = name
+            throw Error('Retired Luma cloud operation')
+          case 'yandexFiles': {
+            if (args[0]?.epoch !== 9) sessionStorage.unexpected = name
             const r = args[0].request
             const op = r.op
-            window.seen.push(['cloud', r])
-            if (op === 'info') return { account, deviceId, devices: [] }
-            if (op === 'status')
-              return { connected: !solo, deviceId, cached: solo ? [] : cloudFiles, local: [...local] }
-            if (op === 'state')
-              return { revision: 3, data: { queue: [], position: 0, time: 0, playlists: pending } }
-            if (op === 'files') return { files: r.destination === 'yandex' ? uploads : cloudFiles }
-            if (op === 'copies') return { backups: [] }
+            window.seen.push([name, r])
+            if (op === 'files') return { files: uploads.slice() }
             if (op === 'owned') return ['A', 'B'].map((key) => ({ key, size: 1024 }))
             if (op === 'cancel') {
               interrupted?.()
@@ -147,11 +148,8 @@ function bridge(language) {
               uploads.push({ id: r.digest, size: 1024, title: r.title, artist: 'Sample' })
               return { id: r.digest }
             }
-            if (op === 'download') {
-              local.push(r.id)
-              return { id: r.id }
-            }
-            return null
+            sessionStorage.unexpected = op
+            throw Error('Unexpected request')
           }
           default:
             return null
@@ -183,6 +181,7 @@ async function delayedImports(browser) {
     await page.evaluate(() => window.picks[0]('E'))
     await page.waitForFunction(() => window.data.files.some((t) => t.file === 'E'))
     assert.deepEqual(await page.evaluate(() => window.data.files.map((t) => t.file)), ['E', 'F', 'B', 'C', 'D'])
+    assert.equal(await page.evaluate(() => sessionStorage.unexpected), undefined)
     console.log('PASS out-of-order imports keep intervening removals and additions')
   } finally {
     await page.close()
@@ -205,14 +204,14 @@ async function inspect(browser, lang) {
   await page.routeWebSocket('**/*', (ws) => ws.close())
   await page.addInitScript(bridge, lang)
   const dialog = page.locator('dialog[open]')
-  const cloud = page.locator('.personalCloud')
+  const yandex = page.locator('.yandexFiles')
   const b = (name, root = page) => root.getByRole('button', { name, exact: true })
   const side = (name) => b(name, page.locator('aside'))
   const check = async (stage) => {
     const overflow = await page.evaluate(() =>
       [
         ...document.querySelectorAll(
-          'dialog[open],.offlineHealth,.transferPreview,.transferFollow,.careActions,.personalCloud,.healthRow,.backupRow',
+          'dialog[open],.offlineHealth,.transferPreview,.careActions,.yandexFiles,.healthRow,.backupRow',
         ),
       ]
         .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 3)
@@ -222,9 +221,10 @@ async function inspect(browser, lang) {
     if (process.env.OFFLINE_SHOTS === '1')
       await page.screenshot({ path: '.cache/offline-test-' + stage + '-' + lang + '.png' })
     assert.deepEqual(errors, [], stage)
+    assert.equal(await page.evaluate(() => sessionStorage.unexpected), undefined, stage)
   }
   const ops = (op) =>
-    page.evaluate((op) => window.seen.filter((v) => v[0] === 'cloud' && v[1].op === op).map((v) => v[1]), op)
+    page.evaluate((op) => window.seen.filter((v) => v[0] === 'yandexFiles' && v[1].op === op).map((v) => v[1]), op)
   const calls = (method) => page.evaluate((method) => window.seen.filter((v) => v[0] === method), method)
   try {
     await page.goto(origin)
@@ -235,8 +235,10 @@ async function inspect(browser, lang) {
     const issue = dialog.getByRole('combobox', { name: en ? 'Show files' : 'Какие файлы показать' })
     await issue.waitFor()
     assert.equal(await issue.locator('option').count(), 3)
-    await issue.selectOption('pending')
-    assert.equal(await dialog.locator('.healthRow').count(), 2)
+    await issue.selectOption('detached')
+    assert.equal(await dialog.locator('.healthRow strong').innerText(), 'Legacy f')
+    await issue.selectOption('missing')
+    assert.equal(await dialog.locator('.healthRow strong').innerText(), 'D')
     await issue.selectOption('moved')
     assert.equal(await dialog.locator('.healthRow strong').innerText(), 'C')
     await check('health')
@@ -270,14 +272,14 @@ async function inspect(browser, lang) {
     console.log(
       'PASS',
       lang,
-      'missing/moved/pending, folder repair, catalog preview, local consent, duplicate order',
+      'missing, moved and detached files, folder repair, catalog preview, local consent, duplicate order',
     )
     const settings = () => side(en ? 'Settings' : 'Настройки').click()
     const storage = () => side(en ? 'Storage' : 'Хранилище').click()
     await settings()
     await storage()
     await b(en ? 'Manage' : 'Управлять').click()
-    await dialog.getByRole('combobox').selectOption('512')
+    assert.equal(await dialog.getByRole('combobox').count(), 0, 'No remote storage quota')
     const clear = b(en ? 'Free up 1 KiB' : 'Освободить 1 КиБ', dialog)
     await clear.waitFor()
     assert.equal((await calls('clearCache')).length, 0)
@@ -290,50 +292,32 @@ async function inspect(browser, lang) {
     assert.deepEqual(await calls('clearCache'), [['clearCache', 'opaque', false]])
     await b(en ? 'Done' : 'Готово', dialog).click()
     await side(en ? 'Account' : 'Аккаунт').click()
-    await b(en ? 'Upload my files or resume' : 'Загрузить мои файлы или продолжить', cloud).click()
-    await cloud.getByText(en ? /Ready to upload · 2/ : /К отправке · 2/).waitFor()
+    assert.equal(await page.locator('.personalCloud,.queueOffer,.circle').count(), 0)
+    assert.deepEqual(await calls('yandexFiles'), [], 'Legacy settings cannot start a transfer')
+    if (en) assertEnglishCloudCopy(await yandex.innerText())
+    else assert.match(await yandex.innerText(), /приватный плейлист «Luma · Мои файлы»/)
+    await b(en ? 'Upload my files or resume' : 'Загрузить мои файлы или продолжить', yandex).click()
+    await yandex.getByText(en ? /Ready to upload · 2/ : /К отправке · 2/).waitFor()
     assert.equal((await ops('upload')).length, 0)
     await check('queue')
     await page.evaluate(() => {
       window.pauseFirst = true
     })
-    await b(en ? 'Upload files' : 'Отправить файлы', cloud).click()
-    await page.waitForFunction(() => window.seen.some((v) => v[0] === 'cloud' && v[1].op === 'upload'))
-    await b(en ? 'Stop' : 'Остановить', cloud).click()
-    await b(en ? 'Resume' : 'Продолжить', cloud).click()
-    await b(en ? 'Retry' : 'Повторить', cloud).click()
-    await cloud.locator('.transferPreview').waitFor({ state: 'hidden' })
+    await b(en ? 'Upload files' : 'Отправить файлы', yandex).click()
+    await page.waitForFunction(() => window.seen.some((v) => v[0] === 'yandexFiles' && v[1].op === 'upload'))
+    await b(en ? 'Stop' : 'Остановить', yandex).click()
+    await b(en ? 'Resume' : 'Продолжить', yandex).click()
+    await b(en ? 'Retry' : 'Повторить', yandex).click()
+    await yandex.locator('.transferPreview').waitFor({ state: 'hidden' })
     assert.deepEqual(
       (await ops('upload')).map((t) => t.key),
       ['A', 'A', 'B', 'B'],
     )
     assert((await ops('upload')).every((t) => t.destination === 'yandex' && !t.automatic))
-    const details = cloud
-      .locator('details')
-      .filter({ hasText: en ? 'Playlists and queue' : 'Плейлисты и очередь' })
-    await details.locator('summary').press('Enter')
-    const chooser = details.getByRole('combobox')
-    await chooser.selectOption('one')
-    await b(en ? 'Additional playlists · 0' : 'Дополнительные плейлисты · 0', cloud).click()
-    await cloud.getByRole('switch', { name: 'Personal 2' }).check()
-    await b(en ? 'Refresh offline copies now' : 'Обновить копии сейчас', cloud).click()
-    await details.getByText(en ? /Tracks skipped/ : /Пропущено записей/).waitFor()
-    const downloads = await ops('download')
-    assert.deepEqual(
-      downloads.map((t) => t.id),
-      ['e'.repeat(64), 'f'.repeat(64)],
-    )
-    assert(downloads.every((t) => t.quotaMiB === 512))
-    await check('selection')
-    await chooser.selectOption('')
-    await page.waitForFunction(
-      () => window.data.settings.personalList === '' && window.data.settings.personalLists.length === 0,
-    )
-    console.log(
-      'PASS',
-      lang,
-      'cache consent, quota, cancellation, single retry, selective personal offline copies',
-    )
+    assert.equal((await ops('cancel')).length, 1)
+    assert.equal((await ops('upload')).at(-1).retryUnconfirmed, true)
+    await check('uploaded')
+    console.log('PASS', lang, 'cache consent, Yandex file preview, cancellation, resume and single retry')
     await storage()
     await b(en ? 'Backups' : 'Резервные копии').click()
     const restore = b(en ? 'Restore one playlist' : 'Восстановить один плейлист', dialog)
@@ -350,6 +334,7 @@ async function inspect(browser, lang) {
     await page.waitForFunction(() => !!sessionStorage.restored)
     const result = await page.evaluate(() => JSON.parse(sessionStorage.restored))
     assert.deepEqual(result, { epoch: 9, id: { snapshot: 'copy', slot: 'list:000000000001', playlist: 'mix' } })
+    assert.equal(await page.evaluate(() => sessionStorage.unexpected), undefined)
     assert.deepEqual(errors, [])
     console.log('PASS', lang, 'backup detail, empty protection, failed commit and successful profile reload')
   } catch (error) {
@@ -370,15 +355,24 @@ async function yandexOnly(browser) {
     await side.getByRole('button', { name: 'Настройки', exact: true }).click()
     await side.getByRole('button', { name: 'Аккаунт', exact: true }).click()
     const auto = page.getByRole('switch', { name: 'Автоматически загружать мои записи' })
+    const privacy = page.getByRole('switch', { name: 'Приватное прослушивание' })
     assert.equal(await auto.isChecked(), false, 'Old consent must not turn on Yandex uploads')
+    await privacy.check()
     await auto.check()
+    await page.waitForFunction(() => window.data.settings.yandexFilesAuto && window.data.settings.privateMode)
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.locator('.yandexFiles').getByText(/загрузка приостановлена/).waitFor()
+    assert.equal(await page.evaluate(() => window.seen.some(([name]) => name === 'yandexFiles')), false)
+    await privacy.uncheck()
     await page.waitForFunction(() => window.seen.filter((v) => v[1]?.op === 'upload').length === 2, null, { timeout: 8000 })
-    const calls = await page.evaluate(() => window.seen.filter(([name]) => name === 'cloud').map(([, r]) => r))
+    const calls = await page.evaluate(() => window.seen.filter(([name]) => name === 'yandexFiles').map(([, r]) => r))
+    assert.deepEqual(calls.find((r) => r.op === 'owned').keys, ['A', 'B', 'C', 'D'], 'Saved copies are never upload candidates')
     assert.deepEqual(calls.filter((r) => r.op === 'upload').map((r) => r.key), ['A', 'B'])
     assert(calls.filter((r) => r.op === 'upload' || r.op === 'files').every((r) => r.destination === 'yandex' && r.automatic))
-    assert(!calls.some((r) => ['info', 'start', 'state', 'syncQueue', 'syncPlaylists'].includes(r.op)))
+    assert(calls.every((r) => ['files', 'owned', 'upload'].includes(r.op)))
     await auto.uncheck()
     await page.waitForFunction(() => window.data.settings.yandexFilesAuto === false)
+    assert.equal(await page.evaluate(() => sessionStorage.unexpected), undefined)
     console.log('PASS Yandex-only account, separate consent, automatic owner uploads without a Luma cloud session')
   } finally {
     await page.close()

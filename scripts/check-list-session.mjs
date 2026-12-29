@@ -3,7 +3,7 @@ import { createListSession } from '../src/listSession.mjs'
 import { createWriter } from '../src/storage.mjs'
 import { playlistProgress, playlistSource } from '../src/playlistProgress.mjs'
 import { documentSource } from '../src/playlistWorker.mjs'
-import { planPlaylists } from '../desktop/playlist-sync.mjs'
+import { planPlaylists } from './playlist-sync.mjs'
 
 const before = { id: 'existing', shared: true, tracks: [] }
 const created = { id: 'new', shared: false, tracks: [{ id: 'a', version: 'Live' }, { id: 'a', version: 'Live' }] }

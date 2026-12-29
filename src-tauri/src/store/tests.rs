@@ -511,7 +511,7 @@ fn playlist_bindings_match_device_files_and_current_session() -> Result<()> {
 }
 
 #[test]
-fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
+fn yandex_sources_belong_to_current_verified_profile() -> Result<()> {
     let dir = fixture();
     let v5 = dir.join("v5");
     fs::create_dir(&v5)?;
@@ -527,37 +527,37 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
     let owned = |profile: &Value| json!({"epoch":profile["epoch"],"op":"owned"});
     // A binding may outlive removal from the device library. Mounting it for
     // playback alone must not make it an approved upload source.
-    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
-    assert_eq!(hub.run(&v5, "cloudContext", owned(&a))?["keys"], json!([]));
+    assert!(hub.run(&v5, "yandexContext", request(&a)).is_err());
+    assert_eq!(hub.run(&v5, "yandexContext", owned(&a))?["keys"], json!([]));
     hub.run(
         &v5,
         "storageWrite",
         json!({"epoch":a["epoch"],"value":{"files":[{"file":"x"}]}}),
     )?;
-    let legacy = hub.run(&v5, "cloudContext", request(&a))?;
+    let legacy = hub.run(&v5, "yandexContext", request(&a))?;
     assert_eq!(legacy["source"]["path"], "track.wav");
     assert!(legacy["source"]["digest"].is_null());
     let mut automatic = request(&a);
     automatic["automatic"] = json!(true);
     let settings = |value: Value| json!({"epoch":a["epoch"],"value":{"settings":value}});
     hub.run(&v5, "storageWrite", settings(json!({"personalAuto":true})))?;
-    assert!(hub.run(&v5, "cloudContext", automatic.clone()).is_err());
+    assert!(hub.run(&v5, "yandexContext", automatic.clone()).is_err());
     hub.run(
         &v5,
         "storageWrite",
         settings(json!({"yandexFilesAuto":true})),
     )?;
-    assert!(hub.run(&v5, "cloudContext", automatic.clone()).is_ok());
+    assert!(hub.run(&v5, "yandexContext", automatic.clone()).is_ok());
     hub.run(
         &v5,
         "storageWrite",
         settings(json!({"yandexFilesAuto":true,"privateMode":true})),
     )?;
-    assert!(hub.run(&v5, "cloudContext", automatic).is_err());
-    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
+    assert!(hub.run(&v5, "yandexContext", automatic).is_err());
+    assert!(hub.run(&v5, "yandexContext", request(&a)).is_err());
     hub.run(&v5, "storageWrite", settings(json!({})))?;
     assert_eq!(
-        hub.run(&v5, "cloudContext", owned(&a))?["keys"],
+        hub.run(&v5, "yandexContext", owned(&a))?["keys"],
         json!(["x"])
     );
     hub.run(
@@ -565,10 +565,9 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
         "storageWrite",
         json!({"epoch":a["epoch"],"value":{"files":[]}}),
     )?;
-    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
-    assert_eq!(hub.run(&v5, "cloudContext", owned(&a))?["keys"], json!([]));
+    assert!(hub.run(&v5, "yandexContext", request(&a)).is_err());
+    assert_eq!(hub.run(&v5, "yandexContext", owned(&a))?["keys"], json!([]));
     assert_eq!(hub.run(&v5, "mount", Value::Null)?["x"], "track.wav");
-    let sync = |profile: &Value| json!({"epoch":profile["epoch"],"op":"syncPlaylists"});
     let lists = json!([{"id":"private","title":"Synthetic","tracks":[{"id":"1"}]}]);
     hub.run(
         &v5,
@@ -577,55 +576,26 @@ fn cloud_sources_belong_to_current_verified_profile() -> Result<()> {
             {"file":"x","digest":"mine"},{"file":"missing","digest":"unknown"}
         ]}}),
     )?;
-    let context = hub.run(&v5, "cloudContext", sync(&a))?;
-    assert_eq!(context["owned"], json!([["x", "mine"]]));
     assert_eq!(
-        hub.run(&v5, "cloudContext", request(&a))?["source"]["digest"],
+        hub.run(&v5, "yandexContext", request(&a))?["source"]["digest"],
         "mine"
     );
-    assert_eq!(context["playlists"], lists);
+    for op in ["syncQueue", "syncPlaylists", "circle", "download", "state", "start"] {
+        assert!(hub.run(&v5, "yandexContext", json!({"epoch":a["epoch"], "op":op})).is_err());
+    }
+    let context = hub.run(&v5, "yandexContext", owned(&a))?;
+    assert_eq!(context["keys"], json!(["x"]));
     assert!(!context.to_string().contains("track.wav"));
-    let sync_queue = |profile: &Value| json!({"epoch":profile["epoch"],"op":"syncQueue","queue":[{"id":"forged"}],"position":0});
-    let queue = json!([{"id":"42"},{"id":"local-y","file":"x"},{"id":"42"}]);
-    hub.run(
-        &v5,
-        "storageWrite",
-        json!({"epoch":a["epoch"],"value":{"queue":queue,"position":2,
-            "resume":{"id":"42","time":31.5}}}),
-    )?;
-    let context = hub.run(&v5, "cloudContext", sync_queue(&a))?;
-    assert_eq!(context["queue"], queue);
-    assert_eq!(context["position"], 2);
-    assert_eq!(context["resume"]["time"], 31.5);
-    assert_eq!(context["privateMode"], false);
-    assert_eq!(context["owned"], json!([["x", "mine"]]));
-    assert!(context.get("playlists").is_none());
-    hub.run(
-        &v5,
-        "storageWrite",
-        json!({"epoch":a["epoch"],"value":{"settings":{"privateMode":true}}}),
-    )?;
-    let private = hub.run(&v5, "cloudContext", sync_queue(&a))?;
-    assert_eq!(private["privateMode"], true);
-    for key in ["queue", "position", "resume", "owned"] {
-        assert!(private.get(key).is_none());
+    for key in ["queue", "playlists", "source", "position", "resume"] {
+        assert!(context.get(key).is_none());
     }
     let b = hub.run(&v5, "profileOpen", open(78))?;
-    assert_eq!(hub.run(&v5, "cloudContext", owned(&b))?["keys"], json!([]));
-    assert!(hub.run(&v5, "cloudContext", sync_queue(&a)).is_err());
-    assert_eq!(
-        hub.run(&v5, "cloudContext", sync_queue(&b))?["queue"],
-        json!([])
-    );
-    assert!(hub.run(&v5, "cloudContext", sync(&a)).is_err());
-    let context = hub.run(&v5, "cloudContext", sync(&b))?;
-    assert_eq!(context["owned"], json!([]));
-    assert_eq!(context["playlists"], json!([]));
-    assert!(hub.run(&v5, "cloudContext", request(&a)).is_err());
-    assert!(hub.run(&v5, "cloudContext", request(&b)).is_err());
+    assert_eq!(hub.run(&v5, "yandexContext", owned(&b))?["keys"], json!([]));
+    assert!(hub.run(&v5, "yandexContext", request(&a)).is_err());
+    assert!(hub.run(&v5, "yandexContext", request(&b)).is_err());
     let local = hub.run(&v5, "profileOpen", json!({}))?;
-    assert!(hub.run(&v5, "cloudContext", sync(&local)).is_err());
-    assert!(hub.run(&v5, "cloudContext", request(&local)).is_err());
+    assert!(hub.run(&v5, "yandexContext", owned(&local)).is_err());
+    assert!(hub.run(&v5, "yandexContext", request(&local)).is_err());
     drop(hub);
     fs::remove_dir_all(dir)?;
     Ok(())

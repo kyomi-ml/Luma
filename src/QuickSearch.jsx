@@ -339,7 +339,7 @@ export const QuickSearch = forwardRef(function QuickSearch(
       ...(p.sleep ? [['Выключить таймер', () => p.setSleep(null)]] : []),
       ...(p.canUndoSoundProfile ? [['Вернуть прежний звук', p.undoSoundProfile]] : []),
       ['Статистика', () => go('stats')],
-      ['Плейлисты', () => go('lists')],
+      ['Медиатека', () => go({ kind: 'library', lists: true })],
       ['Мне нравится', () => go('likes')],
       ['История', () => go('history')],
       ['Мои файлы', () => go('files')],
@@ -357,7 +357,6 @@ export const QuickSearch = forwardRef(function QuickSearch(
           () => {
             if (profile.apply()) notice(profile.title)
           },
-          p.direct ? tr('Сначала завершите WASAPI Direct') : '',
         )
       for (const item of ranked(
         tabs.map(([tab, name]) => ({ title: tr(name), tab })),

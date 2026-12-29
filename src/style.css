@@ -317,10 +317,6 @@ nav [data-glass-host].on {
   aside .bottom > button {
     min-height: 36px;
   }
-  aside .playlists {
-    margin-top: 7px;
-    padding-top: 5px;
-  }
   aside .bottom {
     padding-top: 2px;
   }
@@ -336,9 +332,6 @@ nav [data-glass-host].on {
 @media (max-height: 650px) {
   aside nav {
     gap: 1px;
-  }
-  aside .playlists {
-    display: none;
   }
   aside .saved {
     margin-top: 5px;
@@ -410,14 +403,6 @@ nav button.on,
   background: var(--lens), #3a3a3abb;
   box-shadow: var(--rim);
   color: white;
-}
-.playlists {
-  border-top: 1px solid var(--line);
-  padding: 16px 3px 0 13px;
-  margin: 17px 0 5px;
-}
-.playlists small {
-  font-weight: 600;
 }
 .saved {
   overflow: auto;

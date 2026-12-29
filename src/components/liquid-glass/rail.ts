@@ -56,9 +56,12 @@ export function slideRail(
   y: number,
   done: () => void,
   from = new DOMMatrixReadOnly(getComputedStyle(base).transform),
+  vertical = true,
 ) {
   const distance = Math.hypot(x - from.m41, y - from.m42)
   const travel = Math.min(1, distance / 95)
+  const maxX = vertical ? 0.024 : 0.19
+  const maxY = vertical ? 0.19 : 0.024
   const frames = Array.from({ length: 49 }, (_, i) => {
     const t = i / 48
     const u = 8 * t
@@ -68,8 +71,8 @@ export function slideRail(
     const blend = (a: number, b: number) => a + (b - a) * progress
     // A reversal starts with the stretch already on screen. Don't add a second
     // full stretch to it, even when the user reverses several times per second.
-    const sx = blend(from.a, 1) + clamp(1.024 - from.a, 0, 0.024) * stretch
-    const sy = blend(from.d, 1) + clamp(1.19 - from.d, 0, 0.19) * stretch
+    const sx = blend(from.a, 1) + clamp(1 + maxX - from.a, 0, maxX) * stretch
+    const sy = blend(from.d, 1) + clamp(1 + maxY - from.d, 0, maxY) * stretch
     return { transform: `translate3d(${blend(from.m41, x)}px,${blend(from.m42, y)}px,0) scale(${sx},${sy})` }
   })
   base.style.transform = frames[frames.length - 1].transform
@@ -80,6 +83,10 @@ export function slideRail(
 }
 
 type Row = { el: HTMLElement; x: number; y: number; w: number; h: number }
+
+// Section navigation keeps native buttons with aria-current. Only the
+// explicitly marked buttons participate in the same spring as GlassTabs.
+const railItem = '[role="radio"], [role="tab"], [data-glass-rail-item]'
 
 // The real backdrop stays in the same refracting element from the first press
 // through rest. Only the drag needs script frames. A click runs on the compositor
@@ -120,7 +127,7 @@ export function installRail(root: HTMLElement, base: HTMLElement, vertical: bool
   }
   function measure() {
     const { x, y, sx, sy } = space()
-    rows = Array.from(root.querySelectorAll<HTMLElement>('[role="radio"], [role="tab"]'), (el) => {
+    rows = Array.from(root.querySelectorAll<HTMLElement>(railItem), (el) => {
       const rect = el.getBoundingClientRect()
       return { el, x: x(rect.left + rect.width / 2), y: y(rect.top + rect.height / 2), w: rect.width * sx, h: rect.height * sy }
     }).filter((row) => row.w >= 2 && row.h >= 2)
@@ -151,7 +158,15 @@ export function installRail(root: HTMLElement, base: HTMLElement, vertical: bool
     if (gesture) skipClick = true
     stopDrag()
     interrupt()
-    const from = slide && !byKey && !reduced.matches && selection ? new DOMMatrixReadOnly(base.style.transform) : null
+    let from = slide && !byKey && !reduced.matches && selection ? new DOMMatrixReadOnly(base.style.transform) : null
+    // Narrow layouts have unequal button widths. Account for the new size
+    // around the pill's center so the first frame keeps its exact bounds.
+    if (from && selection && next && (selection.w !== next.w || selection.h !== next.h)) {
+      from = new DOMMatrixReadOnly([
+        from.a * selection.w / next.w, 0, 0, from.d * selection.h / next.h,
+        from.m41 + (selection.w - next.w) / 2, from.m42 + (selection.h - next.h) / 2,
+      ])
+    }
     byKey = false
     selection = next
     if (!next) {
@@ -166,7 +181,7 @@ export function installRail(root: HTMLElement, base: HTMLElement, vertical: bool
     if (from && (Math.hypot(x - from.m41, y - from.m42) > 0.05 || Math.abs(1 - from.d) > 0.001 || Math.abs(1 - from.a) > 0.001)) {
       root.dataset.glassMoving = ''
       root.dataset.glassTraveling = ''
-      flight = slideRail(base, x, y, finish, from)
+      flight = slideRail(base, x, y, finish, from, vertical)
     } else {
       base.style.transform = `translate3d(${x}px,${y}px,0)`
       finish()
@@ -197,7 +212,9 @@ export function installRail(root: HTMLElement, base: HTMLElement, vertical: bool
     const x = (vertical ? selection.x : position.x) - selection.w / 2
     const y = (vertical ? position.x : selection.y) - selection.h / 2
     const stretch = clamp(press.x)
-    base.style.transform = `translate3d(${x}px,${y}px,0) scale(${1 + 0.024 * stretch},${1 + 0.2 * stretch})`
+    const sx = 1 + (vertical ? 0.024 : 0.2) * stretch
+    const sy = 1 + (vertical ? 0.2 : 0.024) * stretch
+    base.style.transform = `translate3d(${x}px,${y}px,0) scale(${sx},${sy})`
     if (moving || stretching) raf = requestAnimationFrame(tick)
     else last = 0
   }
@@ -206,14 +223,14 @@ export function installRail(root: HTMLElement, base: HTMLElement, vertical: bool
   }
   function begin(e: PointerEvent) {
     if (!e.isPrimary || e.button !== 0 || gesture || reduced.matches || !selection) return
-    const option = e.target instanceof Element && e.target.closest('[role="radio"], [role="tab"]')
+    const option = e.target instanceof Element && e.target.closest(railItem)
     if (!option || option.matches(':disabled, [aria-disabled=true], [data-disabled]')) return
     byKey = skipClick = false
     stopDrag()
     interrupt()
     const current = new DOMMatrixReadOnly(base.style.transform)
     position.x = goal = vertical ? current.m42 + selection.h / 2 : current.m41 + selection.w / 2
-    press.x = clamp((current.d - 1) / 0.2)
+    press.x = clamp(((vertical ? current.d : current.a) - 1) / 0.2)
     position.v = press.v = 0
 
     let spaceOf = space()
@@ -315,7 +332,7 @@ export function installRail(root: HTMLElement, base: HTMLElement, vertical: bool
     // a style/layout pass during React's mount would block the first frame.
     resize.disconnect()
     resize.observe(root)
-    for (const el of root.querySelectorAll('[role="radio"], [role="tab"]')) resize.observe(el)
+    for (const el of root.querySelectorAll(railItem)) resize.observe(el)
   }
   const children = new MutationObserver(observe)
   children.observe(root, { childList: true })

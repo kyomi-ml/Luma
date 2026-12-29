@@ -142,7 +142,7 @@ await launch(async (p, ctx) => {
   await icon('Качество и дубли')
   await click('Дубли')
   await p.getByText(/Похожих групп · [1-9]/).waitFor()
-  await p.locator('.libraryTabs').getByRole('radio', { name: 'Плейлисты', exact: true }).click()
+  await p.locator('.libraryTabs').getByRole('radio', { name: 'Медиатека', exact: true }).click()
   await click('Папка')
   await p.getByPlaceholder('Название папки').fill('Архив')
   await p.locator('dialog').getByRole('button', { name: 'Создать' }).click()

@@ -11,7 +11,7 @@ import {
   readdirSync,
 } from 'node:fs'
 import { open, stat, lstat, rm, rename } from 'node:fs/promises'
-import { cloudUsage, inspectBatch } from './cacheCare.mjs'
+import { cloudUsage, inspectBatch } from '../desktop/cacheCare.mjs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { planPlaylists } from './playlist-sync.mjs'

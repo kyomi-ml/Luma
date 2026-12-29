@@ -96,9 +96,10 @@ function bridge() {
             return named ? [known] : []
           case 'versions':
             return { tracks: {}, albums: {}, count: 0 }
-          case 'cloud':
-            if (args[0].request.op === 'owned') return ['local-a']
-            return { connected: false, local: [], cached: [] }
+          case 'ownedFiles':
+            return ['local-a']
+          case 'savedCopies':
+            return []
           case 'device':
             return { id: 'test', name: 'Silent' }
           case 'stream':

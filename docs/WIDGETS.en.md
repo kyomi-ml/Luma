@@ -44,7 +44,7 @@ Both title and text must contain at least one letter or number. Use Unicode NFKC
 | --- | --- |
 | `files` | My files |
 | `library` | Library |
-| `lists` | Playlists |
+| `lists` | Playlists. Opens **Library → Playlists** |
 | `history` | History |
 | `queue` | Queue |
 

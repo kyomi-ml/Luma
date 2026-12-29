@@ -18,7 +18,7 @@ export function TransportStatus({ p, findFile }) {
   } else if (status.retry) {
     action = p.retryTrack
     label = text('retry')
-  } else if (p.loading && !p.direct) {
+  } else if (p.loading) {
     action = p.toggle
     label = text('cancel')
   }

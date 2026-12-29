@@ -39,7 +39,6 @@ const words = {
   empty: ['Нет записей по этим условиям', 'No tracks match these filters'],
   retry: ['Повторить', 'Retry'],
   fallback: ['Попробовать мои файлы', 'Try my files'],
-  blocked: ['Отключите эксклюзивный выход для предпрослушивания', 'Turn off exclusive output to preview'],
   tune: ['Начать с этой песни', 'Start from this song'],
   less: ['Меньше такого', 'Less like this'],
   restore: ['Вернуть в подборку', 'Include again'],

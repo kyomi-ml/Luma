@@ -5,7 +5,10 @@ function bridge(mode) {
   const saved = sessionStorage
   const account = { uid: '42', name: 'Test' }
   const old = !saved.changed
-  const online = () => (mode === 'revoke' || (mode === 'login') === !!saved.changed ? account : null)
+  const online = () => {
+    if (mode === 'replace') return saved.changed ? { uid: '43', name: 'New account' } : account
+    return (mode === 'login') === !!saved.changed ? account : null
+  }
   const epoch = old ? 1 : 2
   const state = {
     volume: 0.25,
@@ -15,33 +18,12 @@ function bridge(mode) {
     resume: { id: '21', time: 12 },
   }
   let emit
-  const test = (window.profileTest = { fail: false })
+  const test = (window.profileTest = { fail: false, change })
   function change() {
     saved.changed = 'yes'
     saved.transitions = String(Number(saved.transitions || 0) + 1)
-    if (mode !== 'revoke') {
-      emit('account', online())
-      emit('account', online())
-    }
-  }
-  function cloud(op) {
-    switch (op) {
-      case 'status':
-        return { connected: old && mode === 'revoke', deviceId: 'here', cached: [], local: [] }
-      case 'info':
-        return { deviceId: 'here', devices: [{ id: 'here', name: 'Fixture' }], account }
-      case 'files':
-        return { files: [] }
-      case 'state':
-        return { revision: 1, data: { playlists: [], queue: [], position: 0, time: 0 } }
-      case 'copies':
-        return { backups: [] }
-      case 'revoke':
-        change()
-        return { self: true }
-      default:
-        return null
-    }
+    emit('account', online())
+    emit('account', online())
   }
   window.__TAURI__ = {
     window: { getCurrentWindow: () => ({ isFullscreen: async () => false, startDragging() {} }) },
@@ -94,7 +76,9 @@ function bridge(mode) {
             if (saved.changed && old) test.detached = (test.detached || 0) + 1
             return
           case 'cloud':
-            return cloud(args[0].request.op)
+          case 'yandexFiles':
+            saved.unexpected = name
+            throw Error('Unexpected online operation')
           case 'chart':
           case 'favorites':
             return []
@@ -113,7 +97,7 @@ function bridge(mode) {
 }
 
 export async function checkProfileSwitch(browser, origin, serve) {
-  for (const mode of ['logout', 'login', 'revoke']) {
+  for (const mode of ['logout', 'login', 'replace']) {
     const page = await browser.newPage({ viewport: { width: 1330, height: 875 }, serviceWorkers: 'block' })
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -132,12 +116,9 @@ export async function checkProfileSwitch(browser, origin, serve) {
     await page.locator('footer .tools input').press('ArrowLeft')
     await page.waitForFunction(() => window.profileTest.failedVolume !== undefined)
     const volume = await page.evaluate(() => window.profileTest.failedVolume)
-    if (mode === 'revoke') {
-      const devices = page.locator('.personalCloud details').filter({ hasText: 'Устройства' })
-      await devices.locator('summary').click()
-      await button(devices, 'Отключить').click()
-      await button(devices, 'Подтвердить').click()
-    } else await button(page.locator('.prefBody'), mode === 'login' ? 'Sign in with a code' : 'Выйти').click()
+    // A host-side switch between two signed-in accounts must also detach the outgoing profile.
+    if (mode === 'replace') await page.evaluate(() => window.profileTest.change())
+    else await button(page.locator('.prefBody'), mode === 'login' ? 'Sign in with a code' : 'Выйти').click()
     const retry = button(page, mode === 'login' ? 'Retry saving' : 'Повторить сохранение')
     await retry.waitFor()
     assert.equal(await page.locator('main,footer,dialog').count(), 0)
@@ -157,6 +138,7 @@ export async function checkProfileSwitch(browser, origin, serve) {
       '2',
       '1',
     ])
+    assert.equal(await page.evaluate(() => sessionStorage.unexpected), undefined)
     assert.deepEqual(errors, [])
     console.log('PASS', mode, 'hidden outgoing profile, save retry to original epoch, one reload')
     await page.close()

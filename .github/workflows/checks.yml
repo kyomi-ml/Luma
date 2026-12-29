@@ -1,7 +1,7 @@
 name: Проверки Luma
 on:
   push:
-    branches: [main, 'release/3.2.3', 'release/3.3.0', 'release/3.3.1']
+    branches: [main, 'release/3.2.3', 'release/3.3.0', 'release/3.3.1', 'release/3.4.0']
   pull_request:
 permissions:
   contents: read
@@ -49,7 +49,7 @@ jobs:
       - if: matrix.group == 'playback'
         run: node scripts/check-queue-ui.mjs
       - if: matrix.group == 'playback'
-        run: node scripts/check-direct-web.mjs
+        run: node scripts/check-local-playback-web.mjs
       - if: matrix.group == 'playback'
         run: node scripts/check-peq-web.mjs
       - if: matrix.group == 'playback'
@@ -66,6 +66,8 @@ jobs:
         run: node scripts/check-updates-web.mjs
       - if: matrix.group == 'library'
         run: node scripts/check-settings-web.mjs
+      - if: matrix.group == 'motion'
+        run: node scripts/check-settings-glass-web.mjs
       - if: matrix.group == 'playback'
         run: node scripts/check-versions-web.mjs
       - if: matrix.group == 'library'
@@ -78,8 +80,6 @@ jobs:
         run: node scripts/check-glass-motion-web.mjs
       - if: matrix.group == 'motion'
         run: node scripts/check-graphics.mjs
-      - if: matrix.group == 'catalog'
-        run: node scripts/check-circle-web.mjs
       - if: matrix.group == 'catalog'
         run: node scripts/check-offline-web.mjs
       - if: matrix.group == 'catalog'
@@ -102,8 +102,6 @@ jobs:
         run: node scripts/check-lyrics-web.mjs
       - if: matrix.group == 'experience'
         run: node scripts/check-performance-web.mjs
-      - if: matrix.group == 'experience'
-        run: node scripts/check-queue-web.mjs
       - if: matrix.group == 'experience'
         run: node scripts/check-replay-stats-web.mjs
   cloud:

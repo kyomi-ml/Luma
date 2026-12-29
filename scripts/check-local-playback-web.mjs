@@ -1,12 +1,12 @@
 // Run after npm run build. A synthetic Tauri backend supplies device events.
-// Audio never reaches WASAPI. Only a muted, seekable WAV is used for Web Audio.
+// Both playback sources use a muted, seekable WAV through the real Web Audio graph.
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
 
 function installBridge() {
   const mode = location.search.slice(1)
-  const local = { id: 'local-wave', file: 'wave', title: 'Direct', artist: 'Fixture', seconds: 10 }
+  const local = { id: 'local-wave', file: 'wave', title: 'Local', artist: 'Fixture', seconds: 33 }
   if (mode === 'media' || mode === 'private') {
     local.titleFromFile = false
     local.cover = 'nm://app/files/art-' + 'a'.repeat(64)
@@ -23,6 +23,7 @@ function installBridge() {
     files: [local],
     settings: {
       sounds: false,
+      exclusive: true, // A saved setting from a previous release must not change playback.
       updates: false,
       originals: false,
       tray: false,
@@ -34,16 +35,12 @@ function installBridge() {
       outputSound: { known: { volume: 0.82 } },
     },
   }
-  let emit,
-    session,
-    frame = 0,
-    playing = false,
-    gain = 0
+  let emit
   const fixture = (window.fixture = {
     state,
     device: 'first',
     streams: 0,
-    directCommands: [],
+    retiredCalls: [],
     media: [],
     images: [],
     command(sequence, action, position, serial) {
@@ -54,18 +51,11 @@ function installBridge() {
       sessionStorage.setItem('test-switch', 'pending')
       emit('account', { uid: 'new-test-profile' })
     },
-    finish() {
-      emit('directState', { session, reason: 'ended' })
-    },
     disconnect() {
       emit('service-down')
     },
     reconnect() {
       emit('service-ready', { base: location.origin + '/' })
-    },
-    advance(seconds) {
-      frame = seconds * 48000
-      emit('directState', { session, playing, frame, gain })
     },
     changeDevice(id) {
       this.device = id
@@ -95,44 +85,21 @@ function installBridge() {
             return []
           case 'versions':
             return { tracks: {}, albums: {}, count: 0 }
-          case 'cloud':
-            return { connected: false, local: [], cached: [] }
           case 'device':
-            return { id: fixture.device, name: 'Mock PCM' }
+            return { id: fixture.device, name: 'Mock stereo' }
           case 'mediaSync':
             fixture.media.push(structuredClone(args[0]))
             if (sessionStorage.getItem('test-switch') === 'pending' && args[0].status === 'stopped')
               sessionStorage.setItem('test-switch', JSON.stringify(args[0]))
-            return { smtc: mode === 'media' || mode === 'private', active: args[0].status === 'playing' }
+            return { smtc: true, active: args[0].status === 'playing' }
           case 'mediaArt':
             fixture.images.push(structuredClone(args[0]))
             return true
           case 'stream':
             fixture.streams++
             return { url: location.origin + '/fixture.wav', tag: 'Wave' }
-          case 'directStart':
-            fixture.directCommands.push(['start', ...args.slice(1)])
-            session = args[0]
-            frame = args[3] * 48000
-            gain = args[4]
-            return {
-              session,
-              wave: { rate: 48000, bits: 24, valid: 24, frame, frames: 480000 },
-              format: { device: 'Mock PCM', bits: 32, valid: 24, frames: 768, periodMs: 16, rate: 48000 },
-            }
-          case 'directControl':
-            fixture.directCommands.push(args.slice(1))
-            if (args[0] !== session) return false
-            if (args[1] === 'play') playing = true
-            if (args[1] === 'pause') playing = false
-            if (args[1] === 'gain') gain = args[2]
-            if (args[1] === 'seek') frame = args[2] * 48000
-            emit('directState', { session, playing, frame, gain })
-            return true
-          case 'directStop':
-            session = null
-            return true
           default:
+            if (/^(direct|exclusive|pcm)/i.test(name)) fixture.retiredCalls.push(name)
             return null
         }
       },
@@ -146,19 +113,23 @@ async function start(page, mode = '') {
   const button = (parent, name) => parent.getByRole('button', { name, exact: true })
   await button(page.locator('aside'), 'Настройки').click()
   await button(page.locator('.prefsNav nav'), 'Звук').click()
-  await button(page, 'Подготовить WASAPI Direct').click()
-  await button(page, 'Начать прямой вывод').click()
-  await page.locator('.signalPath').getByText('Запущен', { exact: true }).waitFor()
+  await page.locator('.signalPath').waitFor()
+  assert.equal(await page.getByText(/WASAPI/).count(), 0)
+  await page.locator('.mainPlay').click()
+  await page.locator('.mainPlay[aria-label="Пауза"]').waitFor()
+  await page.locator('.signalPath').getByText('Микшер Windows', { exact: true }).waitFor()
+  await page.waitForFunction(() => window.fixture.media.at(-1)?.status === 'playing')
+  assert.deepEqual(await page.evaluate(() => window.fixture.retiredCalls), [])
 }
 
 async function switchMuted(page, output, paused) {
   await start(page)
   const volume = page.locator('footer input[aria-label="Громкость"]')
   const mute = page.locator('footer').getByRole('button', { name: 'Звук', exact: true })
-  assert.equal(await volume.inputValue(), '0.25')
+  assert.equal(await volume.inputValue(), '0.7')
   if (paused) {
     await page.locator('.mainPlay').click()
-    await page.locator('.signalPath').getByText('Пауза', { exact: true }).waitFor()
+    await page.locator('.mainPlay[aria-label="Играть"]').waitFor()
   }
   await mute.click()
   assert.equal(await volume.inputValue(), '0')
@@ -172,24 +143,32 @@ async function switchMuted(page, output, paused) {
 
 async function skip(page, elapsed, expected, mode) {
   await start(page, mode)
-  await page.evaluate((seconds) => window.fixture.advance(seconds), elapsed)
+  await page.evaluate(() => window.fixture.command(1, 'pause'))
+  await page.waitForFunction(() => window.fixture.media.at(-1).status === 'paused')
+  await page.evaluate((seconds) => window.fixture.command(2, 'seek', seconds), elapsed)
+  await page.waitForFunction((seconds) => window.fixture.media.at(-1).position === seconds, elapsed)
   await page.locator('footer').getByRole('button', { name: 'Следующий', exact: true }).click()
   await page.waitForFunction(() => window.fixture.state.counts?.played === 2)
   const rows = await page.evaluate(() => window.fixture.state.journal.map((t) => [t.title, t.skipped, t.seconds]))
   assert.deepEqual(rows, [
     ['Web', false, 33],
-    ['Direct', expected, 10],
+    ['Local', expected, 33],
   ])
 }
 
 async function endWithoutSkip(page, mode) {
   await start(page, mode)
-  if (mode === 'ended') await page.evaluate(() => window.fixture.finish())
-  else await page.locator('footer').getByRole('button', { name: 'Следующий', exact: true }).click()
-  await page.getByRole('button', { name: 'Подготовить WASAPI Direct', exact: true }).waitFor()
+  if (mode === 'ended') {
+    await page.evaluate(() => window.fixture.command(1, 'seek', 32.65))
+    await page.waitForFunction(() => window.fixture.state.counts?.played === 2)
+  } else {
+    await page.locator('footer').getByRole('button', { name: 'Следующий', exact: true }).click()
+    await page.getByText("Конец очереди", { exact: true }).waitFor()
+    assert.equal(await page.locator(".mainPlay").getAttribute("aria-label"), "Пауза")
+  }
   const journal = await page.evaluate(() => window.fixture.state.journal)
-  assert.equal(journal.length, 1)
-  assert.equal(journal[0].skipped, false)
+  assert.equal(journal.length, mode === 'ended' ? 2 : 1)
+  assert.equal(journal.at(-1).skipped, false)
 }
 
 async function privateSkip(page) {
@@ -203,7 +182,7 @@ async function privateSkip(page) {
   for (const key of ['journal', 'history', 'listening', 'counts']) assert.equal(state[key], undefined)
   const hidden = await page.evaluate(() => ({ updates: window.fixture.media, images: window.fixture.images }))
   assert.ok(hidden.updates.length > 1 && hidden.updates.every(s => s.private && s.title === 'Luma'))
-  assert.doesNotMatch(JSON.stringify(hidden), /Direct|Web|Fixture|local-wave|nm:\/\/app/)
+  assert.doesNotMatch(JSON.stringify(hidden), /Local|Web|Fixture|local-wave|nm:\/\/app/)
   assert.equal(hidden.images.length, 0)
 }
 
@@ -211,9 +190,9 @@ async function mediaSession(page) {
   await start(page, 'media')
   await page.waitForFunction(() => window.fixture.images.length === 1)
   const first = await page.evaluate(() => ({ current: window.fixture.media.at(-1), art: window.fixture.images[0] }))
-  assert.equal(first.current.title, 'Direct')
+  assert.equal(first.current.title, 'Local')
   assert.equal(first.current.status, 'playing')
-  assert.equal(first.current.duration, 10)
+  assert.equal(first.current.duration, 33)
   assert.equal(first.current.serial, first.art.serial)
   assert.doesNotMatch(JSON.stringify(first.current), /local-wave|art-|nm:\/\/app/)
   const image = Buffer.from(first.art.png, 'base64')
@@ -226,7 +205,7 @@ async function mediaSession(page) {
     window.fixture.command(2, 'seek', 6)
   })
   await page.waitForFunction(() => window.fixture.media.at(-1).position === 3)
-  assert.deepEqual(await page.evaluate(() => window.fixture.directCommands.filter(c => c[0] === 'seek')), [['seek', 3]])
+  assert.equal(await page.evaluate(() => window.fixture.media.some(s => s.position === 6)), false)
   await page.evaluate(() => window.fixture.command(3, 'play'))
   await page.waitForFunction(() => window.fixture.media.at(-1).status === 'playing')
   await page.evaluate(() => window.fixture.command(4, 'next'))
@@ -248,31 +227,28 @@ async function mediaSession(page) {
   const closed = await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-switch')))
   assert.equal(closed.private, true)
   assert.equal(closed.status, 'stopped')
-  assert.doesNotMatch(JSON.stringify(closed), /Direct|Web|Fixture|local-wave|nm:\/\/app/)
-  console.log('PASS mock SMTC and thumbnail IPC, Direct / Web Audio handover, seek, stale controls and profile switch')
+  assert.doesNotMatch(JSON.stringify(closed), /Local|Web|Fixture|local-wave|nm:\/\/app/)
+  console.log('PASS mock SMTC and thumbnail IPC, local / streaming handover, seek, stale controls and profile switch')
 }
 
-async function directBypass(page) {
+async function equalizer(page) {
   await start(page)
   const nav = page.locator('.prefsNav nav')
   await nav.getByRole('button', { name: 'Эквалайзер', exact: true }).click()
-  await page.getByText(/WASAPI Direct обходит эффекты/).waitFor()
   const editor = page.locator('.parametricEQ')
   await editor.locator('summary').click()
   await editor.getByRole('button', { name: 'Добавить полосу' }).click()
   await editor.getByRole('slider').nth(1).press('End')
   await page.waitForFunction(() => window.fixture.state.eq?.peq[0].db === 12)
-  assert.deepEqual(await page.evaluate(() => window.fixture.directCommands), [
-    ['start', 'wave', 'first', 0, 0.25],
-    ['play', undefined],
-  ])
   await nav.getByRole('button', { name: 'Звук', exact: true }).click()
   const signal = page.locator('.signalPath')
-  assert.doesNotMatch(await signal.innerText(), /PEQ/)
-  await page.locator('footer').getByRole('button', { name: 'Следующий', exact: true }).click()
   await signal.getByText(/PEQ × 1/).waitFor()
   assert.match(await signal.innerText(), /-12 дБ/)
-  console.log('PASS PEQ edits leave Direct untouched, then activate on the next Web Audio stream')
+  await page.locator('footer').getByRole('button', { name: 'Следующий', exact: true }).click()
+  await page.waitForFunction(() => window.fixture.media.at(-1)?.title === 'Web' && window.fixture.media.at(-1).status === 'playing')
+  await signal.getByText(/PEQ × 1/).waitFor()
+  assert.match(await signal.innerText(), /-12 дБ/)
+  console.log('PASS PEQ activates on local playback and stays active on the next stream')
 }
 
 async function reconnect(page) {
@@ -287,7 +263,7 @@ async function reconnect(page) {
   assert.equal(state.counts.played, 2, 'Reconnecting the same Web Audio stream must not add another listen')
   assert.deepEqual(
     state.history.map((track) => track.title),
-    ['Web', 'Direct'],
+    ['Web', 'Local'],
   )
 }
 
@@ -310,20 +286,20 @@ try {
   await page.addInitScript(installBridge)
   await switchMuted(page, 'new', false)
   await switchMuted(page, 'known', true)
-  await skip(page, 6, true)
-  await skip(page, 7, false)
+  await skip(page, 29, true)
+  await skip(page, 30, false)
   await reconnect(page)
-  await skip(page, 7, false, 'unknownLength')
+  await skip(page, 30, false, 'unknownLength')
   await reconnect(page)
-  console.log('PASS unknown journal durations resolved from Direct frames and Web Audio without duplicate starts')
+  console.log('PASS unknown journal durations resolved from local and streamed WAV playback without duplicate starts')
   await endWithoutSkip(page, 'ended')
   await endWithoutSkip(page, 'last')
   await privateSkip(page)
   await mediaSession(page)
-  await directBypass(page)
+  await equalizer(page)
   assert.deepEqual(errors, [])
-  console.log('PASS Direct mute across device changes during playback and pause, explicit unmute')
-  console.log('PASS Direct skip threshold, natural end, last track, private mode and Web Audio reconnect')
+  console.log('PASS Web Audio mute across device changes during playback and pause, explicit unmute')
+  console.log('PASS Web Audio skip threshold, natural end, last track, private mode and Web Audio reconnect')
 } finally {
   await browser.close()
 }

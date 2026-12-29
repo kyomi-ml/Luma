@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { createPersonalCloud } from '../desktop/cloud-client.mjs'
+import { cacheActions, savedCopies, savedCopy } from '../desktop/cacheCare.mjs'
+import { createYandexFiles } from '../desktop/yandex-files.mjs'
 import { yandexLibrary } from '../desktop/yandex-library.mjs'
-import { cloudTracks, planPlaylists } from '../desktop/playlist-sync.mjs'
+import { sharedTracks } from '../src/playlistView.mjs'
+import { cloudTracks, planPlaylists } from './playlist-sync.mjs'
 
 const root = resolve(import.meta.dirname, '../.cache/queue-test')
 await mkdir(root, { recursive: true })
@@ -51,15 +53,10 @@ const client = {
 }
 let active = client
 const create = () =>
-  createPersonalCloud({
-    data: dir,
+  createYandexFiles({
     files,
     account: () => ({ uid }),
     library: yandexLibrary(dir, () => active, files),
-    fetchImpl: async () => {
-      external++
-      throw Error('Unexpected request to Luma')
-    },
   })
 let cloud = create()
 const inventory = (automatic = false) =>
@@ -81,8 +78,71 @@ const contents = async (text) => {
   }
   return (options = {}) => cloud.request({ uid, source }, { ...request, ...options })
 }
+async function checkSavedCopies() {
+  const root = join(dir, 'cloud-v1')
+  const own = join(root, uid)
+  const another = join(root, '654')
+  const id = 'a'.repeat(64)
+  const other = 'b'.repeat(64)
+  const partial = 'c'.repeat(64)
+  const file = join(own, id + '.flac')
+  const index = join(own, 'index.json')
+  assert.deepEqual(await savedCopies(dir, uid), [])
+  await mkdir(own, { recursive: true })
+  await mkdir(another)
+  await writeFile(file, 'fixture')
+  await writeFile(join(own, partial + '.part'), 'unfinished')
+  await writeFile(join(another, other + '.mp3'), 'other')
+  await mkdir(join(own, 'd'.repeat(64) + '.wav'))
+  await symlink(another, join(root, '999'), process.platform === 'win32' ? 'junction' : 'dir')
+  for (const invalid of [undefined, '', '../654', '999', '555', [uid]]) {
+    assert.deepEqual(await savedCopies(dir, invalid), [])
+    assert.equal(await savedCopy(dir, invalid, other), null)
+  }
+  assert.deepEqual(await savedCopies(dir, uid), [{ id }])
+  assert.deepEqual(await savedCopies(dir, '654'), [{ id: other }])
+  const metadata = { id, title: 'Saved', artist: 'Example', seconds: 3.5 }
+  await writeFile(index, JSON.stringify([{ ...metadata, id: other }, { ...metadata, file: 'ignore', url: 'ignore' }]))
+  const copies = await savedCopies(dir, Number(uid))
+  assert.deepEqual(copies, [metadata])
+  const linked = join(another, 'duplicate.json')
+  await link(index, linked)
+  assert.deepEqual(await savedCopies(dir, uid), [{ id }], 'Ignore linked metadata')
+  await rm(linked)
+  const invalidRows = [
+    null,
+    { id, title: 1 },
+    { id, title: 'x'.repeat(513) },
+    { ...metadata, artist: 'a\nb' },
+    { ...metadata, seconds: '3' },
+    { ...metadata, seconds: -1 },
+  ]
+  for (const invalid of ['[', '{}', JSON.stringify(invalidRows)]) {
+    await writeFile(index, invalid)
+    assert.deepEqual(await savedCopies(dir, uid), [{ id }])
+  }
+  assert.deepEqual(await savedCopy(dir, uid, id), { path: file, size: 7 })
+  for (const unavailable of [other, partial, 'd'.repeat(64), '', '../654/' + other, [id]]) {
+    assert.equal(await savedCopy(dir, uid, unavailable), null)
+  }
+  const rows = [id, other, partial, id].map((digest) => ({ file: 'cloud-' + digest }))
+  const resolved = sharedTracks(rows, [], copies.map((t) => t.id))
+  assert.deepEqual(resolved.available, [rows[0], rows[3]])
+  assert.deepEqual([...resolved.missing], [rows[1], rows[2]])
+  const actions = cacheActions(dir, {}, () => ({ uid }))
+  const report = await actions.cacheReport(false)
+  assert.equal(report.copyCount, 1)
+  assert.equal(report.partialCount, 1)
+  await actions.clearCache(report.token, false)
+  assert.equal(await readFile(file, 'utf8'), 'fixture')
+  assert.equal(await readFile(join(own, partial + '.part'), 'utf8'), 'unfinished')
+  await rm(file)
+  assert.equal(await savedCopy(dir, uid, id), null, 'Never reuse a stale path after file removal')
+  console.log('PASS profile-scoped saved copies, legacy playlist order, ignored links and preserved partial files')
+}
 try {
   globalThis.fetch = async (url, opts) => {
+    if (url.hostname !== 'loader.music.yandex.net') external++
     assert.equal(url.hostname, 'loader.music.yandex.net')
     assert.equal(opts.redirect, 'error')
     assert.equal(opts.body.get('file').name, 'A - B.wav')
@@ -91,7 +151,15 @@ try {
     if (fail) throw Error('connection lost')
     return new Response(null, { status: 201 })
   }
+  await checkSavedCopies()
   const first = await contents('synthetic file one')
+  const keys = await cloud.request({ uid, keys: ['mine'] }, {
+    op: 'owned', sizes: true, keys: ['other', 'mine', 'mine', 'cloud-' + 'e'.repeat(64)],
+  })
+  assert.deepEqual(keys.map((row) => row.key), ['mine'])
+  await assert.rejects(cloud.request({ uid: '999' }, { op: 'files', destination: 'yandex' }))
+  await assert.rejects(cloud.request({ uid }, { op: 'download' }))
+  await assert.rejects(first({ automatic: true, digest: undefined }))
   await assert.rejects(first({ key: 'other' }))
   await assert.rejects(first({ digest: '0'.repeat(64) }))
   await assert.rejects(first({ destination: undefined }))

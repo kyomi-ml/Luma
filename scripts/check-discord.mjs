@@ -56,10 +56,10 @@ async function advance(ms) {
 }
 try {
   const a = peer()
-  await a.publish(app, { ...line(1), cover: 'https://avatars.yandex.net/get-music-content/100/a.1/400x400' })
+  await a.publish(app, { ...line(1), cover: 'https://avatars.mds.yandex.net/get-music-content/100/a.1/orig' })
   assert.deepEqual(a.writes[0], {
     type: 2, details: 'Test — Voice', state: 'Строка 1', status_display_type: 1,
-    assets: { large_image: 'https://avatars.yandex.net/get-music-content/100/a.1/400x400' },
+    assets: { large_image: 'https://avatars.yandex.net/get-music-content/100/a.1/400x400', large_text: song.title },
     timestamps: { start: song.start, end: song.end },
   })
   await a.publish(app, { title: song.title, line: 'Тест!', start: 500, end: 100 })
@@ -69,6 +69,8 @@ try {
   await a.publish(app, { ...song, line: 'file:///private.txt' })
   assert.equal(a.writes.at(-1).state, song.artist)
   assert.equal(a.writes.at(-1).status_display_type, undefined)
+  await a.publish(app, { ...song, cover: 'nm://app/files/art-' + 'a'.repeat(64) })
+  assert.equal(a.writes.at(-1).assets, undefined, 'Local artwork must stay on the PC')
   await a.publish(app, { ...line(2), titleFromFile: true })
   assert.equal(a.writes.at(-1), null)
   await a.publish(app, { ...line(3), private: true })

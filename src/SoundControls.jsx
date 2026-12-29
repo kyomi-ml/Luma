@@ -156,12 +156,12 @@ export function ProfileControls({ p }) {
           placeholder={say('Например, для работы', 'For example, Focus')} value={name}
           onChange={(e) => rename(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !p.direct && profileTitle(name)) {
+            if (e.key === 'Enter' && profileTitle(name)) {
               e.preventDefault()
               save()
             }
           }} />
-        <Button onClick={save} disabled={!profileTitle(name) || !!p.direct}>{say('Сохранить звук', 'Save sound')}</Button>
+        <Button onClick={save} disabled={!profileTitle(name)}>{say('Сохранить звук', 'Save sound')}</Button>
       </div>
       {current && <>
         <label className="field">{say('Мой профиль', 'My profile')}
@@ -170,11 +170,11 @@ export function ProfileControls({ p }) {
           </Choice>
         </label>
         <div className="soundActions">
-          <Button onClick={apply} disabled={!!p.direct}>{say('Применить', 'Apply')}</Button>
+          <Button onClick={apply}>{say('Применить', 'Apply')}</Button>
           {p.canUndoSoundProfile && <Button onClick={swap}>
             {at == null ? say('Вернуть предыдущий', 'Swap with previous') : 'A/B · ' + clock(at)}
           </Button>}
-          {p.device?.id && <Button disabled={!!p.direct} onClick={() => p.assignSoundProfile(current.id)}>
+          {p.device?.id && <Button onClick={() => p.assignSoundProfile(current.id)}>
             {say('Назначить выходу', 'Assign to output')}
           </Button>}
           {confirm ? <>

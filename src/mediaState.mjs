@@ -30,15 +30,18 @@ export function mediaLine(value) {
 }
 
 export function mediaCover(url) {
-  return typeof url === 'string' &&
-    url.length <= 384 &&
-    /^https:\/\/avatars\.yandex\.(?:net|ru)\/get-music-content\/\d+\/[a-z0-9._-]+\/(?:\d{2,4}x\d{2,4}|orig)$/i.test(
-      url,
-    ) &&
-    !url.includes('/../') &&
-    !url.includes('/./')
-    ? url
-    : ''
+  if (typeof url !== 'string' || url.length > 384) return ''
+  // Old catalogue entries can use a mirror or an unexpanded size template.
+  // Rebuild only the public artwork path, never a local URL or query string.
+  const parts = /^https:\/\/(?:avatars\.yandex\.(?:net|ru)|avatars\.mds\.yandex\.net)\/get-music-content\/(\d+)\/([a-z0-9._-]+)\/(\d{2,4}x\d{2,4}|orig|%%)$/i.exec(url)
+  if (!parts || parts[2] === '..' || parts[2] === '.') return ''
+  const [, bucket, key, size] = parts
+  return 'https://avatars.yandex.net/get-music-content/' + bucket + '/' + key + '/' + (size === '%%' ? '400x400' : size)
+}
+
+// Discord itself is opt-in. Preserve any explicit choice about artwork.
+export function discordCoverEnabled(settings) {
+  return settings.discordCover === undefined || settings.discordCover === true
 }
 
 // Old local imports can lack provenance. Do not assume a title was embedded.

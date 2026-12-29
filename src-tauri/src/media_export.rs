@@ -12,8 +12,7 @@ use tauri::{Manager, WebviewWindow};
 
 #[path = "media_tags.rs"]
 mod tags;
-#[allow(dead_code)]
-#[path = "../../native/src/wave.rs"]
+#[path = "media_wave.rs"]
 mod wave;
 
 const BAD_SOURCE: &str = "Файл изменился или недоступен. Обновите медиатеку.";

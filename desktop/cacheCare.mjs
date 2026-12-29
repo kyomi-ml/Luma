@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { lstat, readdir, unlink } from 'node:fs/promises'
+import { lstat, open, readdir, unlink } from 'node:fs/promises'
 
 const cover = /^art-[a-f0-9]{64}\.(?:jpeg|png|webp)$/
-const copy = /^[a-f0-9]{64}\.(?:mp3|wav|flac|m4a|ogg|aac|webm|audio)$/
+const formats = ['mp3', 'flac', 'm4a', 'wav', 'ogg', 'aac', 'webm', 'audio']
+const copy = new RegExp('^[a-f0-9]{64}\\.(' + formats.join('|') + ')$')
 const partial = /^[a-f0-9]{64}\.part$/
 const maxAge = 24 * 60 * 60 * 1000
 
@@ -33,8 +34,74 @@ export async function inspectBatch(keys, inspectOne, signal) {
   return values
 }
 
-// Personal offline copies and valid partials stay under the cloud client's
-// ownership. This read-only summary never exposes a cross-profile directory.
+// Old installations may still have downloaded copies. They stay local,
+// read-only and scoped to the signed-in profile. Never follow links or
+// fetch a replacement for a missing file.
+async function savedFolder(data, uid) {
+  if ((typeof uid !== 'string' && typeof uid !== 'number') || !/^\d{1,32}$/.test(uid)) return null
+  const root = join(data, 'cloud-v1')
+  const dir = join(root, String(uid))
+  for (const path of [root, dir]) {
+    if (!(await inspect(path))?.isDirectory()) return null
+  }
+  return dir
+}
+
+// Seeking generates repeated Range requests. Check only the supported names
+// for this digest instead of rebuilding the entire profile index every time.
+export async function savedCopy(data, uid, digest) {
+  if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) return null
+  const dir = await savedFolder(data, uid)
+  if (!dir) return null
+  for (const ext of formats) {
+    const path = join(dir, digest + '.' + ext)
+    const info = await inspect(path)
+    if (info?.isFile()) return { path, size: info.size }
+  }
+  return null
+}
+
+const label = (text) => typeof text === 'string' && text.length <= 512 && !/[\u0000-\u001f\u007f]/.test(text)
+
+// The old index can contain remote-only tracks and stale metadata. Limit reads
+// to the original format and never use its entries to construct file paths.
+async function savedLabels(dir, copies) {
+  const path = join(dir, 'index.json')
+  const info = await inspect(path)
+  if (!info?.isFile() || info.nlink !== 1 || !info.size || info.size > 64 * 1024 ** 2) return
+  const file = await open(path, 'r')
+  try {
+    if (!sameFile(await file.stat(), info)) return
+    const data = Buffer.alloc(info.size)
+    if ((await file.read(data)).bytesRead !== data.length) return
+    const rows = JSON.parse(data.toString('utf8'))
+    if (!Array.isArray(rows) || rows.length > 300000) return
+    for (const row of rows) {
+      if (!copies.has(row?.id)) continue
+      const { id, title, artist = '', seconds = 0 } = row
+      if (!label(title) || !title.trim() || !label(artist)) continue
+      if (!Number.isFinite(seconds) || seconds < 0 || seconds > 604800) continue
+      copies.set(id, { id, title, artist, seconds })
+    }
+  } finally {
+    await file.close()
+  }
+}
+
+export async function savedCopies(data, uid) {
+  const dir = await savedFolder(data, uid)
+  if (!dir) return []
+  const copies = new Map()
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !copy.test(entry.name)) continue
+    const id = entry.name.slice(0, 64)
+    copies.set(id, { id })
+  }
+  if (copies.size) await savedLabels(dir, copies).catch(() => {}) // A broken index cannot hide a local copy.
+  return [...copies.values()]
+}
+
+// Cache cleanup must not remove earlier offline copies or partials.
 export async function cloudUsage(data, uid, signal) {
   const result = { copies: 0, partials: 0, copyCount: 0, partialCount: 0 }
   if (!/^\d{1,32}$/.test(uid)) return result

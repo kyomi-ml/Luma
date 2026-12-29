@@ -16,7 +16,6 @@ export const pages = {
   library: 'Медиатека',
   likes: 'Мне нравится',
   files: 'Мои файлы',
-  lists: 'Плейлисты',
   history: 'История',
   browse: 'Поиск',
 }
@@ -30,7 +29,7 @@ export function layoutOf(raw) {
   return {
     order: [...new Set([...blocks(raw?.order), ...defaultLayout.order])],
     hidden: blocks(raw?.hidden),
-    start: page(raw?.start) ? raw.start : 'home',
+    start: raw?.start === 'lists' ? 'library' : page(raw?.start) ? raw.start : 'home',
   }
 }
 
@@ -48,7 +47,7 @@ export function importLayout(value) {
     new Set(items).size === items.length
   if (
     Object.keys(value).length !== 5 ||
-    !page(value.start) ||
+    (!page(value.start) && value.start !== 'lists') ||
     !list(value.order) ||
     value.order.length !== defaultLayout.order.length ||
     !list(value.hidden)

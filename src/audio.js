@@ -1,5 +1,4 @@
 import profiles from './profiles.json'
-import { output } from './output'
 import { measureLevel } from './soundPlan.mjs'
 import { correction, crossfade, eqPlan, loudnessCorrection } from './dsp.mjs'
 import { equalizerStage } from './peq.mjs'
@@ -76,9 +75,6 @@ export function audioEngine() {
       volume = value
       graph?.volume(value)
     },
-    exclusive(value, lost, requested) {
-      return ready().exclusive(value, lost, requested)
-    },
     diagnostics() {
       return graph?.diagnostics() ?? null
     },
@@ -131,26 +127,6 @@ function createGraph(tracks) {
   let index = 0,
     stops = []
   let stage, plan, equalizer, bass, normalization = 'off'
-  const exclusive = output(ctx, master)
-  let route = null
-  async function setExclusive(enable, lost, requested) {
-    cancelAlbum()
-    const request = enable ? { requested, fallback: false } : null
-    route = request
-    try {
-      await exclusive(enable, (restored) => {
-        if (route !== request) return
-        route = { requested, fallback: restored, failed: !restored }
-        lost?.(restored)
-      })
-    } catch (error) {
-      if (route === request) {
-        const failed = ctx.sinkId?.type === 'none'
-        route = { requested, fallback: enable && !failed, failed }
-      }
-      throw error
-    }
-  }
   const configure = (eq) => {
     plan = eqPlan(eq, ctx.sampleRate)
     if (stage?.compatible(eq) && equalizer.update(eq, plan)) {
@@ -368,9 +344,6 @@ function createGraph(tracks) {
         rate: ctx.sampleRate,
         state: ctx.state,
         rateFactor: media(slot).playbackRate,
-        output: exclusive.status(),
-        route,
-        mutedSink: ctx.sinkId?.type === 'none',
         level: slot.levelSource,
         gain: slot.level.gain.value,
         preamp: plan.preamp,
@@ -388,7 +361,7 @@ function createGraph(tracks) {
       cancelAlbum()
       if (!media(other).paused) return
       const boundary = tracks[index].pcm.endFrame
-      if (album && boundary != null && !route && !exclusive.status()) {
+      if (album && boundary != null) {
         stop(other)
         setTags(other, tags)
         void other.pcm.open(ctx, other.dry, url, { startFrame: boundary })
@@ -399,7 +372,6 @@ function createGraph(tracks) {
         other.prepared = true
       }
     },
-    exclusive: setExclusive,
     get current() {
       return media(tracks[index])
     },
@@ -418,7 +390,6 @@ function createGraph(tracks) {
       // an old preloaded URL, device lock or live DSP while awaiting a retry.
       clearTimeout(timer)
       tracks.forEach(stop)
-      if (route || exclusive.status()) void setExclusive(false).catch(() => {})
       if (ctx.state === 'running') void ctx.suspend().catch(() => {})
     },
     async load(url, fadeSeconds, rate, slowed = false, equalPower = false, tags = null, signal, startAt = 0, options = {}) {
@@ -428,7 +399,7 @@ function createGraph(tracks) {
       const prior = tracks[index]
       index = 1 - index
       const next = tracks[index]
-      const pcm = options.album && !route && !exclusive.status() && !fadeSeconds && rate === 1 && !slowed
+      const pcm = options.album && !fadeSeconds && rate === 1 && !slowed
       const margin = options.precise ? 0 : 1
       // On an automatic handover the first block is already running on the
       // same graph. Transfer the clock without re-opening or replaying it.

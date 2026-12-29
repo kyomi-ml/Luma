@@ -8,10 +8,6 @@ const labels = {
     'Ваши записи из «Моих файлов», включая новые, отправятся в приватный плейлист «Luma · Мои файлы». Оригиналы останутся на компьютере.',
     'Your current and future recordings in My files go directly to the private “Luma · Мои файлы” playlist. Originals stay on your computer.',
   ],
-  legacyCloud: [
-    'Здесь остались ранее загруженные файлы, обмен плейлистами и очередью. Новые аудиофайлы хранятся в Яндекс Музыке.',
-    'Previously uploaded files, playlist and queue sync remain here. New audio uploads go to Yandex Music.',
-  ],
   uploadPaused: ['В приватном режиме и без сети загрузка приостановлена.', 'Uploads pause in private mode and offline.'],
   checkYandex: [
     'Перед повтором проверьте плейлист в Яндекс Музыке. Если ответ потерялся, повторная отправка может создать копию.',
@@ -78,8 +74,8 @@ const labels = {
   temporary: ['Временные файлы', 'Temporary files'],
   copies: ['Личные копии · {0}', 'Offline copies · {0}'],
   protected: [
-    'Обложки, личные записи и незавершённые загрузки сохранятся. Для удаления отдельной офлайн-копии откройте «Облако Luma».',
-    'Covers, personal recordings and partial downloads are protected. Manage individual offline copies in Luma Cloud.',
+    'Обложки, личные записи и незавершённые загрузки сохранятся.',
+    'Covers, personal recordings and partial downloads are protected.',
   ],
   pinned: [
     'Кэш нужен для воспроизводимой или закреплённой версии.',
@@ -101,24 +97,6 @@ const labels = {
   ],
   reviewing: ['Считаем размер…', 'Calculating space…'],
   cleaning: ['Освобождаем место…', 'Freeing up space…'],
-  quota: ['Лимит офлайн-копий', 'Offline storage limit'],
-  unlimited: ['Без лимита', 'No limit'],
-  quotaHelp: [
-    'Лимит действует на новые загрузки из личного облака. Существующие копии сохранятся.',
-    'The limit applies to new personal cloud downloads. Existing copies will be kept.',
-  ],
-  limitReached: [
-    'Для записи не хватает лимита. Измените его в разделе «Кэш и офлайн-копии».',
-    'The recording would exceed your limit. Adjust it in Cache and offline copies.',
-  ],
-  noList: ['Список недоступен', 'Playlist unavailable'],
-  moreLists: ['Дополнительные плейлисты · {0}', 'Additional playlists · {0}'],
-  removeUnavailable: ['Убрать недоступные списки', 'Remove unavailable playlists'],
-  offlineSummary: [
-    'Загружено · {0}. Пропущено записей · {1}. Недоступно списков · {2}.',
-    'Downloaded · {0}. Tracks skipped · {1}. Unavailable playlists · {2}.',
-  ],
-  quotaSkipped: ['Не хватило места по лимиту · {0}.', 'Skipped due to the storage limit · {0}.'],
   transferPreview: ['К отправке · {0} · {1}', 'Ready to upload · {0} · {1}'],
   uploadFiles: ['Отправить файлы', 'Upload files'],
   updateNow: ['Обновить копии сейчас', 'Refresh offline copies now'],
@@ -141,7 +119,7 @@ const labels = {
   missingFiles: ['Файлы не найдены', 'Missing files'],
   moved: ['Возможно, перемещены', 'Possibly moved'],
   pending: ['Ещё не загружены', 'Not downloaded yet'],
-  detached: ['Нет в личном облаке', 'Missing from personal cloud'],
+  detached: ['Нет локальной копии', 'No local copy'],
   checkKept: [
     'Плейлисты и файлы не меняются. Перенос указываем, если в медиатеке есть другая копия с тем же содержимым.',
     'This check leaves playlists and files intact. Possible moves are files with another copy of the same content in the library.',
@@ -151,13 +129,10 @@ const labels = {
     'Выберите папку с записями. До изменения путей вы увидите найденные совпадения.',
     'Choose the folder containing your recordings. Review matches before updating any paths.',
   ],
-  checkPending: [
-    'Сохраните нужные записи в настройках облака Luma.',
-    'Save the recordings you need in Luma Cloud settings.',
-  ],
+  checkPending: ['Добавьте файлы на этом компьютере.', 'Add the files on this computer.'],
   checkDetached: [
-    'Убедитесь, что выбран нужный профиль, и обновите список в облаке Luma.',
-    'Check your active profile and refresh the Luma Cloud file list.',
+    'Добавьте исходные записи в «Мои файлы» и выберите их в плейлисте.',
+    'Add the original recordings to My files and select them in the playlist.',
   ],
   checkDone: ['Все проверенные файлы доступны офлайн.', 'All checked files are available offline.'],
   checkNone: ['Нет личных файлов для проверки.', 'There are no personal files to check.'],

@@ -27,7 +27,7 @@ await launch(
     })
     await p.reload()
     const button = (name) => p.getByRole('button', { name, exact: true })
-    await p.locator('aside').getByRole('radio', { name: 'Плейлисты', exact: true }).click()
+    await p.locator('aside').getByRole('radio', { name: 'Медиатека', exact: true }).click()
     await Promise.all([chooseFolder(pid, source, true), button('Импорт плейлиста').click()])
     await p.getByText('sample', { exact: true }).first().waitFor()
     await button('Экспорт плейлиста').click()

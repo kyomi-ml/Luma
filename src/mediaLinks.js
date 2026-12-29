@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { mediaLine, mediaState } from './mediaState.mjs'
+import { discordCoverEnabled, mediaLine, mediaState } from './mediaState.mjs'
 import { recordingKey, useLyricDocument, useLyricMoment } from './lyricLibrary'
 import { linkText as say } from './mediaLinksText.mjs'
 import { call } from './player'
@@ -87,7 +87,7 @@ function useDiscord(p, settings, state, line, id, invalid) {
   useEffect(() => {
     if (detached.current) return
     const artist = settings.discordArtist !== false
-    const cover = settings.discordCover === true
+    const cover = discordCoverEnabled(settings)
     const now = performance.now()
     const reason = changed(
       anchor,

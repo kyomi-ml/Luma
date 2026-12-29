@@ -5,7 +5,6 @@ import { levelMode } from './dsp.mjs'
 import { graphic } from './equalizerGrid.mjs'
 import { effectLabel } from './SoundControls'
 import { soundText as say } from './soundProfiles.mjs'
-import { Button } from './panels'
 import './signalPath.css'
 
 const fmt = (n, digits = 1) => n.toLocaleString(uiLocale(), { maximumFractionDigits: digits })
@@ -19,71 +18,10 @@ const levels = {
   lufs: 'LUFS',
 }
 
-function DirectControl({ p, integration }) {
-  const [confirm, ask] = useState(false)
-  const blocked = !p.active?.file
-    ? tr('Выберите запись WAV на этом компьютере.')
-    : !p.device?.id
-      ? tr('Дождитесь определения устройства Windows.')
-      : p.goal
-        ? tr('Сначала завершите микс на время.')
-        : integration.exclusive
-          ? tr('Сначала верните обычный вывод.')
-          : null
-  const disabled = !!blocked || integration.busy || p.loading
-  return (
-    <section aria-label="WASAPI Direct">
-      <h3>WASAPI Direct</h3>
-      <p>{tr('Одна локальная запись WAV · стерео PCM 16, 24 или 32 бита. Исходная частота, без эффектов и автоперехода.')}</p>
-      {blocked && <p className="muted">{blocked}</p>}
-      {confirm && !disabled ? (
-        <>
-          <p role="status">{tr('Убавьте громкость на наушниках или усилителе. Микшер Windows обходится. Стартовый уровень не выше 25 %.')}</p>
-          <p><bdi>{p.active.title}</bdi> · <bdi>{p.device.name}</bdi></p>
-          <div className="hrow">
-            <Button onClick={() => ask(false)}>{tr('Отмена')}</Button>
-            <Button primary onClick={() => { ask(false); p.startDirect() }}>{tr('Начать прямой вывод')}</Button>
-          </div>
-        </>
-      ) : (
-        <Button disabled={disabled} onClick={() => ask(true)}>{tr('Подготовить WASAPI Direct')}</Button>
-      )}
-    </section>
-  )
-}
-
-function DirectStatus({ p }) {
-  const { wave, format, loading, playing, gain } = p.direct
-  return (
-    <section className="signalPath" aria-label={tr('Путь сигнала')}>
-      <h3>{tr('Путь сигнала')} · WASAPI Direct</h3>
-      <p role="status">{loading ? tr('Проверяем WAV и устройство…') : playing ? tr('Запущен') : tr('Пауза')}</p>
-      <Button onClick={p.stopDirect}>{tr('Остановить WASAPI Direct')}</Button>
-      {format && wave && (
-        <dl>
-          <dt>{tr('Источник')}</dt>
-          <dd>WAV · {rateText(wave.rate)} · {wave.valid}{tr(' бит')}</dd>
-          <dt>{say('Выбрано', 'Requested')}</dt>
-          <dd>{p.device?.name || tr('Устройство WASAPI')}</dd>
-          <dt>{say('Фактический выход', 'Actual output')}</dt>
-          <dd>{format.device || tr('Устройство WASAPI')}</dd>
-          <dt>{tr('Согласованный PCM')}</dt>
-          <dd>{rateText(format.rate)} · {format.valid}{tr(' бит')}{format.valid !== format.bits && tr(' в ') + format.bits}{tr(' · стерео')}</dd>
-          <dt>{tr('Буфер / период')}</dt>
-          <dd>{format.frames}{tr(' кадров · ')}{fmt(format.periodMs, 2)}{tr(' мс')}</dd>
-          <dt>{tr('Обработка')}</dt>
-          <dd>{gain === undefined ? tr('Ожидание') : gain === 1 ? tr('Без изменения уровня PCM') : tr('Громкость плеера') + ' · ' + fmt(gain * 100, 1) + ' %'}</dd>
-        </dl>
-      )}
-      <p>{tr('Регулятор плеера меняет уровень PCM. Обработка Web Audio и переходы отключены. Пауза дольше пяти минут освобождает устройство.')}</p>
-    </section>
-  )
-}
-
-export function SignalPath({ p, settings, integration }) {
+export function SignalPath({ p, settings }) {
   const [, refresh] = useState(0)
   useEffect(() => {
-    if (p.direct || (!p.playing && !integration.exclusive)) return
+    if (!p.playing) return
     const tick = () => {
       if (!document.hidden) refresh((n) => n + 1)
     }
@@ -93,11 +31,8 @@ export function SignalPath({ p, settings, integration }) {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [p.playing, integration.exclusive, !!p.direct])
-  if (p.direct) return <DirectStatus p={p} />
+  }, [p.playing])
   const info = engine.diagnostics()
-  const route = info?.output
-  const fmtOut = route?.format
   const eq = p.eq
   const effects = [
     p.profile ?? eq.profile,
@@ -114,8 +49,6 @@ export function SignalPath({ p, settings, integration }) {
   ].filter(Boolean)
   const fallback = info?.level === 'adaptive' && ['track', 'album'].includes(levelMode(settings))
   return (
-    <>
-    <DirectControl p={p} integration={integration} key={JSON.stringify([p.active?.file, p.device?.id])} />
     <section className="signalPath" aria-label={tr("Путь сигнала")}>
       <h3>{tr("Путь сигнала")}</h3>
       <dl>
@@ -148,59 +81,15 @@ export function SignalPath({ p, settings, integration }) {
           </>
         )}
         <dt>{tr("Вывод")}</dt>
-        <dd>
-          {integration.busy
-            ? tr("Переключение…")
-            : route
-              ? 'WASAPI Exclusive'
-              : info?.mutedSink
-                ? tr("Вывод отключён")
-                : info
-                  ? tr("Микшер Windows")
-                  : tr("Движок ещё не запущен")}
-        </dd>
-        {info?.route && <>
-          <dt>{say('Выбрано', 'Requested')}</dt>
-          <dd>WASAPI Exclusive{info.route.requested && ' · ' + info.route.requested}</dd>
-        </>}
-        {route ? (
+        <dd>{info ? tr("Микшер Windows") : tr("Движок ещё не запущен")}</dd>
+        {p.device?.name && (
           <>
-            <dt>{say('Фактический выход', 'Actual output')}</dt>
-            <dd>{fmtOut.device || tr("Устройство WASAPI")}</dd>
-            <dt>{tr("Согласованный PCM")}</dt>
-            <dd>
-              {rateText(fmtOut.rate)} · {fmtOut.valid}{tr(" бит")}{fmtOut.valid !== fmtOut.bits && tr(" в ") + fmtOut.bits}{tr(" · стерео")}</dd>
-            <dt>{tr("Буфер / период")}</dt>
-            <dd>
-              {fmtOut.frames}{tr(" кадров · ")}{fmt(fmtOut.periodMs, 2)}{tr(" мс")}</dd>
-            <dt>{tr("Поток")}</dt>
-            <dd>{route.running ? tr("Запущен") : tr("Ожидает первый буфер")}</dd>
-            <dt>{tr("Блоки PCM")}</dt>
-            <dd>{tr("Принято службой ")}{fmt(route.accepted)}{tr(" · пропущено ")}{fmt(route.dropped)}
-            </dd>
+            <dt>{tr("По умолчанию")}</dt>
+            <dd>{p.device.name}</dd>
           </>
-        ) : (
-          p.device?.name && (
-            <>
-              <dt>{tr("По умолчанию")}</dt>
-              <dd>{p.device.name}</dd>
-              {info && <><dt>{say('Фактический выход', 'Actual output')}</dt>
-                <dd>{info.mutedSink || info.route?.failed
-                  ? tr('Вывод отключён') : say('Микшер Windows · устройство не подтверждено', 'Windows mixer · endpoint unconfirmed')}</dd></>}
-            </>
-          )
         )}
       </dl>
-      {info?.route?.fallback && !route && <p role="status">{say('WASAPI Exclusive недоступен. Используется резервный вывод через микшер Windows.',
-        'WASAPI Exclusive unavailable. Using the Windows mixer as fallback.')}</p>}
-      {info?.route?.failed && !route && <p role="status">{say('Не удалось восстановить звук. Проверьте устройство и перезапустите плеер.',
-        'Could not restore audio. Check the output and restart the player.')}</p>}
-      <p className="muted">
-        {route
-          ? tr("Формат согласован с WASAPI после обработки в Web Audio. Период буфера не равен полной задержке.")
-          : tr("Формат записи и выходной формат могут отличаться. Конечный формат системного микшера здесь не измеряется.")}
-      </p>
+      <p className="muted">{tr("Формат записи и выходной формат могут отличаться. Конечный формат системного микшера здесь не измеряется.")}</p>
     </section>
-    </>
   )
 }

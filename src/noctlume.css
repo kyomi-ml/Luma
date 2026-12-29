@@ -51,10 +51,10 @@ aside .libraryTabs [role='radio'] {
   min-height: 39px;
   gap: 12px;
 }
-aside .libraryTabs :is([data-glass-highlight], [data-glass-base]) {
+aside :is(.libraryTabs, .settingsTabs) :is([data-glass-highlight], [data-glass-base]) {
   background-color: #cfcfcf28;
 }
-.libraryTabs [data-glass-base] {
+:is(.libraryTabs, .settingsTabs) [data-glass-base] {
   position: absolute;
   top: 0;
   left: 0;
@@ -63,10 +63,10 @@ aside .libraryTabs :is([data-glass-highlight], [data-glass-base]) {
   pointer-events: none;
   visibility: hidden;
 }
-.libraryTabs[data-glass-rail] [data-glass-base] {
+:is(.libraryTabs, .settingsTabs)[data-glass-rail] [data-glass-base] {
   visibility: visible;
 }
-.libraryTabs[data-glass-rail] [data-glass-highlight] {
+:is(.libraryTabs, .settingsTabs)[data-glass-rail] [data-glass-highlight] {
   opacity: 0;
 }
 /* A short action pill has just one edge. An SVG displacement layer on top of
@@ -81,16 +81,19 @@ main button.round[data-page-pill] {
 main button.round[data-page-pill]:enabled:hover {
   background-color: #ffffff20;
 }
-aside .libraryTabs button[role='radio']:enabled {
+aside .libraryTabs button[role='radio']:enabled,
+aside .settingsTabs button:enabled {
   scale: none;
   transition: color 0.12s, background-color 0.12s;
 }
 aside .libraryTabs button[aria-checked='true'],
-aside .libraryTabs[data-glass-moving] button[role='radio'] {
+aside .libraryTabs[data-glass-moving] button[role='radio'],
+aside .settingsTabs button.current,
+aside .settingsTabs[data-glass-moving] button {
   background-color: transparent;
 }
 @media (prefers-reduced-transparency: reduce) {
-  .libraryTabs [data-glass-base] {
+  :is(.libraryTabs, .settingsTabs) [data-glass-base] {
     backdrop-filter: none !important;
   }
 }
@@ -634,9 +637,17 @@ dialog::backdrop {
   background: #07070777;
   backdrop-filter: blur(7px);
 }
-.prefsNav nav button,
+.prefsNav nav.settingsTabs button {
+  border: none;
+  border-radius: 999px;
+}
+.prefsNav nav.settingsTabs {
+  touch-action: pan-y !important;
+}
+.prefsNav nav.settingsTabs button:focus-visible {
+  outline-offset: -3px;
+}
 .prefsBack {
-  min-height: 37px;
   border-radius: 13px;
 }
 .prefBody,
@@ -746,7 +757,6 @@ footer .tools .icon.active {
   }
   .shell:has(aside:not(.prefsNav)) .brand strong,
   aside .libraryTabs [role='radio'] > span.relative:last-child,
-  aside .playlists small,
   aside .profile .names,
   aside .profile > svg,
   aside .saved span.truncate {
@@ -754,8 +764,7 @@ footer .tools .icon.active {
   }
   aside .libraryTabs [role='radio'],
   aside .bottom > button,
-  aside .saved button,
-  aside .playlists {
+  aside .saved button {
     justify-content: center;
     padding-inline: 0;
     gap: 0;
@@ -764,9 +773,6 @@ footer .tools .icon.active {
   aside .saved button {
     font-size: 0;
     gap: 0;
-  }
-  aside .playlists {
-    display: none;
   }
   .bar .brand {
     gap: 0;
@@ -841,9 +847,6 @@ footer .tools .icon.active {
 }
 .prefsNav nav button:not(.current) {
   font-weight: 450;
-}
-.prefsNav nav button.current {
-  background: #cacaca1e;
 }
 .prefsNav nav button.current svg {
   color: #ffffff;
@@ -1031,8 +1034,7 @@ main > [role='radiogroup'] {
   .shell[data-palette]:has(.prefsNav) {
     grid-template-rows: 90px minmax(0, 1fr) 64px 60px;
   }
-  .shell:has(.prefsNav) .bar,
-  .prefsNav .selectedGlass {
+  .shell:has(.prefsNav) .bar {
     display: none;
   }
   .prefsNav .prefsBack,
@@ -1040,14 +1042,18 @@ main > [role='radiogroup'] {
     margin: 0;
     padding: 5px;
   }
-  .prefsNav nav {
+  .prefsNav nav.settingsTabs {
     display: flex;
     flex-direction: row;
     grid-column: 1/-1;
     overflow-x: auto;
+    /* A sideways touch scroll must still reach sections beyond the viewport. */
+    touch-action: pan-x !important;
     scrollbar-width: none;
   }
-  .prefsNav nav button {
+  .prefsNav nav.settingsTabs button {
+    /* A weight change would resize the row and interrupt the horizontal spring. */
+    font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
     min-height: 40px;

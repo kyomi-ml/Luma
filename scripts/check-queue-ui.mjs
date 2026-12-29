@@ -1,273 +1,162 @@
-// Run after npm run build. A fresh Playwright context serves dist and a seekable
-// silent WAV from memory. No native host, cloud account or listening port.
+// Real Web Audio and the bundled UI on an isolated local fixture. No account,
+// network, native host or user files. The two identical songs occupy distinct slots.
 import assert from 'node:assert/strict'
-import { access } from 'node:fs/promises'
-import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
-import { root, origin, serve } from './web-audio-fixture.mjs'
-import { assertEnglishCloudCopy } from './check-cloud-copy.mjs'
+import { origin, serve } from './web-audio-fixture.mjs'
 
 function installBridge(language) {
   const account = { uid: '123', name: 'Test' }
   const profile = { epoch: 1, name: 'Test', unowned: [], groups: {}, shared: [], people: [], account }
-  const deviceId = 'a'.repeat(32)
-  const track = { id: '21', artist: 'Fixture', title: 'Remote', seconds: 33 }
-  const state = {
-    settings: { language, sounds: false, updates: false, resume: true, tray: false, originals: false },
-    queue: [{ id: 'prev', title: 'Local', artist: 'Test', seconds: 42 }],
-    position: 0,
-    resume: { id: 'prev', time: 4 },
+  const track = { id: 'local-21', file: 'wave', artist: 'Fixture', title: 'Local', seconds: 33 }
+  const other = { ...track, id: 'local-22', file: 'other', title: 'Other' }
+  const state = sessionStorage.checkpoint ? JSON.parse(sessionStorage.checkpoint) : {
+    settings: {
+      language, sounds: false, updates: false, resume: true, tray: false, motion: false,
+      autoplay: false, originals: false, personalAuto: true, personalRemote: true,
+      personalList: 'old', personalLists: ['old'], personalQuotaMiB: 512,
+    },
+    files: [track, other],
+    queue: [track, other, track],
+    position: 2,
+    resume: { id: track.id, time: 8 },
+    volume: 0,
   }
-  const fixture = (window.fixture = {
-    state,
-    enabled: false,
-    revision: 1,
-    time: 8,
-    streams: [],
-    writes: [],
-    backups: [],
-    failBackup: false,
-  })
-  const snapshot = () => ({
-    revision: fixture.revision,
-    data: { playlists: [], queue: [track, track], position: 1, time: fixture.time },
-  })
-  function cloud(request) {
-    switch (request.op) {
-      case 'status':
-        return {
-          connected: true,
-          deviceId,
-          playlistEnabled: false,
-          queueEnabled: fixture.enabled,
-          cached: [],
-          local: [],
-        }
-      case 'info':
-        return { deviceId, devices: [], account }
-      case 'files':
-        return { files: [] }
-      case 'copies':
-        return { backups: [] }
-      case 'state':
-        if (request.confirmQueue === fixture.revision) fixture.confirmed = request.confirmQueue
-        return snapshot()
-      case 'owned':
-        return []
-      case 'save':
-        fixture.manual = request.data
-        return { revision: ++fixture.revision, data: fixture.manual }
-      case 'queueConsent':
-        fixture.enabled = request.enabled
-        return { enabled: fixture.enabled }
-      case 'syncQueue':
-        if (fixture.failSync) throw Error('Synthetic send failed')
-        fixture.time = state.resume?.time
-        fixture.writes.push({ ...request, position: state.position, time: fixture.time })
-        fixture.revision++
-        return { status: 'sent', snapshot: snapshot() }
-      case 'cancel':
-        return
-      default:
-        throw Error('Unexpected cloud operation ' + request.op)
-    }
-  }
+  const fixture = window.fixture = { state, backups: [], failBackup: true, changes: 0 }
   window.__TAURI__ = {
     window: { getCurrentWindow: () => ({ isFullscreen: async () => false, startDragging() {} }) },
     event: { listen() {} },
     core: {
       async invoke(method, { name, args }) {
         switch (name) {
-          case 'init':
-            return location.origin + '/'
-          case 'profileOpen':
-            return profile
-          case 'account':
-            return account
-          case 'playlists':
-            return { items: [] }
+          case 'init': return location.origin + '/'
+          case 'profileOpen': return profile
+          case 'account': return account
+          case 'playlists': return { items: [] }
+          case 'savedCopies':
+          case 'ownedFiles':
           case 'chart':
-          case 'favorites':
-            return []
-          case 'storageRead':
-            return structuredClone(state)
+          case 'favorites': return []
+          case 'storageRead': return structuredClone(state)
           case 'storageWrite':
-            Object.assign(state, args[0].value)
+            if (args[0].epoch !== 1) throw Error('Wrong profile')
+            if (Object.hasOwn(args[0].value, 'resume')) fixture.changes++
+            Object.assign(state, structuredClone(args[0].value))
             return
-          case 'versions':
-            return { tracks: {}, albums: {}, count: 0 }
-          case 'device':
-            return { id: '', name: 'Test' }
-          case 'stream':
-            fixture.streams.push(args[0])
-            return { url: location.origin + '/fixture.wav', tag: 'Wave' }
+          case 'versions': return { tracks: {}, albums: {}, count: 0 }
+          case 'device': return { id: '', name: 'Test' }
+          case 'backupList':
+            return fixture.backups.map((copy) => ({
+              id: 'local', createdAt: 1700000000000, lists: 0, queue: copy.queue.length, files: 2, bytes: 1024,
+            }))
           case 'backupCreate':
             if (fixture.failBackup) throw Error('No space')
-            fixture.backups.push(structuredClone(state.queue))
+            fixture.backups.push(structuredClone(state))
             return true
+          case 'stream':
           case 'cloud':
-            return cloud(args[0].request)
-          default:
-            return null
+          case 'upload':
+          case 'yandexFiles':
+            sessionStorage.unexpected = name
+            throw Error('Unexpected online operation ' + name)
+          default: return null
         }
       },
     },
   }
 }
 
-async function check(browser, language, seekTrial = false) {
+async function check(browser, language) {
   const en = language === 'en'
-  const context = await browser.newContext({
-    viewport: { width: en ? 980 : 1330, height: 820 },
-    serviceWorkers: 'block',
+  const page = await browser.newPage({
+    viewport: { width: en ? 980 : 1330, height: 820 }, reducedMotion: 'reduce', serviceWorkers: 'block',
   })
   const errors = []
   try {
-    await context.route('**/*', serve)
-    await context.routeWebSocket('**/*', (socket) => socket.close())
-    await context.addInitScript(installBridge, language)
-    const page = await context.newPage()
+    await page.route('**/*', serve)
+    await page.routeWebSocket('**/*', (socket) => socket.close())
+    await page.addInitScript(installBridge, language)
     page.setDefaultTimeout(20000)
     page.on('pageerror', (error) => errors.push(error.message))
-    await page.goto(origin)
     const button = (parent, name) => parent.getByRole('button', { name, exact: true })
+    const footer = page.locator('.centerPlayer')
+    const play = button(footer, en ? 'Play' : 'Играть')
+    const pause = button(footer, en ? 'Pause' : 'Пауза')
+    const progress = footer.locator('.waveSeek input')
+    const nav = page.locator('.prefsNav nav')
+    const account = button(nav, en ? 'Account' : 'Аккаунт')
+    const dialog = page.locator('dialog[open]')
+    const seek = (second) => progress.evaluate((slider, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(value))
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+    }, second)
+    const read = () => page.evaluate(() => window.fixture.state)
+    await page.goto(origin)
+    await play.waitFor()
     await button(page.locator('aside'), en ? 'Settings' : 'Настройки').click()
-    await button(page.locator('.prefsNav nav'), en ? 'Account' : 'Аккаунт').click()
-    const cloud = page.locator('.personalCloud')
-    const sync = cloud.getByRole('switch', {
-      name: en
-        ? 'Sync the queue and playback position from this PC'
-        : 'Передавать очередь и позицию с этого ПК',
-    })
-    assert.equal(await sync.isChecked(), false)
-    const manual = cloud.locator('details').filter({ hasText: en ? 'Playlists and queue' : 'Плейлисты и очередь' })
-    await manual.locator('summary').click()
-    await button(manual, en ? 'Upload playlists and queue' : 'Отправить списки и очередь').click()
-    await button(manual, en ? 'Confirm' : 'Подтвердить').click()
-    await page.waitForFunction(() => window.fixture.manual)
-    const published = await page.evaluate(() => window.fixture.manual)
-    assert.equal(published.queue[published.position].id, 'prev')
-    assert.equal(published.time, 4, 'Publish must preserve the saved position before the first Play')
-    await manual.locator('summary').click()
-    await sync.click()
-    await page.waitForFunction(() => window.fixture.enabled)
-    const panel = cloud.locator('.queueOffer')
-    await panel.waitFor()
-    if (en) assertEnglishCloudCopy(await cloud.innerText())
-    assert.match(await panel.innerText(), /Remote/)
-    assert.match(await panel.innerText(), /0:08/)
-    assert.match(await panel.innerText(), en ? /2 of 2/ : /2 из 2/)
-    const confirm = async () => {
-      await button(panel, en ? 'Resume queue' : 'Продолжить очередь').click()
-      const { state, streams, writes } = await page.evaluate(() => window.fixture)
-      assert.equal(state.queue[0].id, 'prev')
-      assert.deepEqual(streams, [])
-      assert.deepEqual(writes, [])
-      await button(panel, en ? 'Confirm' : 'Подтвердить').click()
-    }
-    await page.evaluate(() => {
-      window.fixture.failBackup = true
-    })
-    await confirm()
-    await cloud.getByText(/No space/).waitFor()
-    await page.evaluate(() => {
-      window.fixture.failBackup = false
-      window.fixture.revision++
-    })
-    await confirm()
-    await cloud.getByText(en ? /The cloud queue has been updated/ : /Очередь в облаке обновилась/).waitFor()
-    await confirm()
-    await page.waitForFunction(() => window.fixture.writes.length > 0)
-    const { backups, streams, writes, confirmed } = await page.evaluate(() => window.fixture)
-    assert.deepEqual(
-      backups.map((queue) => queue[0].id),
-      ['prev', 'prev'],
-    )
-    assert.deepEqual(streams, ['21'])
-    assert.equal(writes.length, 1)
-    assert.equal(writes[0].deviceId, 'a'.repeat(32))
-    assert.equal(confirmed, 3)
-    assert.equal(writes[0].adopt, confirmed)
-    assert.equal(writes[0].position, 1)
-    assert(writes[0].time >= 8 && writes[0].time < 33, 'The track must resume at the saved seek point')
-    const success = cloud.getByText(en ? /Playback position saved to the cloud/ : /Позиция сохранена в облаке/)
-    await success.waitFor()
-    if (seekTrial) {
-      const progress = page.locator('.centerPlayer .waveSeek input')
-      for (const second of [4, 17, 7]) {
-        await progress.evaluate((slider, value) => {
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, String(value))
-          slider.dispatchEvent(new Event('input', { bubbles: true }))
-        }, second)
-        assert.equal(await success.isVisible(), false, 'A playing seek must invalidate the previous acknowledgement')
-      }
-      assert.equal(await page.evaluate(() => window.fixture.writes.length), 1)
-      await success.waitFor()
-      const sent = await page.evaluate(() => window.fixture.writes)
-      assert.equal(sent.length, 2, 'One write for a burst of seeks')
-      assert.equal(sent[1].position, 1)
-      assert(sent[1].time >= 7 && sent[1].time < 17, 'Publish from the last seek, including ordinary playback progress')
-      assert.deepEqual(errors, [])
-      console.log('PASS playing seeks invalidate immediately and debounce into one fresh cloud checkpoint')
-      return
-    }
-    await page.evaluate(() => {
-      window.fixture.failSync = true
-      // Capture the first DOM commit. Checking only after the click can miss
-      // an outdated acknowledgement cleared by a later passive effect.
-      const control = document.querySelector('.centerPlayer .mainPlay')
-      const cloud = document.querySelector('.personalCloud')
-      const observer = new MutationObserver(() => {
-        window.fixture.stalePause = /Позиция сохранена в облаке|Playback position saved to the cloud/.test(cloud.textContent)
-        observer.disconnect()
-      })
-      observer.observe(control, { attributes: true, attributeFilter: ['aria-label'] })
-    })
-    await button(page.locator('.centerPlayer'), en ? 'Pause' : 'Пауза').click()
-    assert.equal(await page.evaluate(() => window.fixture.stalePause), false, 'First pause commit must clear the old acknowledgement')
-    assert.equal(await success.isVisible(), false, 'An earlier success must not confirm a pending pause')
-    await cloud.getByText('Synthetic send failed').waitFor()
-    assert.equal(await success.isVisible(), false)
-    await page.evaluate(() => { window.fixture.failSync = false })
-    await button(cloud, en ? 'Retry' : 'Повторить').click()
-    await page.waitForFunction(() => window.fixture.writes.length === 2)
-    const paused = await page.evaluate(() => window.fixture.writes[1])
-    assert.equal(paused.adopt, undefined)
-    assert.equal(paused.position, 1)
-    assert(paused.time >= writes[0].time)
-    await success.waitFor()
-    const { history, journal, counts, listening } = await page.evaluate(() => window.fixture.state)
-    assert.equal(history[0].id, '21')
-    assert.equal(journal[0].title, 'Remote')
-    assert.equal(counts.played, 1)
-    assert(Object.values(listening).some((v) => v.track === '21' && v.played > 0))
+    await account.click()
+    assert.equal(await page.locator('.personalCloud,.queueOffer,.circle').count(), 0)
+    assert.doesNotMatch(await page.locator('.prefBody').innerText(), /облако Luma|Luma cloud|очередь в облаке|cloud queue/i)
+    await button(nav, en ? 'Storage' : 'Хранилище').click()
+    await button(page, en ? 'Backups' : 'Резервные копии').click()
+    const create = button(dialog, en ? 'Create backup' : 'Создать копию')
+    await create.click()
+    await dialog.getByRole('alert').filter({ hasText: /No space/ }).waitFor()
+    assert.equal(await page.evaluate(() => fixture.backups.length), 0)
+    await page.evaluate(() => { fixture.failBackup = false })
+    await create.click()
+    await dialog.locator('.backupRow').waitFor()
+    const [backup] = await page.evaluate(() => fixture.backups)
+    assert.deepEqual(backup.queue.map((track) => track.id), ['local-21', 'local-22', 'local-21'])
+    assert.equal(backup.position, 2)
+    assert.deepEqual(backup.resume, { id: 'local-21', time: 8 })
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await play.click()
+    await pause.waitFor()
+    await page.waitForFunction(() => Number(document.querySelector('.waveSeek input')?.value) >= 8)
+    assert.ok(Number(await progress.inputValue()) < 17)
+    for (const second of [4, 17, 7]) await seek(second)
+    await page.waitForFunction(() => fixture.state.resume?.time >= 7 && fixture.state.resume.time < 8)
+    await pause.click()
+    await play.waitFor()
+    await page.waitForFunction(() => Object.values(fixture.state.listening || {}).some((row) =>
+      row.track === 'local-21' && row.played > 0))
+    const saved = await read()
+    assert.equal(saved.position, 2)
+    assert.equal(saved.resume.id, 'local-21')
+    assert.ok(saved.resume.time >= 7 && saved.resume.time < 17)
+    assert.equal(saved.history[0].id, 'local-21')
+    assert.equal(saved.journal[0].title, 'Local')
+    assert.equal(saved.counts.played, 1)
+    await page.evaluate(() => { sessionStorage.checkpoint = JSON.stringify(fixture.state) })
+    await page.reload()
+    await play.waitFor()
+    assert.equal((await read()).position, 2)
+    assert.deepEqual((await read()).resume, saved.resume)
+    await play.click()
+    await pause.waitFor()
+    await page.waitForFunction((time) => Number(document.querySelector('.waveSeek input')?.value) >= time - .1, saved.resume.time)
+    await button(page.locator('aside'), en ? 'Settings' : 'Настройки').click()
+    await account.click()
     const privacy = page.getByRole('switch', { name: en ? 'Private listening' : 'Приватное прослушивание' })
-    await privacy.click()
-    await panel.waitFor({ state: 'hidden' })
-    // The active track remains private even after the global switch is off.
-    await privacy.click()
-    await cloud
-      .getByText(en ? /start a track outside private mode/ : /запустите трек вне приватного режима/)
-      .waitFor()
-    assert.equal(await panel.isVisible(), false)
-    assert.equal(await page.evaluate(() => window.fixture.writes.length), 2)
-    await sync.click()
-    await page.waitForFunction(() => !window.fixture.enabled)
-    assert.equal(await sync.isChecked(), false)
+    await privacy.check()
+    await page.waitForFunction(() => fixture.state.settings.privateMode === true)
+    const before = await page.evaluate(() => fixture.changes)
+    await seek(22)
+    await privacy.uncheck()
+    await page.waitForFunction(() => fixture.state.settings.privateMode === false)
+    await pause.click()
+    await play.waitFor()
+    await page.evaluate(() => window.dispatchEvent(new Event('checkpoint')))
+    assert.equal(await page.evaluate(() => fixture.changes), before, 'Current song stays private until a track change')
+    assert.equal(await page.evaluate(() => sessionStorage.unexpected), undefined)
     assert.deepEqual(errors, [])
-    console.log(
-      'PASS',
-      language,
-      'consent, private mode, backup failure, stale revision, duplicate, seek and pause',
-      writes[0].time,
-      paused.time,
-    )
+    console.log('PASS', language, 'local backup failure/retry, duplicate slot, seek, pause, reload, private playback and retired sync flags')
   } finally {
-    await context.close()
+    await page.close()
   }
 }
 
-await access(resolve(root, 'index.html'))
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
@@ -275,7 +164,6 @@ const browser = await chromium.launch({
 })
 try {
   for (const language of ['ru', 'en']) await check(browser, language)
-  await check(browser, 'ru', true)
 } finally {
   await browser.close()
 }

@@ -35,8 +35,6 @@ function bridge() {
           case 'chart':
           case 'favorites':
             return []
-          case 'cloud':
-            return { connected: false, local: [], cached: [] }
           case 'device':
             return { id: 'test', name: 'Muted' }
           default:
@@ -233,6 +231,9 @@ try {
 
   await rest(0)
   const xy = await centres()
+  const last = xy.length - 1
+  assert.equal(await items.nth(last).getAttribute('aria-label'), 'Мои файлы')
+  assert.equal(await tabs.getByRole('radio', { name: 'Плейлисты', exact: true }).count(), 0)
   await page.mouse.click(...xy[1])
   await rest(1)
   const prompt = page.getByRole('button', { name: 'Ввести запрос' })
@@ -311,13 +312,13 @@ try {
   })
   await page.mouse.move(...xy[1])
   await page.mouse.down()
-  await page.mouse.move(...xy[6], { steps: 16 })
+  await page.mouse.move(...xy[last], { steps: 16 })
   const moving = await duringDrag(190)
-  assert(Math.abs(moving.y + moving.height / 2 - xy[6][1]) < 4)
+  assert(Math.abs(moving.y + moving.height / 2 - xy[last][1]) < 4)
   const reads = await page.evaluate(() => window.rowReads)
   assert(reads <= xy.length * 3, 'Repeated option measurement on drag: ' + reads)
   await page.mouse.up()
-  await rest(6)
+  await rest(last)
 
   const session = await page.context().newCDPSession(page)
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 })
@@ -330,9 +331,9 @@ try {
       if (!window.stretch.done) requestAnimationFrame(tick)
     })
   })
-  for (let i = 0; i < 24; i++) await page.mouse.click(...xy[i % 2 ? 6 : 1])
+  for (let i = 0; i < 24; i++) await page.mouse.click(...xy[i % 2 ? last : 1])
   await session.send('Emulation.setCPUThrottlingRate', { rate: 1 })
-  await rest(6)
+  await rest(last)
   const stretch = await page.evaluate(() => {
     window.stretch.done = true
     return window.stretch
@@ -341,9 +342,9 @@ try {
     stretch.measured > 0 && stretch.measured <= stretch.max,
     'Invalid stretch on reversal: ' + JSON.stringify(stretch),
   )
-  await rest(6, 1100)
+  await rest(last, 1100)
   await selected.press('ArrowUp')
-  await rest(5)
+  await rest(last - 1)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await pill.waitFor({ state: 'detached' })
   await items.nth(1).click()

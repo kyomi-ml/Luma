@@ -52,7 +52,8 @@ try {
   const base = (await request('init')).value
   assert.match(base, /^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9-]+\/$/)
   assert.equal((await request('account')).value, null)
-  for (const name of ['modelsList', 'modelInstall', 'modelCancel', 'modelRemove', 'cancelAI', 'infer']) {
+  for (const name of ['modelsList', 'modelInstall', 'modelCancel', 'modelRemove', 'cancelAI', 'infer',
+    'directControl', 'directStart', 'directStop', 'exclusive', 'pcm']) {
     assert.equal((await request(name)).error, 'Нет команды')
   }
   async function post(name, bytes, endpoint = base) {
@@ -63,10 +64,9 @@ try {
     return reply.status
   }
   assert.equal(await post('split', 8192), 405)
-  assert.equal(await post('pcm/idle', 16), 400)
-  // Correct size, no exclusive audio session. Never send samples to a device.
-  assert.equal(await post('pcm/idle', 8192), 429)
-  // The actual bundled sidecar must not share the stream/PCM endpoint with
+  assert.equal(await post('pcm/idle', 16), 405)
+  assert.equal(await post('pcm/idle', 8192), 405)
+  // The actual bundled sidecar must not share the stream endpoint with
   // OBS, retain a retired address, or forward private fields to the overlay.
   const session = randomUUID()
   const now = {
@@ -113,7 +113,7 @@ try {
   assert.equal((await done)[0], 0)
   assert.deepEqual(await readdir(folder), [])
   console.log('PASS isolated widget IPC, revocation and service close')
-  console.log('PASS audio service, retained PCM endpoint and retired worker commands')
+  console.log('PASS audio service, retired PCM route and retired worker commands')
 } finally {
   if (child?.exitCode === null && !child.signalCode) child.kill()
   await done

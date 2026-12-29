@@ -114,9 +114,7 @@ export function Equalizer({ player: p }) {
           onClick={() => p.setEq(defaultEQ)}
         />
       </div>
-      {p.direct ? (
-        <p role="status">{tr('WASAPI Direct обходит эффекты. Настройки EQ применятся при обычном воспроизведении.')}</p>
-      ) : <Spectrum engine={engine} playing={p.playing} />}
+      <Spectrum engine={engine} playing={p.playing} />
       <GraphicBands eq={eq} change={change} />
       <label className="field">{tr("Эффект")}<Choice value={eq.effect} onChange={(e) => change({ effect: e.target.value })}>
           {effects.map((v) => (

@@ -229,7 +229,7 @@ aside.prefsNav {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: clamp(34px, 5.3vh, 50px);
+  min-height: 37px;
   font-size: 14px;
   position: relative;
   text-align: left;
@@ -243,20 +243,15 @@ aside.prefsNav {
   margin-bottom: 6px;
 }
 .prefsNav nav button.current {
-  background: #fff2;
   color: #fff;
   font-weight: 600;
-  box-shadow: var(--rim);
 }
-.prefsNav .selectedGlass {
+.settingsTabs [data-glass-highlight] {
   position: absolute;
   inset: 0;
   z-index: -1;
   border-radius: inherit;
   pointer-events: none;
-}
-.prefsNav .selectedGlass canvas {
-  opacity: 0.55;
 }
 .scanMeter {
   display: flex;

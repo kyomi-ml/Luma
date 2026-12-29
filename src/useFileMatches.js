@@ -6,7 +6,7 @@ import { searchCatalog } from './playlistTransferModel.mjs'
 
 // The library is shared between Windows profiles. Only consider recordings
 // owned by this Yandex profile. The 'owned' operation uses the local SQLite
-// ownership index, independent of the cloud connection and upload settings.
+// ownership index. No file path or audio is sent for metadata lookup.
 export function useFileMatches({ uid, files, selected, matches, save, favorites, chart }) {
   const cache = useRef(matches)
   cache.current = matches
@@ -17,7 +17,7 @@ export function useFileMatches({ uid, files, selected, matches, save, favorites,
     async function run() {
       await writer.flush()
       signal.throwIfAborted()
-      const keys = await call('cloud', { op: 'owned' })
+      const keys = await call('ownedFiles')
       if (signal.aborted || !Array.isArray(keys) || !keys.length) return
       await matchFiles({
         files,

@@ -1,7 +1,7 @@
 import { Choice } from './Choice'
 import { tr, uiLocale } from './uiText.mjs'
 import { useMemo, useState } from 'react'
-import { Check, LogOut, UserRound, Plus, ArrowDownToLine, Share2, LockKeyhole } from 'lucide-react'
+import { Check, LogOut, UserRound, Plus, Share2, LockKeyhole } from 'lucide-react'
 import { Modal, Button } from './panels'
 import { call, engine } from './player'
 import { writer } from './storage.mjs'
@@ -64,7 +64,7 @@ async function leaveProfile(method, value) {
   await (detached ?? detachProfile())
   window.location.reload()
 }
-export function Profiles({ profile, close, login, transfer, fail }) {
+export function Profiles({ profile, close, login, fail }) {
   const [name, set] = useState('')
   const [busy, wait] = useState(false)
   const [error, setError] = useState('')
@@ -122,9 +122,7 @@ export function Profiles({ profile, close, login, transfer, fail }) {
           ) : (
             <Button primary onClick={login} icon={UserRound}>{tr("Войти через Яндекс")}</Button>
           )}
-          <Button onClick={transfer} icon={ArrowDownToLine}>{tr("Перенос")}</Button>
         </div>
-        <small>{tr("Для облака Luma потребуется приглашение. Локальная библиотека работает без сети.")}</small>
       </div>
     </Modal>
   )
@@ -178,7 +176,7 @@ export function Transfer({ profile, files, queue, close, profiles }) {
           </span>
           <button className="link" disabled={busy} onClick={profiles}>{tr("Сменить профиль")}</button>
         </div>
-        <p>{tr("Исходные данные останутся в nosociety. Отмеченные категории можно перенести один раз. Остальные останутся в настройках.")}</p>
+        <p>{tr("Исходные данные останутся в nosociety. Выберите категории для переноса в этот профиль.")}</p>
         {Object.entries(profile.groups).map(([k, n]) => (
           <label key={k} className="field">
             <input type="checkbox" checked={groups.includes(k)} onChange={() => select(toggle(groups, k))} />
@@ -213,10 +211,10 @@ export function Transfer({ profile, files, queue, close, profiles }) {
                 {choices.length > limit && <button onClick={() => more(limit + 60)}>{tr("Показать ещё")}</button>}
               </div>
             )}
-            <small>{tr("Владелец для синхронизации ·")}{' '}
+            <small>{tr("Владелец файлов ·")}{' '}
               {mode === 'later'
                 ? tr("не выбран")
-                : profile.name + ' (' + (mode === 'all' ? legacy.length : chosen.length) + ')'}{tr(". На устройстве файлы доступны всем. Отправка в облако включается отдельно.")}</small>
+                : profile.name + ' (' + (mode === 'all' ? legacy.length : chosen.length) + ')'}{tr(". Файлы доступны всем профилям на этом компьютере.")}</small>
           </>
         )}
         {!Object.keys(profile.groups).length && !legacy.length && <p>{tr("Нет данных для переноса.")}</p>}
@@ -232,7 +230,7 @@ export function Transfer({ profile, files, queue, close, profiles }) {
   )
 }
 
-export function Sharing({ list, cloudOnly, close, toggle }) {
+export function Sharing({ list, missingCopies, close, toggle }) {
   return (
     <Modal title={tr("Доступ к плейлисту")} close={close}>
       <div className="people">
@@ -242,8 +240,8 @@ export function Sharing({ list, cloudOnly, close, toggle }) {
             ? tr("Другие профили смогут сохранить уже сделанные копии.")
             : tr("Другие профили на этом компьютере смогут слушать плейлист и сохранить личную копию. Менять оригинал можете только вы. При закрытии доступа копии останутся.")}
         </p>
-        {cloudOnly > 0 && (
-          <p role="status">{tr("Без локальной копии · ")}{cloudOnly}. {tr("Эти записи смогут слушать только профили со своей копией файла.")}</p>
+        {missingCopies > 0 && (
+          <p role="status">{tr("Без локальной копии · ")}{missingCopies}. {tr("Эти записи смогут слушать только профили со своей копией файла.")}</p>
         )}
         <Button primary icon={list.shared ? LockKeyhole : Share2} onClick={toggle}>
           {list.shared ? tr("Закрыть доступ") : tr("Открыть доступ")}

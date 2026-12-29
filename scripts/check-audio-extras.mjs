@@ -34,8 +34,7 @@ assert.deepEqual(savedProfiles([null, {}, { ...entry, eq: {} }, entry, entry]), 
 assert.equal(savedProfiles(Array.from({ length: 60 }, (_, i) => ({ ...entry, id: String(i), name: 'Test' + i }))).length, profileLimit)
 console.log('PASS profile snapshots are independent, bounded and omit physical output corrections')
 
-import { directTransport } from '../src/directTransport.mjs'
-import { directSleepGain, scheduleSleep, sleepWindow } from '../src/sleepFade.mjs'
+import { scheduleSleep, sleepWindow } from '../src/sleepFade.mjs'
 const automation = []
 const parameter = {
   value: 1,
@@ -46,12 +45,6 @@ const parameter = {
 const deadline = sleepWindow(8000, 1000, 5)
 assert.deepEqual(deadline, { delay: 2, seconds: 5 })
 assert.deepEqual(sleepWindow(3000, 1000, 5), { delay: 0, seconds: 2 })
-const shortDirect = { at: 1000, from: 1, timing: sleepWindow(3000, 1000, 5) }
-assert.equal(directSleepGain(shortDirect, 1000), 1)
-assert.equal(directSleepGain(shortDirect, 2000), 0.5)
-assert.equal(directSleepGain(shortDirect, 3200), 0)
-assert.equal(directSleepGain({ at: 2000, from: 0.5 }, 2075), 0.75)
-assert.equal(directSleepGain({ at: 2000, from: 0.5 }, 2300), 1)
 assert.equal(sleepWindow(3000, 1000, 0), null)
 scheduleSleep(parameter, 23, deadline)
 assert.deepEqual(automation.at(-1), ['ramp', 0, 30])
@@ -59,23 +52,9 @@ assert.deepEqual(automation.at(-2), ['hold', 1, 25])
 parameter.value = 0.3
 scheduleSleep(parameter, 28, null)
 assert.deepEqual(automation.slice(-2), [['cancel', 28], ['ramp', 1, 28.15]])
-const operations = []
-const transport = directTransport({ async call(op, session, ...args) {
-  operations.push([op, ...args])
-  return op === 'directStart' ? { session, format: { device: 'A' }, wave: { rate: 48000, frames: 96000, frame: 0 } } : true
-} }, () => {}, () => {})
-await transport.start({ file: 41 }, 'A', 0, 1)
-transport.transientGain(0.5)
-assert.deepEqual(operations.at(-1), ['directControl', 'gain', 0.125])
-assert.equal(transport.current().volume, 0.25)
-assert(!transport.current().levelEdited)
-transport.command('gain', 0.6)
-assert.deepEqual(operations.at(-1), ['directControl', 'gain', 0.3])
-assert.equal(transport.current().volume, 0.6)
-transport.transientGain(1)
-assert.deepEqual(operations.at(-1), ['directControl', 'gain', 0.6])
-transport.stop()
-console.log('PASS sleep timeline, cancellation and transient WASAPI Direct gain preserve player volume')
+scheduleSleep(parameter, 30, sleepWindow(3500, 3000, 3))
+assert.deepEqual(automation.slice(-2), [['cancel', 30], ['ramp', 0, 30.5]])
+console.log('PASS sleep timeline, cancellation and short fade on the audio clock')
 
 import { graphic, graphicChange, chooseGrid, presetChange, extendedSizes } from '../src/equalizerGrid.mjs'
 import { eqPlan } from '../src/dsp.mjs'

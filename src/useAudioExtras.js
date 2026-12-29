@@ -1,29 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { storedValue, writer } from './storage.mjs'
 import { profileLimit, profileTitle, savedProfiles, soundSnapshot, soundText as say } from './soundProfiles.mjs'
-import { directSleepGain, sleepWindow } from './sleepFade.mjs'
+import { sleepWindow } from './sleepFade.mjs'
 import { keepsAlbumEdges, playRate } from './soundPlan.mjs'
 
-function useSleep({ sleep, settings, playing, loading, direct, elapsed, duration,
-  active, playId, engine, native, analysis, rate: requestedRate }) {
+function useSleep({ sleep, settings, playing, loading, elapsed, duration,
+  active, playId, engine, analysis, rate: requestedRate }) {
   const plan = useRef(null)
-  const directPlan = useRef(null)
-  const multiplier = useRef(1)
   useEffect(() => () => {
     if (plan.current) engine.sleepFade(null)
-    if (multiplier.current !== 1) native.transientGain(1)
     plan.current = null
-    directPlan.current = null
-    multiplier.current = 1
-  }, [engine, native])
+  }, [engine])
   const fade = settings.sleepFade ?? 5
-  const session = direct?.session
-  const running = direct ? direct.playing && !direct.loading : playing && !loading
+  const running = playing && !loading
   const track = sleep === 'track' && running
-  const position = track ? direct?.elapsed ?? elapsed : 0
-  const length = track ? direct?.duration ?? duration : 0
-  const rate = direct ? 1 : requestedRate ?? playRate(settings)
-  const info = !direct && track && !keepsAlbumEdges(active, settings) ? analysis?.current : null
+  const position = track ? elapsed : 0
+  const length = track ? duration : 0
+  const rate = requestedRate ?? playRate(settings)
+  const info = track && !keepsAlbumEdges(active, settings) ? analysis?.current : null
   const trim = settings.trimLong ? info?.outro : settings.skipSilence ? info?.last : null
   const end = trim > 0 && trim < length && length > 8 ? trim : length
   const remaining = track && end ? Math.max(0, end - position) / rate : null
@@ -31,75 +25,34 @@ function useSleep({ sleep, settings, playing, loading, direct, elapsed, duration
     const now = Date.now()
     const deadline = remaining != null ? now + remaining * 1000 : sleep
     const timing = running && sleepWindow(deadline, now, fade)
-    if (!session) {
-      directPlan.current = null
-      multiplier.current = 1
-      if (!timing && !plan.current) return
-      // Re-arm only on a seek, resume, playback rate or timer change. Ordinary
-      // position notifications must not keep restarting the automation curve.
-      if (timing && plan.current?.playId === playId && plan.current.fade === fade &&
-        Math.abs(plan.current.deadline - deadline) < 280) return
-      engine.sleepFade(timing || null)
-      plan.current = timing ? { deadline, playId, fade } : null
-      return
-    }
-    if (plan.current) {
-      engine.sleepFade(null)
-      plan.current = null
-    }
-    if (directPlan.current && directPlan.current.session !== session) multiplier.current = 1
-    if (!timing && multiplier.current === 1) {
-      directPlan.current = null
-      return
-    }
-    // Direct bypasses Web Audio. Apply a temporary factor in the native
-    // transport and only tick during an active ramp, never for a whole album.
-    let timer
-    let ramp = directPlan.current
-    if (!ramp || ramp.session !== session || !timing || !ramp.timing || ramp.fade !== fade ||
-      Math.abs(ramp.deadline - deadline) >= 280) {
-      ramp = { at: now, from: multiplier.current, timing, session, fade, deadline }
-      directPlan.current = ramp
-    }
-    const tick = () => {
-      if (session !== native.current()?.session) return
-      const current = Date.now()
-      const left = (ramp.deadline - current) / 1000
-      const value = directSleepGain(ramp, current)
-      multiplier.current = value
-      native.transientGain(value)
-      if (timing && left > fade && value === 1)
-        timer = setTimeout(tick, Math.min(2147483647, (left - fade) * 1000 + 1))
-      else if ((timing && left > 0) || (!timing && value < 1)) timer = setTimeout(tick, 40)
-    }
-    tick()
-    return () => clearTimeout(timer)
-  }, [session, sleep, running, remaining, playId, engine, native, fade])
+    if (!timing && !plan.current) return
+    // Re-arm only on a seek, resume, playback rate or timer change. Ordinary
+    // position notifications must not keep restarting the automation curve.
+    if (timing && plan.current?.playId === playId && plan.current.fade === fade &&
+      Math.abs(plan.current.deadline - deadline) < 280) return
+    engine.sleepFade(timing || null)
+    plan.current = timing ? { deadline, playId, fade } : null
+  }, [sleep, running, remaining, playId, engine, fade])
 }
 
 export function useAudioExtras({
-  settings, eq, device, direct, change, setEq, localEq, profile, specific,
+  settings, eq, device, change, setEq, localEq, profile, specific,
   volume, beforeMute, active, notice, sleep, playing, loading, elapsed, duration,
-  playId, engine, native, analysis, rate,
+  playId, engine, analysis, rate,
 }) {
-  useSleep({ sleep, settings, playing, loading, direct, elapsed, duration,
-    active, playId, engine, native, analysis, rate })
+  useSleep({ sleep, settings, playing, loading, elapsed, duration,
+    active, playId, engine, analysis, rate })
   const [soundProfiles, setProfiles] = useState(() => savedProfiles(storedValue('soundProfiles', [])))
   const [undo, setUndo] = useState(null)
   const scope = JSON.stringify([device?.id, specific ? active?.id : null, profile])
-  const canUndoSoundProfile = !direct && undo?.scope === scope
-  const allowed = () => {
-    if (!direct) return true
-    notice(say('Сначала завершите WASAPI Direct', 'Stop WASAPI Direct first'))
-    return false
-  }
+  const canUndoSoundProfile = undo?.scope === scope
   function store(next) {
     setProfiles(next)
     writer.put({ soundProfiles: next })
   }
   function saveSoundProfile(value) {
     const name = profileTitle(value)
-    if (!allowed() || !name) return false
+    if (!name) return false
     if (soundProfiles.length >= profileLimit) {
       notice(say('Сохранено 32 профиля. Удалите ненужный.', '32 profiles saved. Remove an unused profile.'))
       return false
@@ -113,14 +66,14 @@ export function useAudioExtras({
     return id
   }
   function replace(next) {
-    if (!next || !allowed()) return false
+    if (!next) return false
     setUndo({ scope, previous: eq })
     setEq({ ...next, profile: eq.profile })
     return true
   }
   function assignSoundProfile(id) {
     const entry = soundProfiles.find((p) => p.id === id)
-    if (!entry || !device?.id || !allowed()) return false
+    if (!entry || !device?.id) return false
     const correction = profile ?? localEq.profile ?? ''
     const assignment = { eq: { ...entry.eq, profile: localEq.profile }, volume: volume || beforeMute }
     change({

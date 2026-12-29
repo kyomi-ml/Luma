@@ -8,7 +8,7 @@ import { offlineInventory, offlineIssues } from './offlinePlan.mjs'
 import './offline.css'
 
 const pageSize = 32
-export function OfflineHealth({ files, lists, personal, scan, close, back }) {
+export function OfflineHealth({ files, lists, copies = [], scan, close, back }) {
   const [attempt, retry] = useState(0)
   const [missing, setMissing] = useState(null)
   const [progress, setProgress] = useState(0)
@@ -18,8 +18,8 @@ export function OfflineHealth({ files, lists, personal, scan, close, back }) {
   const scroller = useRef(null)
   const inventory = useMemo(() => offlineInventory(files, lists || []), [files, lists])
   const groups = useMemo(
-    () => missing && offlineIssues(inventory, missing, personal?.remote || [], personal?.local || []),
-    [inventory, missing, personal?.remote, personal?.local],
+    () => missing && offlineIssues(inventory, missing, [], copies),
+    [inventory, missing, copies],
   )
   const options = groups ? Object.keys(groups).filter((key) => groups[key].length) : []
   const active = options.includes(filter) ? filter : options[0]
@@ -92,7 +92,7 @@ export function OfflineHealth({ files, lists, personal, scan, close, back }) {
             )}
           </div>
           {!active ? (
-            <p>{t(inventory.local.size || personal?.local?.length ? 'checkDone' : 'checkNone')}</p>
+            <p>{t(inventory.local.size || copies.length ? 'checkDone' : 'checkNone')}</p>
           ) : (
             <>
               <small>{t('checkKept')}</small>

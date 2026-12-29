@@ -13,41 +13,14 @@ import {
   Check,
 } from 'lucide-react'
 import { Button, IconButton, Tabs } from './panels'
-import { engine, call, clock } from './player'
+import { call, clock } from './player'
 import { duplicates, smart, summary, normalize } from './library.mjs'
 import { coverUrl } from './host'
 import { dayBounds, monthAt, skipsInPeriod, startsInMonth } from './insights.mjs'
 import { periodBounds, periods } from './replay.mjs'
-import { useMediaLinks } from './mediaLinks'
+export { useMediaLinks as useIntegrations } from './mediaLinks'
 export { PresenceSettings } from './PresenceSettings'
 
-export function useIntegrations(p, settings, notice, lyrics) {
-  const [exclusive, setExclusive] = useState(false),
-    [busy, setBusy] = useState(false)
-  const links = useMediaLinks(p, settings, notice, lyrics)
-  const pending = useRef(false)
-  async function toggle(value) {
-    if (pending.current) return
-    pending.current = true
-    setBusy(true)
-    try {
-      await engine.exclusive(value, (restored) => {
-        setExclusive(false)
-        notice(restored
-          ? tr('WASAPI отключён. Восстановлен обычный звук.')
-          : tr('Не удалось вернуть обычный вывод. Проверьте устройство Windows и перезапустите плеер.'))
-      }, p.device?.name)
-      setExclusive(value)
-    } catch (e) {
-      setExclusive(false)
-      notice(e.message)
-    } finally {
-      pending.current = false
-      setBusy(false)
-    }
-  }
-  return { exclusive, busy, toggle, ...links }
-}
 export function Versions({ track, entry, patch, selected, choose }) {
   return (
     <div className="menu">

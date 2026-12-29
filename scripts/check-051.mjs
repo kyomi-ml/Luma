@@ -54,7 +54,7 @@ await launch(async (p) => {
   await files()
   await filter.fill('Test')
   await p.locator('main').evaluate((el) => (el.scrollTop = 720))
-  await click('Плейлисты')
+  await click('Медиатека')
   await goBack()
   await filter.waitFor()
   await p.waitForTimeout(300)

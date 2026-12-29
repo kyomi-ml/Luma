@@ -136,7 +136,7 @@ await launch(
       return s.position === 99 && s.queue?.[99]?.id === 'local-1799' && s.queue.length === 100
     })
     await p.locator('.mainPlay[aria-label="Пауза"]').click()
-    await nav('Плейлисты')
+    await nav('Медиатека')
     await back()
     await checkFocus(99)
     assert.equal(await filter.inputValue(), 'Sample 17')

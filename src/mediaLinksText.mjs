@@ -35,6 +35,10 @@ const words = {
   widgetError: ['Не удалось записать файлы. Проверьте доступ к папке %LOCALAPPDATA%\\Luma.', 'Could not write files. Check access to %LOCALAPPDATA%\\Luma.'],
   artist: ['Показывать исполнителя', 'Show artist'],
   cover: ['Показывать обложку Яндекс Музыки', 'Show Yandex Music artwork'],
+  noPublicCover: [
+    'У трека нет публичной обложки Яндекс Музыки. Картинки с компьютера остаются на нём.',
+    'This track has no public Yandex Music artwork. Local images stay on your computer.',
+  ],
   hidden: ['В приватном режиме данные скрыты.', 'Hidden during private listening.'],
   hiddenSong: [
     'Эта запись останется скрытой до смены трека.',

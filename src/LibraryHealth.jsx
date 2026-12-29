@@ -69,7 +69,7 @@ function EditTags({ track, editTrack, finish }) {
   )
 }
 
-export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, editTrack, play, close, lists, personal, scan }) {
+export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, editTrack, play, close, lists, copies, scan }) {
   const [index, setIndex] = useState(null)
   const [rule, setRule] = useState(emptyFileRule)
   const [preset, setPreset] = useState('')
@@ -172,7 +172,7 @@ export function LibraryHealth({ files, source, saveTags, rules = [], saveRules, 
     }
   }
   if (editing) return <EditTags track={source(editing)} editTrack={editTrack} finish={() => edit(null)} />
-  if (checkOffline) return <OfflineHealth {...{files,lists,personal,scan,close}} back={()=>showOffline(false)} />
+  if (checkOffline) return <OfflineHealth {...{files,lists,copies,scan,close}} back={()=>showOffline(false)} />
   if (batch) return (
     <BatchTags
       selected={selected}

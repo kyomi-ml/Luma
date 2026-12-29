@@ -1,86 +1,7 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
-
-// Only this in-memory profile is accessible. No native host or network.
-function installBridge(language) {
-  const account = { uid: '123', name: 'Test' }
-  const deviceId = 'a'.repeat(32)
-  const state = {
-    settings: { language, updates: false, originals: false },
-    volume: 0,
-    queue: [
-      {
-        id: '21',
-        title: 'After Midnight',
-        artist: 'Silver Tide',
-        seconds: 33,
-        cover: location.origin + '/icon.png',
-      },
-    ],
-    position: 0,
-    journal: Array.from({ length: 456 }, (_, i) => ({
-      title: 'Private title ' + (i % 68),
-      artist: 'Private artist',
-      at: Date.now() - i * i * 12000,
-    })),
-  }
-  const playlists = [
-    { id: 'one', title: 'Violet Dreams', tracks: [] },
-    { id: 'two', title: 'Midnight '.repeat(15), tracks: [] },
-  ]
-  const cloud = {
-    status: { connected: true, deviceId, cached: [], local: [] },
-    info: { deviceId, devices: [], account },
-    files: { files: [] },
-    copies: { backups: [] },
-    state: { revision: 1, data: { playlists, queue: [], position: 0, time: 0 } },
-    owned: [],
-  }
-  window.__TAURI__ = {
-    window: { getCurrentWindow: () => ({ isFullscreen: async () => false, startDragging() {} }) },
-    event: { listen() {} },
-    core: {
-      async invoke(method, payload) {
-        if (method === 'export_replay') {
-          window.replayBytes = payload
-          return true
-        }
-        const { name, args } = payload
-        switch (name) {
-          case 'init':
-            return location.origin + '/'
-          case 'profileOpen':
-            return { epoch: 1, name: 'Test', unowned: [], groups: {}, shared: [], people: [], account }
-          case 'account':
-            return account
-          case 'storageRead':
-            return structuredClone(state)
-          case 'storageWrite':
-            Object.assign(state, args[0].value)
-            return
-          case 'playlists':
-            return { items: [] }
-          case 'chart':
-          case 'favorites':
-            return []
-          case 'versions':
-            return { tracks: {}, albums: {}, count: 0 }
-          case 'device':
-            return { id: 'test', name: 'Test' }
-          case 'stream':
-            return { url: location.origin + '/fixture.wav', tag: 'Wave' }
-          case 'listenSummary':
-            return { ms: 1998560000 }
-          case 'cloud':
-            return structuredClone(cloud[args[0].request.op])
-          default:
-            return null
-        }
-      },
-    },
-  }
-}
+import { installSettingsBridge } from './settings-fixture.mjs'
 
 async function snapshot(page, name) {
   if (process.env.SETTINGS_SHOTS === '1') {
@@ -196,6 +117,8 @@ async function checkPlayback(page) {
 async function checkWindowButtons(page) {
   const controls = page.locator('.windowBtns > button')
   await controls.first().waitFor()
+  // Wait for the initial ResizeObserver reset before testing proximity.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
   const boxes = () =>
     controls.evaluateAll((items) =>
       items.map((button) => {
@@ -315,7 +238,7 @@ async function check(browser, language) {
   page.setDefaultTimeout(12000)
   await page.route('**/*', serve)
   await page.routeWebSocket('**/*', (socket) => socket.close())
-  await page.addInitScript(installBridge, language)
+  await page.addInitScript(installSettingsBridge, language)
   await page.goto(origin)
   await checkWindowButtons(page)
   await checkPlayback(page)
@@ -338,17 +261,37 @@ async function check(browser, language) {
   assert.equal(await transparency.inputValue(), '100')
   await snapshot(page, 'settings')
   await button(en ? 'Account' : 'Аккаунт').click()
-  const details = page.locator('.personalCloud details').filter({
-    hasText: en ? 'Playlists and queue' : 'Плейлисты и очередь',
+  const body = page.locator('.prefBody')
+  assert.equal(await body.locator('.personalCloud').count(), 0)
+  assert.doesNotMatch(await body.innerText(), /nosociety|облако Luma|Luma Cloud/i)
+  const yandexFiles = body.locator('.yandexFiles')
+  const autoUpload = yandexFiles.getByRole('switch', {
+    name: en ? 'Automatically upload my recordings' : 'Автоматически загружать мои записи',
   })
+  assert.equal(await autoUpload.isChecked(), false)
+  assert.deepEqual(await page.evaluate(() => window.remoteCalls), [])
+  await yandexFiles
+    .getByRole('button', { name: en ? 'Upload my files or resume' : 'Загрузить мои файлы или продолжить' })
+    .click()
+  const preview = yandexFiles.locator('.transferPreview')
+  await preview
+    .getByText(en ? 'There are no eligible files to upload.' : 'Подходящих файлов для отправки нет.')
+    .waitFor()
+  assert.ok(await preview.evaluate((el) => document.activeElement === el))
+  await preview.getByRole('button', { name: en ? 'Done' : 'Готово' }).click()
+  await preview.waitFor({ state: 'detached' })
+  await button(en ? 'Storage' : 'Хранилище').click()
+  await body.getByRole('button', { name: en ? 'Backups' : 'Резервные копии', exact: true }).waitFor()
+  await button(en ? 'Playback' : 'Воспроизведение').click()
+  const details = body.locator('details.transitionOptions')
   const header = details.locator('summary')
   await header.press('Space')
-  const picker = details.getByRole('combobox', { name: en ? 'Keep available offline' : 'Обновлять офлайн' })
+  const picker = details.getByRole('combobox', { name: en ? 'Standard crossfade' : 'Обычный переход' })
   await picker.waitFor()
   assert.equal(await picker.evaluate((s) => getComputedStyle(s).appearance), 'base-select')
   await picker.locator('..').click({ position: { x: 25, y: 20 } })
   await details.locator('select:open').waitFor()
-  await snapshot(page, 'cloud')
+  await snapshot(page, 'crossfade')
   const visibleLens = await page.evaluate(() => {
     document.dispatchEvent(new Event('scroll'))
     const lens = document.querySelector('.sharedLens')
@@ -356,18 +299,18 @@ async function check(browser, language) {
   })
   assert.equal(visibleLens, false, 'A glass overlay remained on a row after scrolling')
   await page.keyboard.press('Escape')
-  assert.equal(await picker.inputValue(), '')
+  assert.equal(await picker.inputValue(), 'linear')
   assert(await picker.evaluate((s) => document.activeElement === s && !s.matches(':open')))
   await picker.press('Space')
   await details.locator('select:open').waitFor()
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await page.waitForFunction(
-    async () => (await window.music.call('storageRead')).settings.personalList === 'one',
+    async () => (await window.music.call('storageRead')).settings.fadeCurve === 'equalPower',
   )
-  assert.equal(await picker.inputValue(), 'one')
-  await picker.selectOption('two')
-  assert.equal(await picker.inputValue(), 'two')
+  assert.equal(await picker.inputValue(), 'equalPower')
+  await picker.selectOption('linear')
+  assert.equal(await picker.inputValue(), 'linear')
   for (const width of [870, 390]) {
     await page.setViewportSize({ width, height: 825 })
     assert(await details.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Overflow at ' + width)
@@ -376,6 +319,7 @@ async function check(browser, language) {
   assert.equal(await details.evaluate((el) => el.open), false)
   await page.setViewportSize({ width: 1040, height: 825 })
   await button(en ? 'Sound' : 'Звук').click()
+  assert.doesNotMatch(await body.innerText(), /WASAPI/i)
   const profile = page.getByLabel(en ? 'Headphone profile' : 'Профиль наушников')
   await profile.selectOption({ index: 1 })
   assert.notEqual(await profile.inputValue(), '')
@@ -383,12 +327,13 @@ async function check(browser, language) {
   const locale = page.getByRole('combobox', { name: en ? 'Interface language' : 'Язык интерфейса' })
   await locale.selectOption(en ? 'ru' : 'en')
   await button(en ? 'Интерфейс' : 'Interface').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.remoteCalls), [['yandexFiles', 1, 'files', 'yandex']])
   assert.deepEqual(errors, [])
   await page.close()
   console.log(
     'PASS',
     language,
-    'settings, cloud picker, keyboard, scrolling, narrow layout and locale switch',
+    'local settings, crossfade picker, keyboard, scrolling, narrow layout and locale switch',
   )
 }
 

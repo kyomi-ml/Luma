@@ -331,8 +331,8 @@ try {
   await page.evaluate(() => (window.holdImport = true))
   await button('Импорт плейлиста', page).click()
   await page.waitForFunction(() => window.resumeImport)
-  await page.getByRole('radio', { name: 'Медиатека', exact: true }).click()
-  await page.getByRole('heading', { name: 'Мои плейлисты', exact: true }).waitFor()
+  await page.getByRole('radio', { name: 'Мои файлы', exact: true }).click()
+  await page.getByRole('heading', { name: 'Мои файлы', exact: true }).waitFor()
   await page.evaluate(async () => {
     window.resumeImport()
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -650,7 +650,7 @@ try {
   console.log('PASS pasted input, paginated rows and dismiss without writing')
   await page.goto(origin + '/?online')
   await page.getByRole('radio', { name: 'Медиатека', exact: true }).click()
-  await page.getByRole('heading', { name: 'Мои плейлисты', exact: true }).waitFor()
+  await page.getByRole('heading', { name: /^Мои плейлисты\s*1$/ }).waitFor()
   await button('Из других приложений', page).click()
   await step('source')
   await paste(

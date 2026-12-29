@@ -129,20 +129,20 @@ export function useAnalysis(p, settings, notice) {
       setKnown(cache.current)
     }
     return cancel
-  }, [p.playId, key, privateSession, !!p.direct])
+  }, [p.playId, key, privateSession])
   useEffect(() => {
-    if (p.duration && !p.loading && !p.direct && !info && (trim || lufs))
+    if (p.duration && !p.loading && !info && (trim || lufs))
       analyse()
-  }, [p.duration, p.loading, p.playId, key, !!p.direct, trim, lufs, privateSession])
+  }, [p.duration, p.loading, p.playId, key, trim, lufs, privateSession])
   useEffect(() => {
-    if (p.loading || p.direct) return
+    if (p.loading) return
     engine.measurement(engine.current, info, settings.lufsTarget)
-  }, [info, p.loading, p.playId, !!p.direct, settings.lufsTarget])
+  }, [info, p.loading, p.playId, settings.lufsTarget])
   useEffect(() => {
-    if (!info || !p.duration || p.loading || p.direct || !trim) return
+    if (!info || !p.duration || p.loading || !trim) return
     const start = settings.trimLong ? info.intro : info.first
     if (start > 0.5 && engine.current.currentTime < start) p.seek(start)
-  }, [info, p.playId, p.loading, !!p.direct, trim, settings.trimLong])
+  }, [info, p.playId, p.loading, trim, settings.trimLong])
   p.analyses.current = privateCache.current === privateSession ? known : {}
   return { info, known }
 }

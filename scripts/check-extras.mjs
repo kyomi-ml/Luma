@@ -114,10 +114,7 @@ await rpc.publish(id, null)
 assert.equal(events[2].args.activity, null)
 await rpc.publish(null, c)
 assert.equal(closed, true)
-const bridge = helpers({ root: '.' })
-assert.deepEqual(Object.keys(bridge.actions).sort(), [
-  'directControl', 'directStart', 'directStop', 'exclusive', 'pcm', 'presence',
-])
-assert.equal(bridge.actions.pcm('idle', new Float32Array(2048)), false)
+const bridge = helpers({})
+assert.deepEqual(Object.keys(bridge.actions), ['presence'])
 bridge.cleanup()
-console.log('PASS smart lists, discovery, versions, stats, Discord mock and audio bridge')
+console.log('PASS smart lists, discovery, versions, stats, Discord mock and presence-only bridge')

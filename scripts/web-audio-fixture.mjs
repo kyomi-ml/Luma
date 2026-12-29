@@ -10,7 +10,7 @@ export async function serve(route) {
   const request = route.request()
   const url = new URL(request.url())
   if (url.origin !== origin || request.method() !== 'GET') return route.abort()
-  if (url.pathname === '/fixture.wav') {
+  if (url.pathname === '/fixture.wav' || url.pathname === '/files/wave') {
     // A non-seekable 200 response can silently reset currentTime to zero.
     const range = request.headers().range
     const { start, end } = byteRange(range, audio.length)

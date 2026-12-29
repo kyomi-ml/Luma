@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events'
 import { request } from 'node:http'
 import { presence } from '../desktop/bridge.mjs'
 import { obsSource } from '../desktop/obs.mjs'
-import { mediaState, mediaText, mediaCover, mediaAction } from '../src/mediaState.mjs'
+import { discordCoverEnabled, mediaState, mediaText, mediaCover, mediaAction } from '../src/mediaState.mjs'
 import { listenReport, receipt, reportDocument, reportPeriod } from '../src/manualListens.mjs'
 import { createListening } from '../src/listening.mjs'
 
@@ -75,10 +75,23 @@ for (const input of [
   assert.equal(mediaText(input), '')
 }
 assert.equal(mediaCover(cover), cover)
+assert.equal(discordCoverEnabled({}), true)
+assert.equal(discordCoverEnabled({ discordCover: true }), true)
+for (const value of [false, null, 'false', 0]) assert.equal(discordCoverEnabled({ discordCover: value }), false)
+assert.equal(mediaCover(cover.replace('yandex.net', 'yandex.ru')), cover)
+assert.equal(mediaCover(cover.replace('avatars.', 'avatars.mds.')), cover)
+assert.equal(mediaCover(cover.replace('400x400', '%%')), cover)
 for (const input of [
   cover + '?id=3',
   cover + '#hash',
   cover.replace('net/', 'net.test/'),
+  cover.replace('avatars.', 'other.'),
+  cover.replace('avatars.', 'avatars.mds.test.'),
+  cover.replace('a.1', '%2e%2e'),
+  cover.replace('a.1', '.'),
+  cover.replace('a.1', 'a.1/private'),
+  cover.replace('400x400', '%%?token=hidden'),
+  cover + '\n',
   cover.replace('a.1', '..'),
   cover.replace('https', 'http'),
   'nm://app/files/a',
@@ -190,7 +203,7 @@ assert.deepEqual(sent[0], {
   type: 2,
   details: track.title,
   state: 'AC/DC',
-  assets: { large_image: cover },
+  assets: { large_image: cover, large_text: track.title },
   timestamps: { end: 100 },
 })
 await rpc.publish(app, { title: track.title, artist: 'C:\\private', cover: cover + '?secret', end: 90 })

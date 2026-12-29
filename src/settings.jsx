@@ -5,7 +5,7 @@ import { LoudnessSettings, PlaybackOptions, PreserveAlbum } from './SoundSetting
 import { EffectDepth, Headroom } from './SoundControls'
 import { soundText as soundLabel } from './soundProfiles.mjs'
 import manifest from '../package.json' with { type: 'json' }
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import {
   UserRound,
   Headphones,
@@ -24,7 +24,7 @@ import {
   AudioLines,
 } from 'lucide-react'
 import { Button, Equalizer, Switch } from './panels'
-import { GlassLayer } from './components/liquid-glass/glass-layer'
+import { GlassLens } from './components/liquid-glass/glass-lens'
 import { Choice } from './Choice'
 import { PresenceSettings } from './collection'
 import { call, engine } from './player'
@@ -47,7 +47,7 @@ const sections = [
   ['data', 'Хранилище', Database],
 ]
 const topic = {
-  account: 'яндекс войти профиль перенос приватный',
+  account: 'яндекс войти профиль приватный',
   audio: 'качество выход наушники устройство громкость',
   eq: 'eq частоты калибровка слух полосы',
   fx: '8d тональность усиление баса нормализация эхо',
@@ -57,8 +57,20 @@ const topic = {
   connect: 'горячие клавиши управление телефон discord smooth windows rainmeter виджеты строка песни текст статус widgets status lyrics obs last.fm lastfm listenbrainz скробблинг история keyboard shortcuts phone remote history scrobbling',
   data: 'кэш обновления автообновление скачать установить версия приложение экспорт импорт резервные копии восстановить резервная копия бэкап MSI GitHub',
 }
-export function SettingsRail({ tab, select, back }) {
+const compactRail = matchMedia('(max-width: 740px)')
+
+export function SettingsRail({ tab, select, back, staticLens }) {
   const [query, filter] = useState('')
+  const [horizontal, setHorizontal] = useState(() => compactRail.matches)
+  const active = useRef(null)
+  useEffect(() => {
+    const changed = () => setHorizontal(compactRail.matches)
+    compactRail.addEventListener('change', changed)
+    return () => compactRail.removeEventListener('change', changed)
+  }, [])
+  useLayoutEffect(() => {
+    if (horizontal) active.current?.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' })
+  }, [horizontal, tab, query])
   const visible = sections.filter(([key, title]) =>
     [title,topic[key],tr(title),tr(topic[key]),key==='look'?'автозапуск запуск windows автозагрузка startup tray sign-in':'']
       .join(' ').toLowerCase().includes(query.trim().toLowerCase()),
@@ -78,20 +90,24 @@ export function SettingsRail({ tab, select, back }) {
           if (e.key === 'Enter' && visible.length) select(visible[0][0])
         }}
       />
-      <nav aria-label={tr("Настройки")}>
+      <nav className="settingsTabs" data-glass-host="" aria-label={tr("Настройки")}>
+        <GlassLens
+          rail
+          value={tab}
+          orientation={horizontal ? 'horizontal' : 'vertical'}
+          disabled={staticLens}
+        />
         {!visible.length && <p className="muted">{tr("Раздел не найден")}</p>}
         {visible.map(([key, title, Icon]) => (
           <button
             key={key}
+            ref={tab === key ? active : null}
+            data-glass-rail-item=""
             aria-current={tab === key ? 'page' : undefined}
             onClick={() => select(key)}
             className={tab === key ? 'current' : ''}
           >
-            {tab === key && (
-              <span className="selectedGlass" data-glass-host="">
-                <GlassLayer material="clear" tint={0.35} swell={false} pull={false} />
-              </span>
-            )}
+            {tab === key && <span aria-hidden data-glass-highlight="" />}
             <Icon />
             {tr(title)}
           </button>
@@ -208,11 +224,16 @@ function Remote({ notice }) {
     [ip, choose] = useState(''),
     [qr, draw] = useState(''),
     [busy, wait] = useState(false)
-  const refresh = () =>
-    call('remoteStatus').then((x) => {
-      set(x)
-      choose(x.addresses[0] || '')
-    })
+  const refresh = async () => {
+    try {
+      const status = await call('remoteStatus')
+      if (!Array.isArray(status?.addresses)) return
+      set(status)
+      choose(status.addresses[0] || '')
+    } catch (e) {
+      notice(e.message)
+    }
+  }
   useEffect(() => {
     refresh()
     return window.music.events((e) => {
@@ -346,7 +367,6 @@ export function Preferences(props) {
     settings: s,
     change,
     notice,
-    integration,
     go,
     analysis,
     accountView,
@@ -389,7 +409,7 @@ export function Preferences(props) {
             {toggle(tr("Обложки и тексты для моих файлов"), 'autoFileMetadata', true)}
             <p>{tr("Яндекс Музыка получает исполнителя и название из тегов ваших файлов. При точном совпадении плеер дополнит недостающие данные. В приватном режиме поиск приостановлен.")}</p>
             {toggle(tr("Приватное прослушивание"), 'privateMode')}
-            <p>{tr("В приватном режиме плеер не записывает новую историю, очередь и позицию. Автоматический обмен с облаком и статус Discord приостановлены. Запросы к Яндексу продолжаются.")}</p>
+            <p>{tr("В приватном режиме плеер не сохраняет историю, очередь и позицию и не показывает трек в Discord. Запросы к Яндексу продолжаются.")}</p>
           </>
         )}
         {tab === 'audio' && (
@@ -412,16 +432,7 @@ export function Preferences(props) {
             {toggle(tr("Пауза при отключении или смене устройства"), 'pauseDisconnect')}
             <h3>{tr("Источник")}</h3>
             {quality}
-            <h3>WASAPI Exclusive</h3>
-            <p>{tr("Занимает устройство до отключения. Звук проходит через эффекты плеера. Сначала убавьте громкость.")}</p>
-            <Button disabled={integration.busy || !!p.direct} onClick={() => integration.toggle(!integration.exclusive)}>
-              {p.direct ? 'WASAPI Direct' : integration.busy
-                ? tr("Переключение…")
-                : integration.exclusive
-                  ? tr("Вернуть обычный вывод")
-                  : tr("Включить WASAPI Exclusive")}
-            </Button>
-            <SignalPath p={p} settings={s} integration={integration} />
+            <SignalPath p={p} settings={s} />
           </>
         )}
         {tab === 'eq' && (

@@ -197,7 +197,6 @@ export function Home({
   TrackRows,
   focus,
   preview = false,
-  canPreview,
   liked,
   like,
   openArtist,
@@ -266,7 +265,7 @@ export function Home({
     wave: discovery ? (
       <Discover
         key={String(account?.uid) + String(settings.privateMode)}
-        {...{ p, account, chart, files, canPreview, liked, like, openArtist, show, change, settings, notice, Cover }}
+        {...{ p, account, chart, files, liked, like, openArtist, show, change, settings, notice, Cover }}
         close={closeDiscovery}
       />
     ) : (
@@ -303,7 +302,7 @@ export function Home({
           </div>
         </div>
         <button data-glass-host="" ref={trigger} className="timedMix discoverLaunch" title={text('open')}
-          onClick={() => canPreview ? setDiscovery(true) : notice(text('blocked'))}>
+          onClick={() => setDiscovery(true)}>
           <GlassLayer material="clear" tint={0.35} blur={3} backdrop=".hero" />
           <Compass /><span>{text('open')}</span>
         </button>
@@ -331,7 +330,7 @@ export function Home({
       <Shelf title={tr(names.repeat)} items={repeat} Cover={Cover} choose={(_, i) => p.play(repeat, i)} />
     ),
     lists: lists.length > 0 && (
-      <Shelf title={tr(names.lists)} items={lists} Cover={Cover} choose={go} more={() => go('lists')} />
+      <Shelf title={tr(names.lists)} items={lists} Cover={Cover} choose={go} more={() => go({ kind: 'library', lists: true })} />
     ),
     albums: albums.length > 0 && <Shelf title={tr(names.albums)} items={albums} Cover={Cover} choose={go} />,
     files: files.length > 0 && (
@@ -417,7 +416,7 @@ export function Home({
           <UserRound />
           <div className="grow">
             <strong>{tr("Своя музыка в Luma")}</strong>
-            <p>{tr("Локальные файлы доступны без входа. Для облака Luma потребуется приглашение.")}</p>
+            <p>{tr("Локальные файлы доступны без входа. Для каталога войдите в Яндекс Музыку.")}</p>
           </div>
           <Button onClick={login}>{tr("Войти через Яндекс")}</Button>
         </div>

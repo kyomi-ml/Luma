@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Modal } from './panels'
-import { Choice } from './Choice'
 import { call } from './player'
 import { offlineText as t, sizeLabel } from './offlineText.mjs'
-import { quotaMiB, quotaChoices } from './offlinePlan.mjs'
 
-function Report({ settings, change, personal, p, lists, choices, close }) {
+function Report({ p, lists, choices, close }) {
   const [report, setReport] = useState(null)
   const [attempt, retry] = useState(0)
   const [error, warn] = useState(false)
@@ -30,7 +28,7 @@ function Report({ settings, change, personal, p, lists, choices, close }) {
     return () => {
       live = false
     }
-  }, [pinned, personal?.account?.uid, attempt])
+  }, [pinned, attempt])
 
   async function clean() {
     if (lock.current || !report?.reclaim) return
@@ -96,22 +94,6 @@ function Report({ settings, change, personal, p, lists, choices, close }) {
           {!!report.kept && <p role="status">{t('retryClean')}</p>}
         </>
       )}
-      <label className="field">
-        {t('quota')}
-        <Choice
-          value={quotaMiB(settings)}
-          onChange={(e) => change({ personalQuotaMiB: Number(e.target.value) })}
-        >
-          {quotaChoices.map((value) => (
-            <option key={value} value={value}>
-              {value ? sizeLabel(value * 1024 ** 2) : t('unlimited')}
-            </option>
-          ))}
-        </Choice>
-      </label>
-      <p>
-        <small>{t('quotaHelp')}</small>
-      </p>
       <div className="careActions">
         <Button disabled={busy} onClick={close}>
           {t('close')}

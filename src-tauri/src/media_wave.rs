@@ -1,7 +1,6 @@
 //! Strict RIFF PCM reader. Never decode compressed or floating point data as integers.
 use std::io::{self, Read, Seek, SeekFrom};
 
-pub const UNITY: u32 = 1_000_000;
 pub const RATES: [usize; 6] = [44100, 48000, 88200, 96000, 176400, 192000];
 
 #[derive(Debug, Clone, Copy)]
@@ -119,43 +118,6 @@ impl Wave {
         ))?;
         Ok(())
     }
-
-    /// Interleaved stereo. Widening adds zeros to the low end, not sign bits to the high end.
-    /// No gain arithmetic or floating point conversion at 100%.
-    pub fn render(
-        &self,
-        input: &[u8],
-        output: &mut [u8],
-        bits: u16,
-        valid: u16,
-        gain: u32,
-    ) -> io::Result<()> {
-        let src = usize::from(self.bits / 8);
-        let dst = usize::from(bits / 8);
-        if gain > UNITY
-            || valid < self.valid
-            || !matches!((bits, valid), (16, 16) | (24, 24) | (32, 24) | (32, 32))
-            || !input.len().is_multiple_of(src * 2)
-            || output.len() != input.len() / src * dst
-        {
-            return Err(invalid());
-        }
-        for (pair, target) in input.chunks_exact(src).zip(output.chunks_exact_mut(dst)) {
-            let mut bytes = [0u8; 4];
-            bytes[4 - src..].copy_from_slice(pair);
-            if self.bits > self.valid && bytes[0] != 0 {
-                return Err(invalid());
-            }
-            if gain != UNITY {
-                let shift = 32 - valid;
-                let sample = i64::from(i32::from_le_bytes(bytes) >> shift);
-                let scaled = sample * i64::from(gain) / i64::from(UNITY);
-                bytes = ((scaled << shift) as i32).to_le_bytes();
-            }
-            target.copy_from_slice(&bytes[4 - dst..]);
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -215,40 +177,7 @@ mod tests {
         }
     }
     #[test]
-    fn all_i16_values_are_exact_at_unity_and_aligned_when_widened() {
-        let w = parse(wav(16)).unwrap();
-        let data: Vec<_> = (i16::MIN..=i16::MAX).flat_map(i16::to_le_bytes).collect();
-        for (bits, valid) in [(16, 16), (24, 24), (32, 24), (32, 32)] {
-            let width = (bits / 8) as usize;
-            let mut out = vec![42; width * 65536];
-            w.render(&data, &mut out, bits, valid, UNITY).unwrap();
-            for (input, output) in data.chunks_exact(2).zip(out.chunks_exact(width)) {
-                assert!(output[..width - 2].iter().all(|v| *v == 0));
-                assert_eq!(input, &output[width - 2..]);
-            }
-        }
-    }
-    #[test]
-    fn packed_pcm_preserves_low_bits_and_mute_and_gain_are_bounded() {
-        for bits in [24, 32] {
-            let w = parse(wav(bits)).unwrap();
-            let input = &[1, 2, 3, 128, 254, 255, 255, 127][..usize::from(bits / 4)];
-            let mut out = vec![0; input.len()];
-            w.render(input, &mut out, bits, bits, UNITY).unwrap();
-            assert_eq!(&out, input);
-            w.render(input, &mut out, bits, bits, 0).unwrap();
-            assert_eq!(out, vec![0; input.len()]);
-            assert!(w.render(input, &mut out, bits, bits, UNITY + 1).is_err());
-            assert!(w.render(input, &mut [0; 4], 16, 16, UNITY).is_err());
-        }
-        let w = parse(wav(16)).unwrap();
-        let mut out = [0; 4];
-        w.render(&[0, 128, 0, 64], &mut out, 16, 16, UNITY / 4)
-            .unwrap();
-        assert_eq!(out, [0, 224, 0, 16]);
-    }
-    #[test]
-    fn extensible_requires_pcm_guid_and_zero_padding() {
+    fn extensible_requires_pcm_guid() {
         let mut b = wav(32);
         b[26] = 40;
         b[30..32].copy_from_slice(&0xfffeu16.to_le_bytes());
@@ -261,11 +190,6 @@ mod tests {
         b[4] += 24;
         let w = parse(b.clone()).unwrap();
         assert_eq!((w.bits, w.valid), (32, 24));
-        let input = [0, 255, 254, 253, 0, 252, 251, 250];
-        let mut output = [0; 6];
-        w.render(&input, &mut output, 24, 24, UNITY).unwrap();
-        assert_eq!(output, [255, 254, 253, 252, 251, 250]);
-        assert!(w.render(&[1; 8], &mut output, 24, 24, UNITY).is_err());
         b[54] = 3;
         assert!(parse(b).is_err());
     }

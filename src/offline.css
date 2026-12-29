@@ -1,34 +1,29 @@
-.personalCloud .transferPreview {
+.yandexFiles {
   display: grid;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--settings-gap);
+}
+.yandexFiles > .round {
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+}
+.yandexFiles .transferPreview {
+  display: grid;
+  gap: var(--settings-gap);
   min-width: 0;
-  margin-block: 10px 16px;
   scroll-margin-block: 30px 70px;
   padding: 14px;
   background: #ffffff08;
   border-radius: 16px;
   box-shadow: inset 0 0 0 1px #ffffff18;
 }
-.personalCloud .transferPreview p {
+.yandexFiles .transferPreview p {
   margin: 0;
 }
-.transferFollow {
-  margin-top: 10px;
-  min-width: 0;
-  display: grid;
-  justify-items: start;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-.transferFollow > div {
-  width: 100%;
-  min-width: 0;
-}
-.transferFollow .field {
-  overflow-wrap: anywhere;
-}
-.personalCloud .transferPreview .careActions {
+.yandexFiles .careActions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }

@@ -17,7 +17,9 @@ function activity(track) {
   if (!title) return null
   const artist = label(track.artist)
   const line = mediaLine(track.line)
-  const cover = mediaCover(track.cover)
+  // Request one bounded public rendition even when an old queue entry
+  // points to the full-size original or to a small list thumbnail.
+  const cover = mediaCover(track.cover).replace(/[^/]+$/, '400x400')
   const times = {}
   if (timestamp(track.end)) times.end = track.end
   if (timestamp(track.start) && (!times.end || track.start < times.end)) times.start = track.start
@@ -26,7 +28,7 @@ function activity(track) {
     details: field(line && artist ? title + ' — ' + artist : title),
     ...(line || artist ? { state: field(line || artist) } : {}),
     ...(line && { status_display_type: 1 }),
-    ...(cover && { assets: { large_image: cover } }),
+    ...(cover && { assets: { large_image: cover, large_text: field(title) } }),
     ...((times.start || times.end) && { timestamps: times }),
   }
 }

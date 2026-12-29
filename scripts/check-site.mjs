@@ -57,8 +57,8 @@ async function checkPage(page, width, language) {
     english ? 'Music player for Windows' : 'Плеер для Windows',
   )
   assert.match(
-    await page.locator('.cloud').innerText(),
-    english ? /invitation and a Yandex ID/ : /приглашение и Яндекс\sID/,
+    await page.locator('.local').innerText(),
+    english ? /library stays on this PC/ : /хранится на этом ПК/,
   )
   assert.match(await page.locator('.requirements').innerText(), /Windows x64.*WebView2/)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)

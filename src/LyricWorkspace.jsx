@@ -40,8 +40,7 @@ function Transport({ library, editing }) {
       <small>{clock(duration)}</small>
       {editing && (
         <Button
-          disabled={!!player.direct || !player.active || player.loading}
-          title={player.direct ? t('directHint') : undefined}
+          disabled={!player.active || player.loading}
           aria-pressed={player.previewActive}
           onClick={() => player.previewRate(player.previewActive ? null : 0.75)}
         >

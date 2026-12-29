@@ -29,7 +29,7 @@ async fn database(app: &AppHandle, op: &str, data: Value) -> Reply {
                 "importSelected" | "profileOpen" => "Не удалось открыть данные профиля. Проверьте исходную медиатеку и свободное место.".to_string(),
                 "backupRestore" | "backupRestorePlaylist" => "Не удалось восстановить данные. Проверьте целостность копии и свободное место.".to_string(),
                 "backupPlaylists" | "backupList" | "backupCreate" | "backupDelete" => "Копия недоступна. Проверьте место на диске и права на папку профиля.".to_string(),
-                "cloudContext" => "Для облака войдите в Яндекс и выберите файлы своего профиля.".to_string(),
+                "yandexContext" => "Войдите в Яндекс и выберите файлы своего профиля.".to_string(),
                 "playlistBindings" => "Не удалось получить файлы текущего профиля. Откройте плейлист заново.".to_string(),
                 "ownedRecording" => "Выберите локальную запись, добавленную в этом профиле.".to_string(),
                 "libraryCommit" => "Файлы изменились после проверки. Отмените задачу и повторите поиск.".to_string(),
@@ -138,22 +138,59 @@ fn bind(app: &AppHandle, bindings: &Value) -> Result<(), String> {
     Ok(())
 }
 fn default_output() -> Reply {
-    use wasapi::*;
-    initialize_mta()
+    use windows::Win32::{
+        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+        Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender},
+        System::Com::{
+            CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+            CoTaskMemFree, CoUninitialize, STGM_READ,
+            StructuredStorage::{PropVariantClear, PropVariantToStringAlloc},
+        },
+    };
+
+    // Read the default endpoint's existing ID for saved EQ and volume
+    // profiles. No audio client is opened and the mixer stays in control.
+    // SAFETY: this command runs on a blocking worker, with balanced COM
+    // lifetime on that same worker even when device lookup fails.
+    unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
         .ok()
         .map_err(|_| "Аудиосистема недоступна")?;
     struct Apartment;
     impl Drop for Apartment {
         fn drop(&mut self) {
             // SAFETY: balances the successful call above on this thread, after all devices drop.
-            unsafe { wasapi::deinitialize() }
+            unsafe { CoUninitialize() }
         }
     }
     let _apartment = Apartment;
-    let d = DeviceEnumerator::new()
-        .and_then(|d| d.get_default_device(Direction::Render))
-        .map_err(|_| "Устройство недоступно")?;
-    Ok(json!({"name":d.get_friendlyname().unwrap_or_default(),"id":d.get_id().unwrap_or_default()}))
+    // SAFETY: both string producers below allocate a nul-terminated COM
+    // string for the caller. Release each allocation after copying it.
+    let take = |text: windows::core::PWSTR| unsafe {
+        let value = text.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(text.0.cast()));
+        value
+    };
+    // SAFETY: all interfaces remain in the apartment and the property
+    // variant is cleared even when string conversion fails.
+    let read = || -> windows::core::Result<Value> {
+        unsafe {
+            let devices: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)?;
+            let device = devices.GetDefaultAudioEndpoint(eRender, eConsole)?;
+            let id = take(device.GetId()?);
+            let name = device
+                .OpenPropertyStore(STGM_READ)
+                .and_then(|store| store.GetValue(&PKEY_Device_FriendlyName))
+                .and_then(|mut value| {
+                    let name = PropVariantToStringAlloc(&value).map(take);
+                    let _ = PropVariantClear(&mut value);
+                    name
+                })
+                .unwrap_or_default();
+            Ok(json!({"name":name, "id":id}))
+        }
+    };
+    read().map_err(|_| "Устройство недоступно".to_owned())
 }
 #[tauri::command]
 async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
@@ -240,28 +277,23 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
         }
         "catalogPreview" | "upload" => {
             let context =
-                database(app, "cloudContext", json!({"epoch":args[2],"op":"owned"})).await?;
+                database(app, "yandexContext", json!({"epoch":args[2],"op":"owned"})).await?;
             return svc.request(&name, json!([args[0], args[1], context])).await;
         }
-        "cloud" => {
+        "ownedFiles" => {
+            let mut context = database(app, "yandexContext", json!({"epoch":args[0]["epoch"],"op":"owned"})).await?;
+            return Ok(context["keys"].take());
+        }
+        "yandexFiles" => {
             let req = &args[0]["request"];
             let context = database(
                 app,
-                "cloudContext",
+                "yandexContext",
                 json!({"epoch":args[0]["epoch"],"op":req["op"],"key":req["key"],
                     "automatic":req["automatic"]}),
             )
             .await?;
-            let reply = svc.request("__cloud", json!([context, req])).await?;
-            if req["op"] == "start" {
-                let url = reply["url"]
-                    .as_str()
-                    .filter(|s| s.starts_with("https://oauth.yandex.ru/authorize?"))
-                    .ok_or("Проверьте адрес входа")?;
-                open::that_detached(url).map_err(|_| "Не удалось открыть браузер")?;
-                return Ok(json!({"userCode":reply["userCode"]}));
-            }
-            return Ok(reply);
+            return svc.request("__yandexFiles", json!([context, req])).await;
         }
         "storageMount" => {
             let paths = database(app, "mount", Value::Null).await?;

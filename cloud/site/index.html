@@ -16,8 +16,8 @@
     </title>
     <meta
       name="description"
-      content="Скачайте Luma 3.3.1 для Windows x64. Слушайте свои треки без интернета и входа в аккаунт. Для облака нужны приглашение и Яндекс ID."
-      data-en-content="Download Luma 3.3.1 for Windows x64. Listen to your own tracks offline without signing in. Cloud access requires an invitation and a Yandex ID."
+      content="Скачайте Luma 3.4.0 для Windows x64. Слушайте свои треки без интернета и входа в аккаунт. Подключите Яндекс Музыку для поиска по каталогу."
+      data-en-content="Download Luma 3.4.0 for Windows x64. Listen to your own tracks offline without signing in. Connect Yandex Music to search the catalogue."
     />
     <link rel="canonical" href="https://music.yukihoshi.online/" />
     <link rel="icon" type="image/png" href="/icon.png?v=322" />
@@ -25,8 +25,8 @@
     <meta property="og:url" content="https://music.yukihoshi.online/" />
     <meta
       property="og:title"
-      content="Luma 3.3.1 — плеер для Windows x64"
-      data-en-content="Luma 3.3.1 — music player for Windows x64"
+      content="Luma 3.4.0 — плеер для Windows x64"
+      data-en-content="Luma 3.4.0 — music player for Windows x64"
     />
     <meta
       property="og:description"
@@ -88,7 +88,7 @@
       .window img{width:100%;height:auto;display:block;transition:transform .55s cubic-bezier(.22,1,.36,1)}
       .sub{padding:24px 0 30px;border-top:1px solid var(--line);gap:20px;line-height:1.48}
       .sub a{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;color:#eee}
-      .cloud strong{font-weight:550;color:#eee}
+      .local strong{font-weight:550;color:#eee}
       .watch[popovertarget]{display:none}
       @supports not selector(:popover-open){#film{display:none}}
       @supports selector(:popover-open){.watch[popovertarget]{display:inline-flex}a.watch{display:none}}
@@ -202,18 +202,18 @@
           <header>
             <div class="brand"><img src="/icon.png?v=322" alt="" width="42" height="42">Luma</div>
             <nav aria-label="Ссылки" data-en-label="Links">
-              <a href="https://github.com/kyomi-ml/Luma/releases/tag/v3.3.1"><span data-en="Release 3.3.1">Релиз 3.3.1</span></a>
+              <a href="https://github.com/kyomi-ml/Luma/releases/tag/v3.4.0"><span data-en="Release 3.4.0">Релиз 3.4.0</span></a>
               <a href="https://github.com/kyomi-ml/Luma">GitHub <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
               <button type="button" class="language" lang="en" aria-label="Switch to English" hidden>EN</button>
             </nav>
           </header>
           <div class="split">
             <div data-enter>
-              <div class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" style="fill:currentColor;stroke:none"><path d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></svg>Windows x64 · 3.3.1</div>
+              <div class="eyebrow"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" style="fill:currentColor;stroke:none"><path d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></svg>Windows x64 · 3.4.0</div>
               <h1 id="heading" data-en="Music player for Windows">Плеер для Windows</h1>
               <p class="intro" data-en="Listen offline and bring your playlists with you. After signing in, use Ctrl+K to search your files and Yandex Music together.">Слушайте музыку офлайн и переносите плейлисты. После входа нажмите Ctrl+K для поиска сразу в ваших файлах и Яндекс Музыке.</p>
               <div class="actions">
-                <a class="btn primary" href="https://github.com/kyomi-ml/Luma/releases/download/v3.3.1/Luma-3.3.1-x64.msi">
+                <a class="btn primary" href="https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/Luma-3.4.0-x64.msi">
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
                   <span data-en="Download MSI">Скачать MSI</span>
                 </a>
@@ -225,8 +225,8 @@
               </div>
               <p class="requirements" data-en="Windows x64 · WebView2 required · Unsigned">Windows x64 · Нужен WebView2 · Без подписи</p>
               <div class="links">
-                <a href="https://github.com/kyomi-ml/Luma/blob/v3.3.1/installer/README.md" data-en="Installation guide">Как установить</a>
-                <a href="https://github.com/kyomi-ml/Luma/releases/download/v3.3.1/SHA256SUMS.txt" data-en="Verify SHA-256">Проверить SHA-256</a>
+                <a href="https://github.com/kyomi-ml/Luma/blob/v3.4.0/installer/README.md" data-en="Installation guide">Как установить</a>
+                <a href="https://github.com/kyomi-ml/Luma/releases/download/v3.4.0/SHA256SUMS.txt" data-en="Verify SHA-256">Проверить SHA-256</a>
               </div>
             </div>
             <a class="window" data-enter href="/vinyl-322.png" aria-label="Рассмотреть окно плеера" data-en-label="View a full-size screenshot">
@@ -234,7 +234,7 @@
             </a>
           </div>
           <div class="sub">
-            <p class="cloud"><strong data-en="Cloud is optional.">Облако подключается отдельно.</strong> <span data-en="Access requires an invitation and a Yandex ID.">Для доступа нужны приглашение и Яндекс ID.</span></p>
+            <p class="local"><strong data-en="Your library stays on this PC.">Медиатека хранится на этом ПК.</strong> <span data-en="You can connect Yandex Music separately.">Яндекс Музыку можно подключить отдельно.</span></p>
             <a href="#listen"><span data-en="Explore the player">Возможности плеера</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></a>
           </div>
         </div>
@@ -245,14 +245,14 @@
             <div class="chapters">
               <h2 id="guide" data-en="Your music, your way">Ваша медиатека</h2>
               <details name="help" open><summary data-en="What’s new and how to update">Что нового и как обновиться</summary>
-                <p data-en="Luma 3.3.1 fixes duplicate Windows media sessions. To show the current lyric line in Discord and Smooth, go to Settings → Integrations. The Smooth option puts lyrics in the artist field for all Windows media widgets.">В Luma 3.3.1 исправили дублирование медиасессий Windows. Чтобы показывать текущую строку песни в Discord и Smooth, откройте «Настройки → Интеграции». Режим Smooth выводит строку в поле исполнителя во всех медиавиджетах Windows.</p>
+                <p data-en="Luma 3.4.0 brings playlists into Library and adds Yandex Music artwork to Discord. To show the current lyric line in Discord and Smooth, go to Settings → Integrations. The Smooth option puts lyrics in the artist field for all Windows media widgets.">В Luma 3.4.0 плейлисты переехали в медиатеку, а Discord показывает обложки из Яндекс Музыки. Чтобы показывать текущую строку песни в Discord и Smooth, откройте «Настройки → Интеграции». Режим Smooth выводит строку в поле исполнителя во всех медиавиджетах Windows.</p>
                 <p data-en="In Luma 3.2.3, go to Settings → Storage → Check for updates.">В Luma 3.2.3 откройте «Настройки → Хранилище → Проверить обновления».</p>
                 <p data-en="Run the MSI and choose where to place the Luma shortcuts. The process and folders keep their old names for compatibility. If you skip both shortcuts, press Win + R and paste the path below.">Откройте MSI и выберите, где создать ярлыки Luma. Для совместимости у процесса и папок остались прежние имена. Если отключите оба ярлыка, нажмите Win + R и вставьте путь ниже.</p>
                 <code>%LOCALAPPDATA%\Programs\noctlume MSI\noctlume.exe</code>
                 <p data-en="Upgrading from noctlume? Quit the player and run the MSI over your existing installation. Older versions check the repository name and cannot update automatically.">Переходите с noctlume? Закройте плеер и запустите MSI поверх прежней установки. Старые версии проверяют имя репозитория и не могут обновиться автоматически.</p>
               </details>
               <details name="help"><summary data-en="Bring your playlists">Перенесите плейлисты</summary>
-                <p data-en="Add a folder in My Files. In Playlists → From other apps, open a list exported from Spotify, Apple Music, YouTube Music, VK or Yandex Music. Review matches before saving.">Добавьте папку в «Моих файлах». В «Плейлисты → Из других приложений» откройте выгрузку Spotify, Apple Music, YouTube Music, VK или Яндекс Музыки. Проверьте совпадения перед сохранением.</p>
+                <p data-en="Add a folder in My Files. In Library → Playlists → From other apps, open a list exported from Spotify, Apple Music, YouTube Music, VK or Yandex Music. Review matches before saving.">Добавьте папку в «Моих файлах». В «Медиатека → Списки → Из других приложений» откройте выгрузку Spotify, Apple Music, YouTube Music, VK или Яндекс Музыки. Проверьте совпадения перед сохранением.</p>
               </details>
               <details name="help"><summary data-en="Your recordings in Yandex Music">Свои записи в Яндекс Музыке</summary>
                 <p data-en="Under Settings → Account, upload files to the private “Luma · Мои файлы” playlist or opt in to automatic uploads. Existing playlists keep their names. Private listening pauses automatic uploads. You can turn off artwork and lyrics matching in Settings.">В «Настройки → Аккаунт» отправьте файлы в приватный плейлист «Luma · Мои файлы» вручную или разрешите автоматическую загрузку. Ранее созданные плейлисты сохраняют свои названия. Приватный режим приостанавливает автоотправку. Подбор обложек и текстов можно отключить в настройках.</p>
@@ -268,9 +268,9 @@
           </div>
           <footer class="foot">
             <span>Luma · GPL-3.0</span>
-            <a href="https://github.com/kyomi-ml/Luma/blob/v3.3.1/docs/FEATURES-320.md" data-en="Features (RU)">Возможности</a>
-            <a href="https://github.com/kyomi-ml/Luma/blob/v3.3.1/docs/GUIDE.md" data-en="Guide">Руководство</a>
-            <a href="https://github.com/kyomi-ml/Luma/blob/v3.3.1/docs/PRIVACY.md" data-en="Privacy">Приватность</a>
+            <a href="https://github.com/kyomi-ml/Luma/blob/v3.4.0/docs/FEATURES-320.md" data-en="Features (RU)">Возможности</a>
+            <a href="https://github.com/kyomi-ml/Luma/blob/v3.4.0/docs/GUIDE.md" data-en="Guide">Руководство</a>
+            <a href="https://github.com/kyomi-ml/Luma/blob/v3.4.0/docs/PRIVACY.md" data-en="Privacy">Приватность</a>
             <a href="https://github.com/kyomi-ml/Luma/issues" data-en="Report a problem">Сообщить о проблеме</a>
           </footer>
         </div>

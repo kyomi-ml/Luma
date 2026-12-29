@@ -82,7 +82,7 @@ assert.equal(adapter.command({ ...packet, sequence: 4, action: 'unknown' }), fal
 assert.deepEqual(actions.slice(-2), [['step', 1], ['step', 1]])
 const art = 'nm://app/files/art-' + 'a'.repeat(64)
 const local = { ...track, id: 'local-wave', file: 'secret-file', titleFromFile: false, cover: art }
-adapter.sync({ ...player, active: local, direct: { playing: true }, elapsed: 7 }, { language: 'en' }, 3)
+adapter.sync({ ...player, active: local, elapsed: 7 }, { language: 'en' }, 3)
 await flush()
 assert.equal(artwork.at(-1).url, art)
 assert.equal(sent.at(-1)[1].en, true)
@@ -132,7 +132,7 @@ assert.equal(session.metadata, null)
 assert.equal(session.playbackState, 'none')
 assert.equal(session.position, undefined)
 assert.ok(Object.values(handlers).every(fn => fn === null))
-console.log('PASS Windows playback state, scrubbed metadata, delayed art, WASAPI, stale and rapid commands, browser fallback')
+console.log('PASS Windows playback state, scrubbed metadata, delayed local artwork, stale and rapid commands, browser fallback')
 
 const delayed = [], updates = []
 const racing = createMediaBridge({

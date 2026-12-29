@@ -3,8 +3,7 @@ import { join, resolve, dirname } from 'node:path'
 import { build } from 'esbuild'
 const out = resolve('release/noctlume-x64')
 mkdirSync(out, { recursive: true })
-for (const name of ['noctlume', 'noctlume-output'])
-  cpSync('.cache/target/release/' + name + '.exe', join(out, name + '.exe'))
+cpSync('.cache/target/release/noctlume.exe', join(out, 'noctlume.exe'))
 cpSync('node_modules/node-win-x64/bin/node.exe', join(out, 'node.exe'))
 cpSync('node_modules/@primno/dpapi/prebuilds/win32-x64/@primno+dpapi.node', join(out, 'dpapi.node'))
 await build({

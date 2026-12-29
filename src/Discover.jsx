@@ -35,7 +35,6 @@ export function Discover({
   account,
   chart,
   files,
-  canPreview,
   liked,
   like,
   openArtist,
@@ -112,17 +111,10 @@ export function Discover({
   }
   useLayoutEffect(() => {
     p.discoveryReturn.current = null
-    release.current =
-      canPreview &&
-      p.openDiscovery(() => {
-        cancel()
-        close()
-      })
-    if (!release.current) {
-      notice(text('blocked'))
+    release.current = p.openDiscovery(() => {
+      cancel()
       close()
-      return
-    }
+    })
     card.current.focus({ preventScroll: true })
     const gesture = wheelGesture()
     const element = card.current
@@ -152,12 +144,6 @@ export function Discover({
       release.current?.()
     }
   }, [])
-  useLayoutEffect(() => {
-    if (canPreview) return
-    release.current?.(false)
-    cancel()
-    close()
-  }, [canPreview])
   useEffect(() => audio.adjust(p.volume, p.rate), [p.volume, p.rate])
 
   async function more() {
@@ -181,10 +167,10 @@ export function Discover({
     return () => controller.abort()
   }, [deck])
   useEffect(() => {
-    if (!status && canPreview && items.length - index <= 3) void more()
-  }, [deck, items.length, index, status, canPreview])
+    if (!status && items.length - index <= 3) void more()
+  }, [deck, items.length, index, status])
   useEffect(() => {
-    if (!row || !canPreview) return
+    if (!row) return
     setStage('loading')
     // Let fast reversals settle before resolving a stream. No surrounding
     // cards are downloaded, and an abandoned card is silenced immediately.

@@ -21,8 +21,9 @@ await launch(
       }),
     )
     assert.deepEqual(targets.map(({ label }) => label), [
-      'Главная', 'Поиск', 'Медиатека', 'Мне нравится', 'Плейлисты', 'История', 'Мои файлы',
+      'Главная', 'Поиск', 'Медиатека', 'Мне нравится', 'История', 'Мои файлы',
     ])
+    const last = targets.length - 1
     const dim = await p.evaluate(() => [innerWidth, innerHeight])
     const frames = []
     if (record) {
@@ -102,9 +103,9 @@ await launch(
       })
     })
     const click = async (i) => p.mouse.click(targets[i].x, targets[i].y)
-    await p.mouse.move(targets[6].x, targets[6].y)
+    await p.mouse.move(targets[last].x, targets[last].y)
     await p.waitForTimeout(170)
-    await click(6)
+    await click(last)
     await p.waitForTimeout(2100)
     if (record) {
       await session.send('Page.stopScreencast')
@@ -203,7 +204,7 @@ await launch(
             luma,
           }
         },
-        { pics, box, dim, target: targets[6], origin: trace.origin },
+        { pics, box, dim, target: targets[last], origin: trace.origin },
       )
       writeFileSync(dir + '/frames.png', Buffer.from(result.data, 'base64'))
       writeFileSync(dir + '/strip.png', Buffer.from(result.strip, 'base64'))
@@ -221,7 +222,7 @@ await launch(
       dir + '/trace.json',
       JSON.stringify({ dim, box, targets, events: trace.events, samples, luma }),
     )
-    assert.equal(await tabs.locator('[aria-checked=true]').innerText(), targets[6].label)
+    assert.equal(await tabs.locator('[aria-checked=true]').innerText(), targets[last].label)
     assert(!samples.at(-1)[1])
 
     const current = tabs.locator('[aria-checked=true]')
@@ -235,7 +236,7 @@ await launch(
       for (const k of ['x', 'y', 'width', 'height'])
         assert(Math.abs(a[k] - b[k]) < 0.51, k + ': ' + a[k] + ' vs ' + b[k])
     }
-    await stable(6)
+    await stable(last)
     const moving = samples.filter((row) => row[1])
     assert(moving.length > 2)
     const end = moving.at(-1)[0],
@@ -246,7 +247,7 @@ await launch(
     )
     const centers = samples.map((row) => row[6] + row[7] / 2)
     assert(centers.every((v, i) => !i || v >= centers[i - 1] - 0.1))
-    assert(Math.max(...centers) <= targets[6].y + 0.1)
+    assert(Math.max(...centers) <= targets[last].y + 0.1)
     const rim = await pill.evaluate((el) => [
       getComputedStyle(el).backdropFilter,
       el.querySelector('feImage').getAttribute('href')?.startsWith('data:image/png'),
@@ -289,7 +290,7 @@ await launch(
       return root.hasAttribute('data-glass-moving') &&
         root.querySelector('[data-glass-base]').getBoundingClientRect().y < window.turn.from - 35
     })
-    await click(targets.length - 1)
+    await click(last)
     await p.waitForFunction(() => Number.isFinite(window.turn.reverse))
     const { mid, reverse, moving: interrupted } = await p.evaluate(() => window.turn)
     console.log('Reversal at pointerdown and next frame', mid, reverse)
@@ -300,14 +301,14 @@ await launch(
     await stable(3)
     await p.mouse.move(targets[3].x, targets[3].y)
     await p.mouse.down()
-    await p.mouse.move(targets[5].x, targets[5].y, { steps: 10 })
+    await p.mouse.move(targets[last - 1].x, targets[last - 1].y, { steps: 10 })
     await p.waitForTimeout(140)
     const drag = await pill.boundingBox()
-    assert(Math.abs(drag.y + drag.height / 2 - targets[5].y) < 4)
+    assert(Math.abs(drag.y + drag.height / 2 - targets[last - 1].y) < 4)
     await p.mouse.up()
-    await stable(5)
+    await stable(last - 1)
     await current.press('ArrowDown')
-    await stable(6)
+    await stable(last)
     console.log('PASS rapid reversals, drag, keyboard')
     await session.send('Emulation.setDeviceMetricsOverride', {
       width: 870,
@@ -337,7 +338,7 @@ await launch(
     await p.getByLabel('Снизить прозрачность').check()
     await p.locator('.prefsNav').getByRole('button').first().click()
     await tabs.waitFor()
-    await items.nth(6).click()
+    await items.nth(last).click()
     assert.equal(
       await current.locator('[data-glass-highlight]').evaluate((el) => getComputedStyle(el).opacity),
       '1',

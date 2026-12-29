@@ -2,12 +2,11 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { origin, serve } from './web-audio-fixture.mjs'
-import { assertEnglishCloudCopy } from './check-cloud-copy.mjs'
 import { tr, selectLanguage } from '../src/uiText.mjs'
 
 function bridge() {
   const [language, mode, receipt] = location.search.slice(1).split('-')
-  const account = mode === 'cloud' ? { uid: '42', name: 'Test' } : null
+  const account = mode === 'account' ? { uid: '42', name: 'Test' } : null
   const settings = { language, updates: true, repo: '', sounds: false, originals: false }
   const profile = {
     account,
@@ -31,7 +30,7 @@ function bridge() {
     links: [],
     retries: 0,
     timers: 0,
-    polls: 0,
+    unexpected: [],
     statusReads: [],
     profileFailures: mode === 'retry' && !restarted ? 3 : 0,
     pollFailures: 0,
@@ -154,15 +153,10 @@ function bridge() {
             if (test.blocked) throw Error('Не удалось открыть браузер')
             test.links.push(args)
             return
-          case 'cloud': {
-            if (args[0].request.op === 'start') return { userCode: '000000' }
-            if (args[0].request.op === 'poll') {
-              test.polls++
-              if (args[0].request.confirm) throw Error('Проверьте приглашение.')
-              return { state: 'invite', name: 'Test' }
-            }
-            return { connected: false, cached: [], local: [] }
-          }
+          case 'cloud':
+          case 'yandexFiles':
+            test.unexpected.push(name)
+            throw Error('Unexpected online operation')
           default:
             return null
         }
@@ -187,7 +181,6 @@ try {
   const button = (label, scope = page) => scope.getByRole('button', { name: tr(label), exact: true })
   const nav = page.locator('.prefsNav nav')
   const body = page.locator('.prefBody')
-  const cloud = page.locator('.personalCloud')
   const settings = () => button('Настройки', page.locator('aside .bottom'))
   const toStorage = async () => {
     await settings().click()
@@ -358,29 +351,32 @@ try {
     assert.ok(await button('Восстановить копию').isDisabled())
     await page.keyboard.press('Escape')
 
-    await page.goto(origin + '/?' + language + '-cloud')
+    assert.deepEqual(await page.evaluate(() => window.test.unexpected), [])
+    await page.goto(origin + '/?' + language + '-account')
     await button('Настройки', page.locator('aside .bottom')).click()
     await button('Аккаунт', nav).click()
-    await button('Подключить через Яндекс ID', cloud).click()
-    await button('Я ввёл код', cloud).click()
-    const confirm = button('Подтвердить', cloud)
-    assert.ok(await confirm.isDisabled())
-    assert.equal(await page.locator('.toast').count(), 0, 'No false success while confirmation is pending')
-    const invite = cloud.getByLabel(tr('Приглашение'))
-    await invite.fill('   ')
-    assert.ok(await confirm.isDisabled())
-    await invite.fill('invalid-example')
-    await confirm.click()
-    await cloud.getByText(tr('Проверьте приглашение.')).waitFor()
-    assert.equal(await page.evaluate(() => window.test.polls), 2)
-    await button('Отмена', cloud).click()
-    await button('Подключить через Яндекс ID', cloud).waitFor()
-    assert.equal(await cloud.getByRole('alert').count(), 0)
-    if (language === 'en') assertEnglishCloudCopy(await cloud.innerText())
+    const uploads = body.locator('.yandexFiles')
+    const upload = button('Загрузить мои файлы или продолжить', uploads)
+    await upload.waitFor()
+    assert.equal(await uploads.getByRole('switch').isChecked(), false)
+    const privateMode = body.getByRole('switch', { name: tr('Приватное прослушивание') })
+    await privateMode.check()
+    await uploads.getByRole('status').waitFor()
+    assert.equal(await upload.count(), 0)
+    await privateMode.uncheck()
+    await upload.waitFor()
+    assert.equal(await uploads.getByRole('status').count(), 0)
+    assert.equal(await body.getByRole('alert').count(), 0)
+    assert.deepEqual(await page.evaluate(() => window.test.unexpected), [])
+    assert.doesNotMatch(await body.innerText(), /nosociety|облако Luma|Luma Cloud/i)
+    if (language === 'en') {
+      // The private playlist has the same on-service title in either language.
+      assert.doesNotMatch((await body.innerText()).replaceAll('Luma · Мои файлы', ''), /[А-Яа-яЁё]/)
+    }
     console.log(
       'PASS',
       language,
-      'first launch, MSI metadata and links, backup safeguards, cloud invite and cancel',
+      'first launch, MSI metadata and links, backup safeguards, local profile and private listening',
     )
   }
   for (const language of ['ru', 'en']) {

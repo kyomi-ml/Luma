@@ -66,23 +66,13 @@ globalThis.window = {
   },
 }
 globalThis.document = { addEventListener() {} }
-const session = '00000000-0000-4000-8000-000000000001'
-const samples = new Float32Array(2048)
-let status = 204
-globalThis.fetch = async (url, opts) => {
-  assert.equal(url, 'https://player.invalid/pcm/' + session)
-  assert.equal(opts.method, 'POST')
-  assert.equal(opts.body, samples)
-  return new Response(null, { status })
-}
+globalThis.fetch = () => assert.fail('Unexpected network request')
 await import('../src/host.js')
-assert.equal(await window.music.call('pcm', session, samples), true)
-status = 429
-assert.equal(await window.music.call('pcm', session, samples), false)
+await assert.rejects(window.music.call('pcm', '00000000-0000-4000-8000-000000000001'), /Request a new code/)
 await assert.rejects(window.music.call('login'), /Request a new code/)
 await assert.rejects(window.music.call('search'), /Yandex Music · 429/)
 selectLanguage('ru')
 await assert.rejects(window.music.call('login'), /Запросите новый код/)
 await assert.rejects(window.music.call('search'), /Яндекс Музыка · 429/)
 assert.equal(tr(query), query)
-console.log('PASS RU and EN labels, Sense examples, operation status and mocked sign-in and PCM responses')
+console.log('PASS RU and EN labels, Sense examples, operation status and mocked sign-in without a PCM endpoint')

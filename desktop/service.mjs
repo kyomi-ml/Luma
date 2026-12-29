@@ -3,9 +3,9 @@ import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { createReadStream, statSync } from 'node:fs'
 import { extname } from 'node:path'
-import { cacheActions } from './cacheCare.mjs'
+import { cacheActions, savedCopies, savedCopy } from './cacheCare.mjs'
 import { Readable } from 'node:stream'
-import { createPersonalCloud } from './cloud-client.mjs'
+import { createYandexFiles } from './yandex-files.mjs'
 import { setupCatalog } from './catalog.mjs'
 import { helpers } from './bridge.mjs'
 import { obsSource } from './obs.mjs'
@@ -36,12 +36,8 @@ function mediaKey(path, bindings) {
   return id
 }
 const { methods, restore, library } = setupCatalog(data, safeStorage, send, files)
-const personal = createPersonalCloud({data,safeStorage,account:methods.account,files,library})
-const audioTools = helpers({
-  root: __dirname,
-  files,
-  send,
-})
+const transfers = createYandexFiles({ account: methods.account, files, library })
+const audioTools = helpers({ send })
 const remote = phone(send)
 const obs = obsSource()
 const widgets = widgetFiles(data)
@@ -62,30 +58,24 @@ const local = createServer(async (req, res) => {
     )
       return fail(403)
     res.setHeader('Access-Control-Allow-Origin', appOrigin)
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,HEAD,OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'range,content-type')
     res.setHeader('Access-Control-Allow-Private-Network', 'true')
     res.setHeader('Cache-Control', 'no-store')
     if (req.method === 'OPTIONS') return fail(204)
     const [area, key] = req.url.slice(prefix.length).split('/')
-    if (req.method === 'POST' && area === 'pcm') {
-      const expected = 8192
-      if (Number(req.headers['content-length']) !== expected) return fail()
-      const chunks = []
-      for await (const b of req) chunks.push(b)
-      const buf = Buffer.concat(chunks)
-      if (buf.byteLength !== expected) return fail()
-      const f = new Float32Array(buf.buffer, buf.byteOffset, buf.byteLength / 4)
-      return fail(audioTools.actions.pcm(key, f) ? 204 : 429)
-    }
     if (!['GET', 'HEAD'].includes(req.method)) return fail(405)
     const range = req.headers.range
     if (range && !/^bytes=\d*-\d*$/.test(range)) return fail(416)
-    const cached=area==='files' && key?.startsWith('cloud-') ? await personal.media(key,req,res) : null
-    if (cached===true)return
+    let cached
+    if (area === 'files' && /^cloud-[a-f0-9]{64}$/.test(key)) {
+      const uid = methods.account()?.uid
+      cached = await savedCopy(data, uid, key.slice(6))
+      if (!cached || methods.account()?.uid !== uid) return fail(404)
+    }
     if (area === 'files' && (cached || Object.hasOwn(files, key))) {
-      const path = cached || files[key],
-        size = statSync(path).size
+      const path = cached?.path ?? files[key],
+        size = cached?.size ?? statSync(path).size
       const [start, finish] = range ? range.slice(6).split('-') : [0, '']
       const a = start === '' ? Math.max(0, size - Number(finish)) : Number(start)
       const b = start !== '' && finish ? Math.min(size - 1, Number(finish)) : size - 1
@@ -176,14 +166,18 @@ const actions = {
     if (sources.size > 14) sources.delete(sources.keys().next().value)
     return { url: base + 'stream/' + k, tag: s.tag, preferred: !!s.preferred }
   },
-  __cloud:personal.request,
+  __yandexFiles: transfers.request,
+  async savedCopies() {
+    const uid = methods.account()?.uid
+    const copies = await savedCopies(data, uid)
+    return methods.account()?.uid === uid ? copies : []
+  },
   async __identity() {
     await Promise.race([restoring, new Promise((resolve) => setTimeout(resolve, 3000))])
     return methods.account()
   },
   __mount(paths, append = false) {
     if (!append) {
-      audioTools.stopDirect()
       byPath.clear()
       for (const id of Object.keys(files)) delete files[id]
     }
@@ -231,8 +225,7 @@ lines.on('line', async (line) => {
     if (msg.name === 'logout') {
       obs.stop()
       audioTools.actions.presence(null)
-      audioTools.stopDirect()
-      personal.disconnect()
+      transfers.disconnect()
       sources.clear()
       remote.close()
       await widgets.update(null).catch(() => {})
@@ -251,7 +244,7 @@ lines.on('line', async (line) => {
 lines.on('close', async () => {
   obs.stop()
   remote.close()
-  personal.disconnect(false)
+  transfers.disconnect()
   audioTools.cleanup()
   local.close()
   await widgets.close().catch(() => {})

@@ -5,13 +5,11 @@ import { engine } from './player'
 // interpolate between them, with the transport remaining the only time source.
 export function usePlayhead(p, duration, motion, animate) {
   const node = useRef(null)
-  const syncDirect = useRef(null)
-  const session = p.direct?.session
   const running = motion && p.playing && !p.loading && Number.isFinite(duration) && duration > 0
   useLayoutEffect(() => {
     if (!running) return
     const animations = animate(node.current, { duration: duration * 1000, fill: 'both', easing: 'linear' })
-    const audio = session ? null : engine.current
+    const audio = engine.current
     function sync(seconds, rate, paused) {
       if (!Number.isFinite(seconds)) return
       const time = Math.max(0, Math.min(duration, seconds)) * 1000
@@ -41,21 +39,12 @@ export function usePlayhead(p, duration, motion, animate) {
       sync(audio.currentTime, audio.playbackRate, paused)
     }
     const events = ['playing', 'pause', 'waiting', 'seeking', 'seeked', 'ratechange', 'timeupdate']
-    if (audio) {
-      for (const name of events) audio.addEventListener(name, follow)
-      follow()
-    } else {
-      // WASAPI Direct reports playback frames instead of using an audio element.
-      syncDirect.current = (seconds) => sync(seconds, 1, false)
-    }
+    for (const name of events) audio.addEventListener(name, follow)
+    follow()
     return () => {
-      syncDirect.current = null
-      if (audio) for (const name of events) audio.removeEventListener(name, follow)
+      for (const name of events) audio.removeEventListener(name, follow)
       for (const animation of animations) animation.cancel()
     }
-  }, [running, p.playId, session, duration, animate])
-  useLayoutEffect(() => {
-    syncDirect.current?.(p.elapsed)
-  }, [running, p.elapsed, session, duration])
+  }, [running, p.playId, duration, animate])
   return node
 }

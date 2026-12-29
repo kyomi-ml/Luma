@@ -293,7 +293,7 @@ impl Service {
 
     pub async fn request(&self, name: &str, args: Value) -> Reply {
         let worker = self.active.lock().unwrap().clone().ok_or(OFFLINE)?;
-        let seconds = if name == "upload" || name == "__cloud" {
+        let seconds = if name == "upload" || name == "__yandexFiles" {
             1800
         } else {
             120

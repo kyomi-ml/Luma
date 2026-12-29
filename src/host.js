@@ -52,16 +52,8 @@ if (host) {
         return changeWindow(invoke, args[0])
       if (name === 'exportReplay') return host.core.invoke('export_replay', args[0])
       if (name === 'copyReplay') return host.core.invoke('copy_replay', args[0])
-      if (name === 'pcm') {
-        if (!/^[0-9a-f-]{36}$/.test(args[0])) throw Error(tr('Вывод отключён'))
-        const response = await fetch((await endpoint()) + 'pcm/' + args[0], {
-          method: 'POST',
-          body: args.at(-1),
-          signal: AbortSignal.timeout(1500),
-        })
-        return response.ok
-      }
-      if (name === 'cloud') return invoke(name, { epoch, request: args[0] })
+      if (name === 'yandexFiles') return invoke(name, { epoch, request: args[0] })
+      if (name === 'ownedFiles') return invoke(name, { epoch })
       if (name === 'catalogPreview' || name === 'upload') return invoke(name, args[0], args[1], epoch)
       if (name.startsWith('backup')) return invoke(name, { epoch, id: args[0] })
       if (name === 'searchLocal' || name === 'listenSummary' || name.startsWith('library')) return invoke(name, { ...args[0], epoch })

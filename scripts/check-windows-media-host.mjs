@@ -240,7 +240,7 @@ function installFallbackFixture() {
           if (name === 'storageWrite' || name === 'trayUpdate') return
           if (name === 'chart') return []
           if (probe.silentWave && name === 'fileUrl') return probe.silentWave
-          if (['stream', 'directStart', 'fileUrl', 'mediaArt'].includes(name)) {
+          if (['stream', 'fileUrl', 'mediaArt'].includes(name)) {
             probe.openedAudio = true
             throw Error('Media access disabled in this fixture')
           }

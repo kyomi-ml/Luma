@@ -219,7 +219,7 @@ async function prepare(page) {
   watch(page)
   const tabs = page.locator('.libraryTabs').getByRole('radio')
   assert.deepEqual(await tabs.evaluateAll((items) => items.map((item) => item.getAttribute('aria-label'))), [
-    'Главная', 'Поиск', 'Медиатека', 'Мне нравится', 'Плейлисты', 'История', 'Мои файлы',
+    'Главная', 'Поиск', 'Медиатека', 'Мне нравится', 'История', 'Мои файлы',
   ])
   await tabs.nth(1).click()
   await page.getByText('Поисковый запрос остаётся на этом компьютере.', { exact: true }).waitFor()
@@ -325,7 +325,7 @@ async function visit(page, tabs, i) {
     assert(result.driftPx < 1, 'Home lens is off center')
     await page.locator('.homeView').waitFor()
   }
-  if (i === 6) {
+  if (i === 5) {
     const mounted = await page.locator('main .track').count()
     assert(mounted > 0 && mounted < count, 'File list did not render a bounded viewport')
   }
@@ -347,7 +347,7 @@ async function run(page) {
       selection = [],
       input = []
     for (;;) {
-      for (const i of [1, 2, 3, 4, 5, 6, 0]) {
+      for (const i of [1, 2, 3, 4, 5, 0]) {
         stage = 'tab-' + i
         const sample = await visit(page, tabs, i)
         frames.push(...sample.deltas)

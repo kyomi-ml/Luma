@@ -3,6 +3,7 @@ import { Button, Switch } from './panels'
 import { call } from './player'
 import { uiLocale, tr } from './uiText.mjs'
 import { linkText as say } from './mediaLinksText.mjs'
+import { discordCoverEnabled, mediaCover } from './mediaState.mjs'
 import { listenReport, reportPeriod, reportDocument } from './manualListens.mjs'
 import { writer } from './storage.mjs'
 import './mediaLinks.css'
@@ -262,9 +263,12 @@ export function PresenceSettings(props) {
           />
           <Switch
             label={say('cover')}
-            value={settings.discordCover === true}
+            value={discordCoverEnabled(settings)}
             onChange={(discordCover) => change({ discordCover })}
           />
+          {discordCoverEnabled(settings) && !hidden && p.active && !mediaCover(p.active.cover) && (
+            <small className="muted">{say('noPublicCover')}</small>
+          )}
           <Switch label={say('discordLyrics')} value={settings.discordLyrics === true}
             onChange={(discordLyrics) => change({ discordLyrics })} />
           {settings.discordLyrics && <small className="muted">{say('discordLimit')}</small>}

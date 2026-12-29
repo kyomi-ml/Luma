@@ -86,7 +86,6 @@ const strings = {
   pause: ['Пауза', 'Pause'],
   slow: ['Замедлить до 0,75×', 'Slow to 0.75×'],
   resetSpeed: ['Обычная скорость', 'Normal speed'],
-  directHint: ['Для замедления выйдите из WASAPI Direct.', 'Leave WASAPI Direct to slow playback.'],
   timingMode: ['Что размечаем', 'Timing mode'],
   line: ['Строки', 'Lines'],
   word: ['Слова', 'Words'],
