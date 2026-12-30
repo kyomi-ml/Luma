@@ -1,7 +1,7 @@
 //! Credentials, file paths and arbitrary URLs do not cross the renderer boundary.
 //! Limit compressed bytes, decoded pixels and parallel decoders independently.
 use super::Core;
-use image::{DynamicImage, ImageFormat, ImageReader, Limits};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -140,8 +140,19 @@ fn decode(data: impl AsRef<[u8]>, size: u32) -> Option<DynamicImage> {
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(80 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader.decode().ok()?;
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder().ok()?;
+    // Preserve ImageReader::decode’s output allocation check before the
+    // full buffer is created. Four 4K covers must not all expand at once.
+    let bytes = decoder.total_bytes();
+    limits.reserve(bytes).ok()?;
+    decoder.set_limits(limits).ok()?;
+    // Both disk and network decodes run in blocking workers. Small CDN
+    // thumbnails stay parallel. Only the large allocation and its resize
+    // are serialized, never a request, cache write or UI operation.
+    static LARGE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _slot = (bytes > 4 * 1024 * 1024).then(|| LARGE.lock().unwrap_or_else(|e| e.into_inner()));
+    let image = DynamicImage::from_decoder(decoder).ok()?;
     if image.width().max(image.height()) <= size {
         return Some(image);
     }

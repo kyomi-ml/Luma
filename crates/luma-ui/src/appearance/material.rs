@@ -291,7 +291,8 @@ impl Luma {
             && self.settings()["solid"] != true
             && !self.nav.reduced_transparency;
         let target = if enabled {
-            self.art.luminance(string(&self.player.active["cover"]))
+            self.art
+                .luminance(self.epoch, string(&self.player.active["cover"]))
         } else {
             Some(0.)
         };

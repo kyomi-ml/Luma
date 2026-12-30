@@ -68,12 +68,12 @@ jobs:
             "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER=$($runtime.Directory.FullName)" >> $env:GITHUB_ENV
             'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
           }
-      - name: Obtain the pinned 4.0.2 baseline
+      - name: Obtain the pinned 4.0.3 baseline
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release download v4.0.2 --pattern Luma-4.0.2-x64.msi --dir release
+          gh release download v4.0.3 --pattern Luma-4.0.3-x64.msi --dir release
           if ($LASTEXITCODE) { throw 'Cannot fetch the previous release.' }
       - name: Verify profile retention, upgrade, repair and relaunch
         env:
@@ -84,4 +84,4 @@ jobs:
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $msi = "release/Luma-$v-x64.msi"
           if ((Get-FileHash -LiteralPath $msi).Hash -ne $env:MSI_SHA) { throw 'MSI mismatch' }
-          ./scripts/check-msi.ps1 -Path $msi -ExpectedSha256 $env:PLAYER_SHA -Previous release/Luma-4.0.2-x64.msi -CheckPlayer
+          ./scripts/check-msi.ps1 -Path $msi -ExpectedSha256 $env:PLAYER_SHA -Previous release/Luma-4.0.3-x64.msi -CheckPlayer

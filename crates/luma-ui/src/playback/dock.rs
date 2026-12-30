@@ -78,6 +78,9 @@ impl Luma {
             u += 1.25;
         }
         points.push(wave(r.right()));
+        // Give the tessellator both neighbours at the colour boundary,
+        // without building a second copy of the invisible half of the wave.
+        let split = points.partition_point(|p| p.x < x);
         if x > r.left() {
             p.with_clip_rect(p.clip_rect().intersect(rect(
                 r.left(),
@@ -85,13 +88,19 @@ impl Luma {
                 x - r.left(),
                 r.height(),
             )))
-            .add(Shape::line(points.clone(), Stroke::new(1.55_f32, WHITE)));
+            .add(Shape::line(
+                points[..(split + 2).min(points.len())].to_vec(),
+                Stroke::new(1.55_f32, WHITE),
+            ));
         }
-        p.with_clip_rect(
-            p.clip_rect()
-                .intersect(rect(x, r.top(), r.right() - x, r.height())),
-        )
-        .add(Shape::line(points, Stroke::new(1.55_f32, white(83))));
+        if x < r.right() {
+            points.drain(..split.saturating_sub(2));
+            p.with_clip_rect(
+                p.clip_rect()
+                    .intersect(rect(x, r.top(), r.right() - x, r.height())),
+            )
+            .add(Shape::line(points, Stroke::new(1.55_f32, white(83))));
+        }
         if resp.hovered()
             && length > 0.
             && let Some(pt) = resp.hover_pos()

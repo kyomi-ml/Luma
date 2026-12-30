@@ -132,6 +132,9 @@ impl Mixer {
         self.plan();
     }
 
+    pub fn set_spectrum_enabled(&mut self, enabled: bool) {
+        self.meters.set_spectrum_enabled(enabled);
+    }
     pub fn configure(&mut self, config: Config) {
         if let Some(preview) = &mut self.preview {
             preview.configure(&config);

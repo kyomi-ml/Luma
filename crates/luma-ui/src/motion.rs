@@ -62,6 +62,8 @@ impl Navigation {
     pub fn position(&mut self, target: Rect, prefs: bool, dt: f32, motion: bool) -> Rect {
         if !target.is_positive() {
             self.group = None;
+            self.dragging = false;
+            self.drag = None;
             return Rect::NOTHING;
         }
         let y = target.center().y;
@@ -86,7 +88,7 @@ impl Navigation {
         )
     }
     pub fn active(&self) -> bool {
-        self.y.active() || self.scale.active() || self.dragging
+        self.group.is_some() && (self.y.active() || self.scale.active() || self.dragging)
     }
 }
 
@@ -170,24 +172,35 @@ impl Motion {
             self.vinyl = (self.vinyl + dt / 1.8).fract();
         }
     }
-    pub fn delay(&self, eco: bool, playing: bool, animate: bool, hero: bool) -> Option<Duration> {
+    /// Interactive motion has its own cadence. After the last gesture the
+    /// moving cloth and progress wave are the only continuous animations.
+    pub fn delay(
+        &self,
+        eco: bool,
+        playing: bool,
+        animate: bool,
+        focused: bool,
+    ) -> Option<Duration> {
         let idle = self.last_input.elapsed();
         if self.nav.active() || self.transition < 1. {
             return Some(Duration::from_millis(6));
         }
         if !animate {
-            return playing.then_some(Duration::from_millis(100));
-        }
-        if eco && !playing && idle > Duration::from_secs(4) {
             return None;
         }
-        if idle < Duration::from_millis(600) {
+        if idle < Duration::from_millis(350) {
             return Some(Duration::from_millis(6));
         }
-        if !(hero || playing) {
-            return Some(Duration::from_millis(if eco { 64 } else { 24 }));
-        }
-        Some(Duration::from_millis(if eco { 32 } else { 12 }))
+        let interval = match (eco, playing, focused) {
+            (true, false, _) if idle >= Duration::from_secs(4) => return None,
+            (true, false, _) => 74,
+            (true, true, _) => 48,
+            (false, true, true) => 24,
+            (false, true, false) => 36,
+            (false, false, true) => 44,
+            (false, false, false) => 66,
+        };
+        Some(Duration::from_millis(interval))
     }
 }
 
@@ -225,6 +238,35 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn settled_surfaces_yield_to_input_and_stop_when_disabled() {
+        let mut m = Motion {
+            last_input: Instant::now() - Duration::from_secs(5),
+            ..Default::default()
+        };
+        assert_eq!(m.delay(false, false, false, true), None);
+        assert_eq!(m.delay(true, false, true, true), None);
+        let pause = m.delay(false, false, true, true).unwrap();
+        let wave = m.delay(false, true, true, true).unwrap();
+        assert!(pause >= Duration::from_millis(40) && wave >= Duration::from_millis(20));
+        assert!(m.delay(false, true, true, false).unwrap() > wave);
+        assert!(m.delay(false, false, true, false).unwrap() > pause);
+        m.change_page(1.);
+        assert_eq!(
+            m.delay(true, false, true, false),
+            Some(Duration::from_millis(6))
+        );
+    }
+    #[test]
+    fn leaving_a_moving_lens_does_not_schedule_forever() {
+        let mut n = Navigation::default();
+        let start = Rect::from_min_size(Pos2::ZERO, vec2(120., 32.));
+        n.position(start, false, 0.01, true);
+        n.position(start.translate(vec2(0., 280.)), false, 0.01, true);
+        assert!(n.active());
+        n.position(Rect::NOTHING, false, 0.01, true);
+        assert!(!n.active());
     }
     #[test]
     fn continuity_reversal_and_one_second_at_rest() {

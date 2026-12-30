@@ -193,11 +193,10 @@ impl Window {
         }
         true
     }
-    pub fn background_timer(&mut self, playing: bool) -> bool {
+    pub fn background_timer(&mut self, interval: u32) -> bool {
         let Some(old) = self.tray_interval else {
             return false;
         };
-        let interval = if playing { 125 } else { 600 };
         // SAFETY: replace only our own timer. Never reset an unchanged timer
         // on a wake, or frequent hotkeys could starve background playback.
         if old != interval && unsafe { SetTimer(self.hwnd, TRAY_TIMER, interval, None) } != 0 {
@@ -386,13 +385,13 @@ mod tests {
                     SendMessageW(hwnd, WM_NCHITTEST, 0, 0),
                     HTTRANSPARENT as LRESULT
                 );
-                assert!(window.background_timer(false));
+                assert!(window.background_timer(1500));
                 assert_eq!(SendMessageW(hwnd, TRAY_WAKE, 0, 0), 42);
-                assert!(window.background_timer(true));
+                assert!(window.background_timer(250));
                 assert_eq!(SendMessageW(hwnd, WM_TIMER, TRAY_TIMER, 0), 42);
                 assert!(window.leave_tray());
                 assert!(!window.leave_tray());
-                assert!(!window.background_timer(true));
+                assert!(!window.background_timer(250));
                 assert_eq!(SendMessageW(hwnd, TRAY_WAKE, 0, 0), 0);
                 assert_eq!(SendMessageW(hwnd, WM_TIMER, TRAY_TIMER, 0), 0);
             }

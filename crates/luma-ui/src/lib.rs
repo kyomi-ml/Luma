@@ -48,6 +48,7 @@ pub type Reply = Result<Value, String>;
 /// Logical actions only. The host resolves mounted keys and supplies the
 /// Yandex file ownership context itself, including when restoring a profile.
 pub struct Request {
+    /// Zero for commands with no response callback. Never wake the UI to acknowledge those.
     pub id: u64,
     pub epoch: u64,
     pub name: String,
@@ -171,6 +172,7 @@ pub struct Luma {
     temp: Value,
     player: Player,
     art: Artwork,
+    spectrum_visible: bool,
     transfer: transfer::Transfer,
     files: files::FileTools,
     lists: lists::Lists,
@@ -208,6 +210,7 @@ impl Luma {
             temp: json!({}),
             player: Player::default(),
             art: Artwork::default(),
+            spectrum_visible: false,
             transfer: Default::default(),
             files: Default::default(),
             lists: Default::default(),
@@ -248,10 +251,31 @@ impl Luma {
     pub fn animations(&self) -> bool {
         !self.nav.no_motion && self.settings()["motion"] != false
     }
+    pub fn spectrum_visible(&self) -> bool {
+        self.nav.visible && self.spectrum_visible
+    }
     pub fn playback_active(&self) -> bool {
         self.player.playing || self.player.loading || self.remote["preview"]["status"] == "playing"
     }
+    /// Maximum time between transport checks while the root is hidden.
+    pub fn heartbeat(&self) -> u32 {
+        if self.player.loading
+            || self.overlay_visible()
+            || self.storage.pending_close
+            || self.storage.exit
+            || self.storage.reload
+            || !self.is_ready()
+            || (self.player.playing && self.player.duration - self.player.elapsed < 1.)
+        {
+            125
+        } else if self.playback_active() {
+            250
+        } else {
+            1500
+        }
+    }
     pub fn background_tick(&mut self, ctx: &Context) {
+        self.art.park();
         self.appearance_tick(ctx);
         self.tick_save();
         if self.interactive() {
@@ -262,7 +286,7 @@ impl Luma {
     }
     #[cfg(feature = "qa")]
     pub fn test_state(&self) -> Value {
-        json!({"page":self.nav.page,"prefs":self.nav.prefs,"ready":self.ready,"error":self.error,"elapsed":self.player.elapsed,"index":self.player.index,"active":self.player.serial,"playing":self.player.playing,"duration":self.player.duration,"started":self.player.started,"loading":self.player.loading,"queue":rows(&self.data["queue"]).len(),"resume":self.data["resume"],"settings":self.data["settings"],"storage":self.storage.failed,"notice":self.notice.as_ref().map(|n|n.0.clone())})
+        json!({"page":self.nav.page,"prefs":self.nav.prefs,"ready":self.ready,"error":self.error,"elapsed":self.player.elapsed,"index":self.player.index,"active":self.player.serial,"underruns":self.player.details["underruns"],"bufferedMs":self.player.details["buffered_ms"],"playing":self.player.playing,"duration":self.player.duration,"started":self.player.started,"loading":self.player.loading,"queue":rows(&self.data["queue"]).len(),"resume":self.data["resume"],"settings":self.data["settings"],"storage":self.storage.failed,"notice":self.notice.as_ref().map(|n|n.0.clone())})
     }
     pub fn controls(&mut self, active: bool, maximized: bool, fullscreen: bool) {
         self.nav.visible = active;
@@ -272,10 +296,13 @@ impl Luma {
     fn send(&mut self, name: &str, args: Value, answer: Option<Callback>) {
         debug_assert!(args.is_array(), "arguments to {name} must be an array");
         self.channel.next += 1;
-        let id = self.channel.next;
-        if let Some(cb) = answer {
+        let id = if let Some(cb) = answer {
+            let id = self.channel.next;
             self.channel.pending.insert(id, cb);
-        }
+            id
+        } else {
+            0
+        };
         self.channel.outgoing.push(Request {
             id,
             epoch: self.epoch,
@@ -732,12 +759,16 @@ impl Luma {
             Event::Result(id, result) => {
                 if let Some(callback) = self.channel.pending.remove(&id) {
                     callback(self, result)
+                } else {
+                    return;
                 }
             }
             Event::Notify(topic, v) => self.notify(&topic, v),
             Event::Artwork(k, image) => self.art.deliver(&self.context, k, image),
         }
-        self.context.request_repaint();
+        if self.nav.visible {
+            self.context.request_repaint();
+        }
     }
     fn notify(&mut self, topic: &str, value: Value) {
         match topic {

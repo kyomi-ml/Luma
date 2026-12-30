@@ -178,9 +178,40 @@ def inspect(root: Path, previous: float | None) -> float:
     return saved["time"]
 
 
+def check_power(root: Path) -> None:
+    """Measure a steady window, not the transition or the first shader compilation."""
+    events = [json.loads(line) for line in (root / "result.jsonl").read_text(encoding="utf-8").splitlines()]
+    # These are upper limits on scheduled work. Slow software adapters can
+    # render fewer frames. Never use a wall-clock CPU threshold on a shared VM.
+    limits = {"idle": 28, "playing": 52, "library": 52, "tray": 6, "sleeping": 1.5, "restored": 28}
+    memory = {line.split()[0]: int(line.split()[1]) for line in (root / "stages.log").read_text().splitlines()}
+    assert len(events) == len(limits) * 2, events
+    failures = []
+    for (stage, limit), first, last in zip(limits.items(), events[::2], events[1::2]):
+        assert first["stage"] == stage and last["stage"] == stage + "-end"
+        seconds = (last["at"] - first["at"]) / 1000
+        assert seconds >= 3 and last["frames"] > first["frames"]
+        hidden = stage in ("tray", "sleeping")
+        playing = stage in ("playing", "library", "tray")
+        for event in (first, last):
+            assert event["inTray"] == hidden and event["hwndVisible"] != hidden, event
+            assert event["playing"] == playing and not event["error"] and not event["storage"], event
+            assert event["bounds"] == events[0]["bounds"], event
+        advance = last["elapsed"] - first["elapsed"]
+        assert abs(advance - (seconds if playing else 0)) < 0.8, (stage, seconds, advance, first, last)
+        rate = (last["frames"] - first["frames"]) / seconds
+        cpu = (last["cpuMs"] - first["cpuMs"]) / seconds
+        print(f"{stage}: {rate:.2f} updates/s, {cpu:.1f} process CPU ms/s, "
+              f"{memory[stage + '-end']/1048576:.1f} MiB private physical")
+        if rate > limit:
+            failures.append((stage, rate, limit))
+    assert not failures, failures
+    print("PASS native frame budgets, tray playback, pause and restore")
+
+
 def main():
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--upgrade"], ["--dpi"]) or not __debug__:
-        raise SystemExit("python scripts/check-native-player.py path/to/QA/noctlume.exe [--upgrade | --dpi]")
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--upgrade"], ["--dpi"], ["--power"]) or not __debug__:
+        raise SystemExit("python scripts/check-native-player.py path/to/QA/noctlume.exe [--upgrade | --dpi | --power]")
     upgrade = "--upgrade" in sys.argv
     exe = Path(sys.argv[1]).resolve(strict=True)
     if exe.name.lower() != "noctlume.exe" or b"LUMA_QA_ROOT" not in exe.read_bytes():
@@ -199,6 +230,14 @@ def main():
         os.environ.pop("LUMA_QA_INTERACTIVE", None)
         os.environ["LUMA_QA_BACKGROUND"] = "1" if upgrade else "0"
         (root / ".luma-test-only").write_text("fixture", encoding="utf-8")
+        os.environ.pop("LUMA_QA_POWER", None)
+        if "--power" in sys.argv:
+            os.environ["LUMA_QA_POWER"] = "1"
+            os.environ.pop("LUMA_QA_DPI", None)
+            os.environ.pop("LUMA_QA_MOTION", None)
+            run(exe, root)
+            check_power(root)
+            return
         if upgrade:
             (root / "local/nosociety-music/profile/v5/web").mkdir(parents=True)
         if "--dpi" in sys.argv:

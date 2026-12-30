@@ -122,6 +122,12 @@ impl Placement {
         }
     }
     pub fn tick(&mut self, hwnd: HWND, flush: bool) {
+        // The isolated DPI probe deliberately renders a viewport larger than
+        // the work area. Restoring it to the monitor would silently cap zoom.
+        #[cfg(feature = "qa")]
+        if std::env::var("LUMA_QA_DPI").as_deref() == Ok("1") {
+            return;
+        }
         if let Some(b) = read(hwnd)
             && b.width > 0
             && b.height > 0

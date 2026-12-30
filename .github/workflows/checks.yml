@@ -1,7 +1,7 @@
 name: Проверки Luma
 on:
   push:
-    branches: [main, 'release/3.2.3', 'release/3.3.0', 'release/3.3.1', 'release/3.4.0', 'release/4.0.0', 'release/4.0.1', 'release/4.0.2', 'release/4.0.3']
+    branches: [main, 'release/3.2.3', 'release/3.3.0', 'release/3.3.1', 'release/3.4.0', 'release/4.0.0', 'release/4.0.1', 'release/4.0.2', 'release/4.0.3', 'release/4.0.4']
   pull_request:
 permissions:
   contents: read
@@ -42,6 +42,8 @@ jobs:
             'NOSOCIETY_FIXED=1' >> $env:GITHUB_ENV
           }
       - run: ./scripts/check-native.ps1
+      - name: Verify native frame budgets and background playback
+        run: python -B scripts/check-native-player.py .cache/verify/debug/noctlume.exe --power
       - name: Migrate a pre-SQLite profile and its WebView2 background
         run: python -B scripts/check-native-player.py .cache/verify/debug/noctlume.exe --upgrade
       - name: System media transport on the disposable machine

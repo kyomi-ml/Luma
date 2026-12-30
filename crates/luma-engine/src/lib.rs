@@ -316,6 +316,7 @@ enum Command {
     Seek(f64),
     Stop,
     Volume(f32),
+    Spectrum(bool),
     Configure(Config),
     Sleep(Sleep),
     SetDevice(Option<String>),
@@ -447,6 +448,11 @@ impl Engine {
             return Err(AudioError::InvalidValue);
         }
         self.send(Command::Volume(value))
+    }
+    /// Enable frequency analysis only while a spectrum is on screen. The
+    /// level meter and audio signal are independent. Enabled by default.
+    pub fn set_spectrum_enabled(&self, enabled: bool) -> Result<()> {
+        self.send(Command::Spectrum(enabled))
     }
     pub fn configure(&self, config: Config) -> Result<()> {
         self.send(Command::Configure(config))

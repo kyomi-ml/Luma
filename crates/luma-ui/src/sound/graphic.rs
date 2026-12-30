@@ -94,11 +94,11 @@ fn write_band(eq: &mut Value, n: usize, index: usize, db: f64) {
     }
 }
 
-fn spectrum(ui: &mut Ui, levels: &[f32; 64], height: f32) {
+fn spectrum(ui: &mut Ui, levels: &[f32; 64], height: f32) -> bool {
     let w = ui.available_width();
     let (r, screen) = ui.allocate_exact_size(vec2(w, height), Sense::hover());
     if !ui.is_rect_visible(r) {
-        return;
+        return false;
     }
     let p = ui.painter();
     gradient(p, r, 15., white(12), black(15));
@@ -120,6 +120,7 @@ fn spectrum(ui: &mut Ui, levels: &[f32; 64], height: f32) {
             say("Спектр звука", "Spectrum"),
         )
     });
+    true
 }
 
 fn slider(
@@ -285,7 +286,7 @@ impl Luma {
             apply_preset(&mut eq, n, i as usize);
             changed = true;
         }
-        spectrum(ui, &self.player.spectrum, if mini { 54. } else { 80. });
+        self.spectrum_visible |= spectrum(ui, &self.player.spectrum, if mini { 54. } else { 80. });
         let max_hz = self.sample_rate() as f64 / 2.;
         let freqs = frequencies(n);
         let values = gains(&eq, n);

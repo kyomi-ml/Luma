@@ -10,7 +10,12 @@ use std::sync::{Arc, OnceLock};
 /// Keep the driver's upload heaps small. Initializing both Direct3D and
 /// Vulkan on multi-adapter systems can itself cost more than the UI.
 pub fn renderer() -> egui_wgpu::WgpuConfiguration {
-    let mut config = egui_wgpu::WgpuConfiguration::default();
+    // There is no benefit in queuing several frames of the same view.
+    // Backends clamp this hint to the presentation modes they support.
+    let mut config = egui_wgpu::WgpuConfiguration {
+        desired_maximum_frame_latency: Some(1),
+        ..Default::default()
+    };
     let mut setup = egui_wgpu::WgpuSetupCreateNew::default();
     let descriptor = setup.device_descriptor;
     setup.device_descriptor = Arc::new(move |adapter| {

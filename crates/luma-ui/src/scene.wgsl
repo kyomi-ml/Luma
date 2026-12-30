@@ -32,14 +32,23 @@ fn lens(pixel: vec2f, box: vec4f, requested_radius: f32, reach: f32) -> vec4f {
     if box.z <= 0.0 || box.w <= 0.0 {return vec4f(0.0);}
     let radius = min(requested_radius, min(box.z, box.w));
     let p = pixel - box.xy;
-    let q = abs(p) - box.zw + radius;
+    let gap = abs(p) - box.zw;
+    let nearest = max(gap.x,gap.y);
+    // Only the curved rim bends the fabric. Respect the half physical
+    // pixel of antialiasing on either side at every DPI.
+    let aa = 0.5 / s.viewport.w;
+    if nearest >= aa { return vec4f(0.0); }
+    if nearest < -max(max(radius,reach),aa) { return vec4f(0.0,0.0,0.0,1.0); }
+    let q = gap + radius;
     let corner = max(q,vec2f(0.0));
-    let d = rounded(q,radius);
+    let distance = length(corner);
+    let d = distance + min(max(q.x,q.y),0.0) - radius;
     let inside = pixel_coverage(d);
     if d >= 0.0 || d < -reach {return vec4f(0.0,0.0,0.0,inside);}
-    let normal = sign(p) * select(select(vec2f(0.0,1.0), vec2f(1.0,0.0), q.x>q.y), corner/max(length(corner),0.001), length(corner)>0.001);
+    let normal = sign(p) * select(select(vec2f(0.0,1.0), vec2f(1.0,0.0), q.x>q.y), corner/max(distance,0.001), distance>0.001);
     let edge = smoothstep(-reach,0.0,d);
-    let reflection = pow(abs(dot(normal,normalize(vec2f(-0.52,-0.88)))),4.0);
+    let light = dot(normal,normalize(vec2f(-0.52,-0.88)));
+    let reflection = (light*light)*(light*light);
     let glint = (0.16+0.58*reflection)*smoothstep(-5.0,0.0,d) + 0.10*edge*reflection;
     return vec4f(vec3f(normal*edge*reach*1.5,glint)*smoothstep(0.0,3.4,-d),inside);
 }

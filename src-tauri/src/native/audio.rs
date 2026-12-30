@@ -214,6 +214,9 @@ impl Audio {
         Some(result.map(|_| Value::Null).map_err(|e| e.to_string()))
     }
 
+    pub fn set_spectrum_enabled(&self, enabled: bool) -> bool {
+        self.engine.set_spectrum_enabled(enabled).is_ok()
+    }
     pub fn snapshot(&self) -> Option<Status> {
         let s = self.engine.poll_snapshot()?;
         if s.serial == 0 {

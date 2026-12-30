@@ -208,6 +208,8 @@ impl Luma {
     }
 
     pub fn render(&mut self, ctx: &Context) {
+        self.spectrum_visible = false;
+        self.art.begin_frame();
         self.appearance_tick(ctx);
         self.tick_save();
         let animation = self.animations();
@@ -241,10 +243,26 @@ impl Luma {
             !self.nav.drawer.is_empty(),
             self.nav.stage,
         );
-        let (point, active) = ctx.input(|i| {
+        let (point, active, focused) = ctx.input(|i| {
+            // Raw device motion and accessibility snapshots can arrive even
+            // while the player is idle. Only actual gestures accelerate it.
+            let gesture = i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::PointerButton { .. }
+                        | Event::MouseWheel { .. }
+                        | Event::Touch { .. }
+                        | Event::Key { .. }
+                        | Event::Text(_)
+                        | Event::Ime(_)
+                        | Event::Zoom(_)
+                        | Event::Rotate(_)
+                )
+            });
             (
                 i.pointer.hover_pos(),
-                !i.events.is_empty() || i.pointer.any_down(),
+                gesture || i.pointer.any_down() || i.pointer.delta() != Vec2::ZERO,
+                i.focused,
             )
         });
         self.motion.tick(MotionInput {
@@ -354,7 +372,7 @@ impl Luma {
                     && (self.player.playing
                         || fabric
                         || (self.nav.page == "home" && !self.graphics.software())),
-                self.nav.page == "home",
+                focused,
             )
         {
             crate::motion::repaint_in(ctx, delay);

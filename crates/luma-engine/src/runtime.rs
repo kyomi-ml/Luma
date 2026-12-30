@@ -343,6 +343,7 @@ impl Runtime {
             }
             Command::Configure(config) => self.mixer.configure(config),
             Command::Volume(level) => self.mixer.set_volume(level),
+            Command::Spectrum(enabled) => self.mixer.set_spectrum_enabled(enabled),
             Command::Sleep(value) => self.mixer.sleep(value),
             Command::SetDevice(id) => self.select_device(id),
             Command::RestoreDevice(id) => self.restore_device(id),
@@ -373,7 +374,7 @@ impl Runtime {
         }
         self.last_output = now;
         let mut block = [[0.; 2]; 1024];
-        let mut available = output.room();
+        let mut available = output.refill(now);
         while available > 0 {
             let at = now + Duration::from_secs_f64(output.pending() as f64 / output.rate as f64);
             let request = available.min(block.len());

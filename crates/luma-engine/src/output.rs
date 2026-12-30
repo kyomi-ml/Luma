@@ -83,10 +83,13 @@ pub(crate) struct Output {
     status: Arc<Status>,
     sink: Sink,
     started: bool,
+    last_underrun: u64,
+    reserve: Option<(Instant, usize)>,
 }
 
 fn ring(rate: u32) -> (Producer<Sample>, Reader, usize) {
-    let capacity = rate as usize * 36 / 1000;
+    // 36 ms normally, 72 ms after one stall, 144 ms only after repeated stalls.
+    let capacity = rate as usize * 144 / 1000;
     let (producer, input) = RingBuffer::new(capacity);
     let status = Arc::<Status>::default();
     let reader = Reader {
@@ -140,6 +143,8 @@ impl Output {
                     carry: 0.,
                 },
                 started: false,
+                last_underrun: 0,
+                reserve: None,
             });
         }
         #[cfg(windows)]
@@ -171,7 +176,23 @@ impl Output {
         }
     }
 
-    pub fn room(&self) -> usize {
+    /// A missed callback should not turn into a series of gaps under CPU
+    /// contention. Only the producer changes watermarks. The hardware
+    /// callback remains lock-free and never resizes the ring or discards PCM.
+    pub fn refill(&mut self, now: Instant) -> usize {
+        let mut target = self
+            .reserve
+            .filter(|(until, _)| now < *until)
+            .map_or(self.capacity / 4, |(_, frames)| frames);
+        let count = self.underruns();
+        if count != self.last_underrun {
+            self.last_underrun = count;
+            target = (target * 2).min(self.capacity);
+            self.reserve = Some((now + std::time::Duration::from_secs(8), target));
+        }
+        target.saturating_sub(self.pending())
+    }
+    fn room(&self) -> usize {
         self.producer.slots()
     }
     pub fn pending(&self) -> usize {
@@ -331,12 +352,86 @@ mod platform {
             status,
             sink: Sink::Shared(stream),
             started: false,
+            last_underrun: 0,
+            reserve: None,
         })
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_real_underrun_extends_the_output_queue_then_it_drains_in_order() {
+        let mut output = Output::open(Some(48000), None).unwrap();
+        let now = Instant::now();
+        let initial = output.refill(now);
+        assert_eq!(initial, 1728);
+        output.write(&vec![[0.25, 0.25]; initial]).unwrap();
+        assert_eq!(output.refill(now), 0);
+        output.active(true);
+        #[allow(irrefutable_let_patterns)]
+        if let Sink::Silent { reader, .. } = &mut output.sink {
+            for _ in 0..=initial {
+                reader.take();
+            }
+        }
+        assert_eq!(output.underruns(), 1);
+        assert_eq!(output.refill(now), 2 * initial);
+        output.write(&vec![[0.5, 0.5]; initial + 9]).unwrap();
+        assert_eq!(output.refill(now), initial - 9);
+        let later = now + std::time::Duration::from_secs(9);
+        assert_eq!(output.refill(later), 0);
+        assert_eq!(output.pending(), initial + 9);
+        #[allow(irrefutable_let_patterns)]
+        if let Sink::Silent { reader, .. } = &mut output.sink {
+            for _ in 0..19 {
+                reader.take();
+            }
+        }
+        assert_eq!(output.refill(later), 10);
+    }
+    #[test]
+    fn repeated_stalls_cover_a_long_callback_then_return_to_normal() {
+        let mut output = Output::open(Some(48000), None).unwrap();
+        let now = Instant::now();
+        let base = output.refill(now);
+        output.active(true);
+        for (misses, target) in [(1, base), (2, base * 2)] {
+            assert_eq!(output.refill(now), target);
+            output.write(&vec![[0.5; 2]; target]).unwrap();
+            #[allow(irrefutable_let_patterns)]
+            if let Sink::Silent { reader, .. } = &mut output.sink {
+                for _ in 0..=target {
+                    reader.take();
+                }
+            }
+            assert_eq!(output.underruns(), misses);
+        }
+        let max = output.refill(now);
+        assert_eq!(max, base * 4);
+        output.write(&vec![[0.5; 2]; max]).unwrap();
+        // Simulate 100 ms of missed producer time, then a late callback.
+        #[allow(irrefutable_let_patterns)]
+        if let Sink::Silent { reader, .. } = &mut output.sink {
+            for _ in 0..4800 {
+                reader.take();
+            }
+        }
+        assert_eq!(output.underruns(), 2);
+        assert_eq!(output.refill(now), 4800);
+        let later = now + std::time::Duration::from_secs(8);
+        // The extra 8 ms of queued music must drain without being cut.
+        assert_eq!(output.refill(later), 0);
+        assert_eq!(output.pending(), max - 4800);
+        #[allow(irrefutable_let_patterns)]
+        if let Sink::Silent { reader, .. } = &mut output.sink {
+            for _ in 4800..max {
+                reader.take();
+            }
+        }
+        assert_eq!(output.refill(later), base);
+        assert_eq!(output.underruns(), 2);
+    }
     #[test]
     fn ring_cutover_discards_stale_samples_without_replaying_or_losing_fresh_frames() {
         let (mut output, mut reader, capacity) = ring(48000);

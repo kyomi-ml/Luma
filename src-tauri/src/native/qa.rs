@@ -88,6 +88,7 @@ pub fn media_test() -> bool {
 mod motion;
 pub struct Probe {
     motion: Option<motion::Sweep>,
+    power: bool,
     pub(super) publication: Value,
     waiting: bool,
     media_started: bool,
@@ -103,6 +104,7 @@ impl Probe {
     pub fn new() -> Self {
         Self {
             motion: motion::Sweep::enabled(),
+            power: std::env::var("LUMA_QA_POWER").as_deref() == Ok("1"),
             publication: Value::Null,
             waiting: false,
             media_started: false,
@@ -201,9 +203,13 @@ impl Probe {
         } else if self.last.elapsed() >= Duration::from_millis(1200) && !self.waiting {
             let actual = ctx.native_pixels_per_point().unwrap_or(1.);
             let effective = ctx.pixels_per_point();
-            // The player fits the controls to small windows by reducing UI zoom.
+            // A resized viewport must exercise the requested scale even on 1080p.
             assert!((actual - scale as f32 / 100.).abs() < 0.01);
             assert!((effective - actual * ctx.zoom_factor()).abs() < 0.01);
+            assert!(
+                (effective - actual).abs() < 0.01,
+                "DPI probe clamped to {effective}"
+            );
             writeln!(self.log, "{scale} % · {effective:.3} pixels/point").unwrap();
             ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::new(scale)));
             self.waiting = true;
@@ -214,13 +220,41 @@ impl Probe {
         memory(name);
         let s = app.test_state();
         let data = json!({"stage":name,"smtc":self.publication["smtc"]==true,"activeTransport":self.publication["active"]==true,"at":self.begin.elapsed().as_millis(),"frames":self.frames,"page":s["page"],
-            "elapsed":s["elapsed"],"active":s["active"],"index":s["index"],"duration":s["duration"],
+            "elapsed":s["elapsed"],"active":s["active"],"index":s["index"],"duration":s["duration"],"cpuMs":cpu_ms(),
+            "underruns":s["underruns"],"bufferedMs":s["bufferedMs"],
             "playing":s["playing"],"queue":s["queue"],"error":s["error"],"storage":s["storage"],"notice":s["notice"],
             "visible":window.visible(),"hwndVisible":window.measured_visible(),"inTray":window.in_tray(),
             "zoom":window.maximized(),"bounds":window.measured_rect(),"resume":s["resume"]});
         writeln!(self.log, "{data}").unwrap();
         self.step += 1;
         self.last = Instant::now();
+    }
+    // Measure the real native scheduler. A fast polling loop in the test
+    // itself would keep an idle player rendering and hide the regression.
+    fn power_tick(&mut self, app: &mut Luma, window: &mut Window, ctx: &egui::Context) {
+        const PHASES: [&str; 6] = ["idle", "playing", "library", "tray", "sleeping", "restored"];
+        let Some(name) = PHASES.get(self.step / 2) else {
+            return;
+        };
+        let settling = self.step.is_multiple_of(2);
+        let delay = Duration::from_secs(if settling { 3 } else { 5 });
+        if let Some(wait) = delay.checked_sub(self.last.elapsed()) {
+            luma_ui::repaint_in(ctx, wait);
+            return;
+        }
+        if settling {
+            self.mark(name, app, window);
+            return;
+        }
+        self.mark(&format!("{name}-end"), app, window);
+        match *name {
+            "idle" => app.play_rows(tracks(), 0, false),
+            "playing" => app.navigate("library"),
+            "library" => window.command(ctx, "tray", true),
+            "tray" => app.control("pause"),
+            "sleeping" => window.command(ctx, "show", true),
+            _ => app.close(),
+        }
     }
     pub fn tick(&mut self, app: &mut Luma, _: &Core, window: &mut Window, ctx: &egui::Context) {
         self.frames += 1;
@@ -244,6 +278,10 @@ impl Probe {
                 self.mark("no-profile", app, window);
                 app.close();
             }
+            return;
+        }
+        if self.power {
+            self.power_tick(app, window, ctx);
             return;
         }
         if std::env::var("LUMA_QA_DPI").as_deref() == Ok("1") {
@@ -332,6 +370,28 @@ impl Probe {
         }
         luma_ui::repaint_in(ctx, Duration::from_millis(125));
     }
+}
+
+fn cpu_ms() -> u64 {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentProcess, GetProcessTimes},
+    };
+    let [mut start, mut end, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: the pseudo-handle belongs to this QA process and Windows
+    // fills four distinct FILETIME values synchronously.
+    let ok = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut start,
+            &mut end,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    assert_ne!(ok, 0);
+    let ticks = |v: FILETIME| (u64::from(v.dwHighDateTime) << 32) | u64::from(v.dwLowDateTime);
+    (ticks(kernel) + ticks(user)) / 10_000
 }
 
 pub fn memory(stage: &str) {

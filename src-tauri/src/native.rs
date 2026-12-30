@@ -4,6 +4,7 @@ mod core;
 pub(crate) use core::Core;
 mod artwork;
 mod audio;
+mod event_loop;
 mod instance;
 pub(crate) mod legacy;
 pub(crate) use instance::Instance;
@@ -75,7 +76,9 @@ impl Dispatch {
         self.send(Message::Ui(event))
     }
     fn done(&self, id: u64, answer: Reply) {
-        self.ui(Event::Result(id, answer))
+        if id != 0 {
+            self.ui(Event::Result(id, answer))
+        }
     }
     fn notifier(&self, window: std::num::NonZeroIsize) -> luma_runtime::Notify {
         let sender = self.clone();
@@ -94,16 +97,19 @@ struct Host {
     events: mpsc::Receiver<Message>,
     ordered: tokio::sync::mpsc::UnboundedSender<Request>,
     window: window::Window,
+    surface: event_loop::Surface,
     shell: shell::Shell,
     last_thumb: Option<(u64, u64)>,
     covers: artwork::Disk,
     exiting: bool,
+    spectrum_enabled: bool,
     #[cfg(feature = "qa")]
     qa: qa::Probe,
 }
 impl Host {
     fn new(
         cc: &eframe::CreationContext<'_>,
+        surface: event_loop::Surface,
         profile: PathBuf,
         instance: Arc<std::sync::Mutex<Instance>>,
     ) -> std::io::Result<Self> {
@@ -170,9 +176,11 @@ impl Host {
             ordered,
             window,
             shell,
+            surface,
             last_thumb: None,
             covers: artwork::Disk::default(),
             exiting: false,
+            spectrum_enabled: true,
             #[cfg(feature = "qa")]
             qa: qa::Probe::new(),
         })
@@ -327,7 +335,9 @@ impl Host {
                 }
             }
         };
-        self.app.receive(Event::Result(id, answer));
+        if id != 0 {
+            self.app.receive(Event::Result(id, answer));
+        }
     }
     fn poll(&mut self, ctx: &Context) {
         while let Ok(event) = self.events.try_recv() {
@@ -369,6 +379,7 @@ impl eframe::App for Host {
         [0., 0., 0., 0.]
     }
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        let frame_start = std::time::Instant::now();
         if self.exiting {
             return;
         }
@@ -433,18 +444,27 @@ impl eframe::App for Host {
         if self.qa.frames <= 3 {
             qa::memory("post-frame");
         }
+        self.surface.painted(frame_start, self.window.in_tray());
+        let spectrum = self.app.spectrum_visible() && !self.window.in_tray();
+        if self.spectrum_enabled != spectrum && self.core.audio.set_spectrum_enabled(spectrum) {
+            self.spectrum_enabled = spectrum;
+        }
         let playing = self.app.playback_active();
-        if !self.exiting && !self.window.background_timer(playing) {
-            let interval = if playing {
-                if visible && self.app.animations() {
-                    32
+        if !self.exiting {
+            // Background playback only needs transport updates. Keep the
+            // lyrics overlay and imminent transitions on their faster clock.
+            let interval = self.app.heartbeat();
+            if !self.window.background_timer(interval) {
+                // Visible animation frames are scheduled by the view alone.
+                let ms = if visible && playing {
+                    100
+                } else if visible {
+                    600
                 } else {
-                    125
-                }
-            } else {
-                600
-            };
-            luma_ui::repaint_in(ctx, Duration::from_millis(interval));
+                    interval
+                };
+                luma_ui::repaint_in(ctx, Duration::from_millis(ms.into()));
+            }
         }
     }
     fn on_exit(&mut self) {
@@ -497,14 +517,15 @@ pub fn run(
         wgpu_options: luma_ui::scene::renderer(),
         ..Default::default()
     };
-    let result = eframe::run_native(
-        "Luma",
+    let surface = event_loop::Surface::default();
+    let result = event_loop::run(
         options,
-        Box::new(move |cc| Ok(Box::new(Host::new(cc, profile, instance)?))),
+        surface.clone(),
+        Box::new(move |cc| Ok(Box::new(Host::new(cc, surface, profile, instance)?))),
     );
     drop(guard);
     rt.shutdown_timeout(Duration::from_secs(2));
-    result.map_err(Into::into)
+    result
 }
 
 #[cfg(test)]

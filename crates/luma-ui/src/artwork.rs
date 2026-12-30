@@ -12,6 +12,7 @@ const PIXEL_LIMIT: usize = 4_000_000;
 
 struct Entry {
     texture: TextureHandle,
+    requested: u32,
     at: Instant,
     pixels: usize,
     luminance: f32,
@@ -22,21 +23,45 @@ pub(super) struct Artwork {
     pending: HashSet<String>,
     failed: HashMap<String, Instant>,
     pixels: usize,
+    last_frame: Option<Instant>,
     evictions: u64,
     failures: u64,
     cancellations: u64,
 }
 impl Artwork {
-    pub(super) fn luminance(&self, path: &str) -> Option<f32> {
+    pub(super) fn luminance(&self, epoch: u64, path: &str) -> Option<f32> {
         if path.is_empty() {
             return Some(0.);
         }
-        let matches = |key: &str| key.splitn(3, ':').nth(2) == Some(path);
         self.cache
-            .iter()
-            .find(|(k, _)| matches(k))
-            .map(|(_, e)| e.luminance)
-            .or_else(|| self.failed.keys().any(|k| matches(k)).then_some(0.))
+            .get(&format!("{epoch}:{path}"))
+            .map(|e| e.luminance)
+            .or_else(|| {
+                self.failed
+                    .keys()
+                    .any(|k| k.splitn(3, ':').nth(2) == Some(path))
+                    .then_some(0.)
+            })
+    }
+    pub(super) fn begin_frame(&mut self) {
+        self.last_frame = Some(Instant::now());
+    }
+    pub(super) fn park(&mut self) {
+        let Some(last) = self.last_frame else { return };
+        if last.elapsed() < Duration::from_secs(3) {
+            return;
+        }
+        // Preserve the last visible frame, including late arrivals. Fast
+        // hide/restore cycles never invalidate textures or refetch covers.
+        self.last_frame = None;
+        self.cache.retain(|_, entry| {
+            if entry.at >= last {
+                return true;
+            }
+            self.pixels -= entry.pixels;
+            self.evictions = self.evictions.saturating_add(1);
+            false
+        });
     }
     pub(super) fn stats(&self) -> Value {
         json!({"retainedBytes":self.pixels*4,"retainedCount":self.cache.len(),
@@ -85,6 +110,23 @@ impl Artwork {
             return;
         }
         let pixels = w * h;
+        let mut parts = key.splitn(3, ':');
+        let (Some(epoch), Some(requested), Some(path)) = (
+            parts.next(),
+            parts.next().and_then(|s| s.parse::<u32>().ok()),
+            parts.next(),
+        ) else {
+            return;
+        };
+        let identity = format!("{epoch}:{path}");
+        if let Some(old) = self.cache.get_mut(&identity) {
+            // Lower tiers can complete late. The CDN may also have supplied
+            // the same fallback resolution to two different size requests.
+            if old.requested >= requested || old.pixels >= pixels {
+                old.requested = old.requested.max(requested);
+                return;
+            }
+        }
         // Cover luminance controls a neutral 0–7.5% highlight. Compute at
         // upload time, while CPU pixels are still available.
         let mut luminance = 0.;
@@ -98,9 +140,10 @@ impl Artwork {
         self.pixels += pixels;
         let texture = ctx.load_texture("Cover", image, TextureOptions::LINEAR);
         if let Some(old) = self.cache.insert(
-            key,
+            identity,
             Entry {
                 texture,
+                requested,
                 at: Instant::now(),
                 pixels,
                 luminance,
@@ -110,10 +153,10 @@ impl Artwork {
         }
         self.prune(PIXEL_LIMIT);
     }
-    fn get(&mut self, key: &str) -> Option<TextureId> {
+    fn get(&mut self, key: &str) -> Option<(TextureId, u32)> {
         let entry = self.cache.get_mut(key)?;
         entry.at = Instant::now();
-        Some(entry.texture.id())
+        Some((entry.texture.id(), entry.requested))
     }
     fn start(&mut self, key: &str) -> bool {
         if self.pending.len() >= 8
@@ -156,14 +199,19 @@ impl Luma {
         } else {
             720
         };
-        let key = format!("{}:{size}:{path}", self.epoch);
-        if let Some(texture) = self.art.get(&key) {
+        let identity = format!("{}:{path}", self.epoch);
+        let prior = self.art.get(&identity);
+        if let Some((texture, requested)) = prior
+            && requested >= size
+        {
             return Some(texture);
         }
+        let key = format!("{}:{size}:{path}", self.epoch);
         if self.art.start(&key) {
             self.fire("art", json!([key, path, size]));
         }
-        None
+        // Keep the existing cover visible during an upgrade or CDN outage.
+        prior.map(|(texture, _)| texture)
     }
     pub fn cover(&mut self, p: &Painter, r: Rect, track: &Value, corner: f32) {
         self.cover_path(p, r, string(&track["cover"]), corner)
@@ -202,5 +250,71 @@ impl Luma {
 pub fn egui_image(p: &Painter, id: TextureId, r: Rect, corner: f32, tint: Color32) {
     if r.is_positive() && p.clip_rect().intersects(r) {
         p.add(image_mesh(id, r, corner, tint, 0., p.pixels_per_point()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Graphics;
+
+    fn image(size: usize) -> Option<ColorImage> {
+        Some(ColorImage::filled([size, size], Color32::WHITE))
+    }
+
+    #[test]
+    fn one_texture_per_profile_and_cover_even_on_out_of_order_delivery() {
+        let mut app = Luma::with_context(Context::default(), Graphics::default());
+        let path = "art:local:42";
+        app.epoch = 7;
+        assert!(app.texture(path, 96.).is_none());
+        assert!(app.texture(path, 340.).is_none());
+        assert_eq!(app.requests().len(), 2);
+        app.art
+            .deliver(&app.context, format!("7:400:{path}"), image(400));
+        let big = app.texture(path, 340.).unwrap();
+        app.art
+            .deliver(&app.context, format!("7:100:{path}"), image(100));
+        assert_eq!(app.texture(path, 96.), Some(big));
+        assert_eq!(app.texture(path, 200.), Some(big));
+        assert!(app.requests().is_empty());
+        assert_eq!(app.art.stats()["retainedBytes"], 400 * 400 * 4);
+        assert_eq!(app.art.luminance(7, path), Some(1.));
+        assert_eq!(app.texture(path, 720.), Some(big));
+        app.art.deliver(&app.context, format!("7:720:{path}"), None);
+        assert_eq!(app.texture(path, 720.), Some(big));
+        assert_eq!(app.requests().len(), 1);
+        app.epoch = 8;
+        assert!(app.texture(path, 96.).is_none());
+        assert_eq!(app.requests().len(), 1);
+    }
+
+    #[test]
+    fn tray_cleanup_retains_the_current_view_and_late_arrivals() {
+        let mut art = Artwork::default();
+        let ctx = Context::default();
+        let now = Instant::now();
+        for name in ["recent", "old", "late"] {
+            let key = format!("3:200:{name}");
+            assert!(art.start(&key));
+            art.deliver(&ctx, key, image(200));
+        }
+        let old = now - Duration::from_secs(8);
+        for entry in art.cache.values_mut() {
+            entry.at = old;
+        }
+        art.begin_frame();
+        art.park();
+        assert_eq!(art.cache.len(), 3);
+        art.last_frame = Some(now - Duration::from_secs(4));
+        assert!(art.get("3:recent").is_some());
+        assert!(art.start("3:400:late"));
+        art.deliver(&ctx, "3:400:late".into(), image(400));
+        art.park();
+        assert_eq!(art.stats()["retainedBytes"], (200 * 200 + 400 * 400) * 4);
+        assert_eq!(art.cache.len(), 2);
+        assert!(art.get("3:old").is_none());
+        art.park();
+        assert_eq!(art.evictions, 1);
     }
 }
