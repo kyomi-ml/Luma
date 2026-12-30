@@ -279,6 +279,55 @@ async function check(browser, language) {
   assert.deepEqual(errors, [])
   await page.close()
 }
+// Deliver the wider cover observer first, as Chromium can do on a cold start.
+// The player cover is independent. Neighbours must wait for the viewport pass.
+async function checkCoverOrder(browser) {
+  const page = await browser.newPage({ viewport: { width: 1060, height: 768 }, serviceWorkers: 'block' })
+  const covers = []
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    if (url.origin !== origin || !url.pathname.startsWith('/covers/')) return serve(route)
+    covers.push(url.pathname.slice(8))
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>',
+    })
+  })
+  await page.routeWebSocket('**/*', socket => socket.close())
+  await page.addInitScript(bridge, 'en')
+  await page.addInitScript(() => {
+    const pending = []
+    let hold = true
+    window.releaseViewport = () => {
+      hold = false
+      pending.splice(0).forEach(run => run())
+    }
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(callback, options) {
+        super((entries, observer) => {
+          const cover = entries.some(entry => entry.target.matches('.cover') && entry.isIntersecting)
+          if (cover && options?.rootMargin) window.nearbyReady = true
+          if (cover && !options?.rootMargin && hold) pending.push(() => callback(entries, observer))
+          else callback(entries, observer)
+        }, options)
+      }
+    }
+  })
+  try {
+    await page.goto(origin)
+    await page.locator('footer .currentTrack img').waitFor()
+    await page.waitForFunction(() => window.nearbyReady)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.deepEqual([...new Set(covers)], ['player.svg'])
+    await page.evaluate(() => window.releaseViewport())
+    await page.locator('main .cover img').first().waitFor()
+    assert.ok(covers.some(name => name !== 'player.svg'))
+    console.log('PASS neighbourhood-first cover delivery waits for visible priorities')
+  } finally {
+    await page.close()
+  }
+}
+
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
@@ -286,6 +335,7 @@ const browser = await chromium.launch({
 })
 try {
   for (const language of ['ru', 'en']) await check(browser, language)
+  await checkCoverOrder(browser)
 } finally {
   await browser.close()
 }

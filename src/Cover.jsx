@@ -15,6 +15,9 @@ function observe(node, show) {
         const view = views.get(entry.target)
         if (!view) continue
         view[key] = entry.isIntersecting
+        // The wider observer may run first. Wait for the initial visibility
+        // pass before filling decode slots with offscreen neighbours.
+        if (view.visible === undefined) continue
         view.show(view.visible ? 'visible' : view.nearby ? 'near' : '')
       }
     }
