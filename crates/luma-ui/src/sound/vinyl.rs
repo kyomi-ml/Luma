@@ -1,7 +1,7 @@
 //! Native turntable. The platter reflections stay fixed. Only the label,
 //! stylus and hardware move, with a rigid arm linked to the playback clock.
 use super::*;
-use eframe::egui::epaint::{Mesh, Vertex};
+use eframe::egui::epaint::Mesh;
 use std::f32::consts::TAU;
 use std::sync::{Arc, Mutex};
 
@@ -111,25 +111,14 @@ fn arm_angle(elapsed: f64, duration: f64) -> f32 {
 }
 
 fn label_image(p: &Painter, id: TextureId, at: Pos2, radius: f32, angle: f32) {
-    let mut mesh = Mesh::with_texture(id);
-    let uv = pos2(0.5, 0.5);
-    mesh.vertices.push(Vertex {
-        pos: at,
-        uv,
-        color: Color32::WHITE,
-    });
-    for i in 0..=96 {
-        let a = TAU * (i as f32 / 96.);
-        mesh.vertices.push(Vertex {
-            pos: at + Vec2::angled(a) * radius,
-            uv: uv + Vec2::angled(a - angle) * 0.5,
-            color: Color32::WHITE,
-        });
-        if i > 0 {
-            mesh.add_triangle(0, i, i + 1);
-        }
-    }
-    p.add(mesh);
+    p.add(image_mesh(
+        id,
+        center(at, 2. * radius, 2. * radius),
+        radius,
+        Color32::WHITE,
+        angle,
+        p.pixels_per_point(),
+    ));
 }
 
 fn label_stamp(p: &Painter, c: Pos2, r: f32, angle: f32) {
@@ -171,7 +160,7 @@ fn platter(p: &Painter, c: Pos2, scale: f32, material: usize) {
     p.circle_stroke(c, 182. * scale, Stroke::new(scale, white(49)));
     p.circle_filled(c, 181. * scale, Color32::from_gray(16));
     if let Some(id) = surface(p.ctx(), material) {
-        p.image(id, disc, rect(0., 0., 1., 1.), Color32::WHITE);
+        crate::artwork::egui_image(p, id, disc, radius, Color32::WHITE);
     } else {
         p.circle_filled(c, radius, Color32::from_gray([19, 70, 173][material]));
         for i in 0..25 {

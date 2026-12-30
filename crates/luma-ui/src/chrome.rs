@@ -312,8 +312,13 @@ impl Luma {
                     width(ui.painter(), message, 13., false) + 44.,
                     36.,
                 );
-                ui.painter().rect_filled(r, 18., Color32::from_gray(31));
-                border(ui.painter(), r, 18., white(49));
+                paint_contour(
+                    ui.painter(),
+                    r,
+                    18.,
+                    [Color32::from_gray(31); 2],
+                    &[white(49)],
+                );
                 ui.put(
                     r,
                     Label::new(RichText::new(message).font(font(13., false)).color(WHITE))
@@ -336,8 +341,7 @@ impl Luma {
                     let w = (width(&p, msg, 14., false) + 40.).min(screen.width() - 42.);
                     let r = center(pos2(screen.center().x, lay.dock.top() - 34.), w, 41.);
                     shadow(&p, r, 20., 75);
-                    p.rect_filled(r, 20., Color32::from_gray(31));
-                    border(&p, r, 20., white(49));
+                    paint_contour(&p, r, 20., [Color32::from_gray(31); 2], &[white(49)]);
                     line(&p, r.shrink2(vec2(18., 0.)), msg, 14., false, WHITE);
                 }
             }
@@ -597,8 +601,15 @@ impl Luma {
             let p = ui.painter();
             let opacity = anim(ui.ctx(), id.with("sign"), over, 0.10);
             let d = 6. * scale;
-            p.circle_filled(at, d, colors[i]);
-            p.circle_stroke(at, d, Stroke::new(0.5_f32, black(60)));
+            // The traffic lights grow through fractional radii on pointer
+            // approach. A separate stroke would darken the AA fringe twice.
+            paint_contour(
+                p,
+                center(at, 2. * d, 2. * d),
+                d,
+                [colors[i]; 2],
+                &[black(30)],
+            );
             let color = black((opacity * 165.) as u8);
             let line = Stroke::new(1.13 * scale, color);
             let q = 2.55 * scale;
@@ -859,8 +870,7 @@ impl Luma {
                 rail.width() - 32.,
                 35.,
             );
-            ui.painter().rect_filled(search, 12., white(9));
-            border(ui.painter(), search, 12., white(30));
+            paint_contour(ui.painter(), search, 12., [white(9); 2], &[white(30)]);
             ui.put(
                 search.shrink2(vec2(12., 3.)),
                 TextEdit::singleline(&mut self.nav.search_settings)
@@ -898,7 +908,7 @@ impl Luma {
             let active = self.tab_index(prefs) == Some(i);
             let bright = anim(ui.ctx(), id.with("current"), active, 0.12);
             if !active && over > 0. && !self.motion.nav.dragging {
-                p.rect_filled(r, r.height() * 0.5, white((12. * over) as u8));
+                round_fill(&p, r, r.height() * 0.5, white((12. * over) as u8));
             }
             let x = if l.small {
                 r.center().x

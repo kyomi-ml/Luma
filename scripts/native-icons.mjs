@@ -1,39 +1,129 @@
-// Rebuild the native atlas only after upgrading Lucide or adding an icon.
-// Rendering pinned React components keeps optics and the upstream license
-// consistent across both renderers. No Chromium dependency at runtime.
+// Run on Windows after changing the Lucide set. Commit the generated geometry.
+// PowerShell 7/WPF and earcut are build-time tools only. No browser or bitmaps.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import * as icons from 'lucide-react'
-import { chromium } from 'playwright-core'
-import { readFile, readdir, writeFile, copyFile, mkdir } from 'node:fs/promises'
+import earcut, { deviation, flatten } from 'earcut'
+import { drawSignal } from '../src/brandMark.mjs'
 
-const requested = new Set(('ArrowRight ArrowDownUp BookOpen ChevronUp Folder CirclePlus Clock4 Compass Disc3 FileMusic Heart Headphones History List ListFilter ListMusic Lock LockOpen Maximize Menu MessageCircle Minimize2 Monitor Music Music2 PanelLeft PanelRight Pause Play Repeat RotateCw Save Search Settings Settings2 SlidersHorizontal SlidersVertical Smartphone Star Sun Timer UserRound Volume Volume1 Volume2 VolumeX X ZoomIn HeartFill PlayFill PauseFill SkipBackFill SkipForwardFill SquareFill').split(' '))
-for (const file of (await readdir('src')).filter(x => x.endsWith('.jsx'))) {
-  const jsx = await readFile('src/' + file, 'utf8')
-  for (const [, symbols] of jsx.matchAll(/import\s*\{([^}]+)\}\s*from .lucide-react./gs)) {
-    for (const name of symbols.split(',').map(s => s.trim().split(' ')[0]).filter(Boolean)) requested.add(name)
-  }
-}
-const names = [...requested].sort()
 const root = 'crates/luma-ui/assets/'
-await mkdir(root, { recursive: true })
-const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_BROWSERS_PATH ? undefined : 'chrome', headless: true, args: ['--disable-background-networking'] })
-try {
-  for (const size of [16, 24, 36, 64]) {
-    const cells = names.map(name => {
-      const icon = icons[name.replace(/Fill$/, '')]
-      if (!icon) throw Error(name)
-      return renderToStaticMarkup(createElement(icon, {
-        size, color: 'white', fill: name.endsWith('Fill') ? 'white' : 'none', strokeWidth: 1.85
-      }))
-    })
-    const page = await browser.newPage({ viewport: { width: size * 12, height: size * Math.ceil(names.length / 12) } })
-    await page.setContent('<style>body{display:grid;grid-template-columns:repeat(12,1fr);margin:0}</style>' + cells.join(''))
-    await page.screenshot({path: root + 'icons-' + size + '.png', omitBackground: true})
-    await page.close()
+const requested = (await readFile(root + 'icons.txt', 'utf8')).trim().split(/\s+/)
+assert.deepEqual(requested, [...new Set(requested)].sort())
+
+function lucide(name) {
+  const component = icons[name.replace(/Fill$/, '')]
+  assert(component, name)
+  const svg = renderToStaticMarkup(createElement(component, { strokeWidth: 1.85 }))
+  assert(svg.includes('viewBox="0 0 24 24"') && svg.includes('stroke-linecap="round"') && svg.includes('stroke-linejoin="round"'))
+  const nodes = []
+  for (const [, tag, props] of svg.replace(/^<svg [^>]+>/, '').matchAll(/<(\w+) ([^>]+)>/g)) {
+    const node = { tag }
+    for (const [, key, value] of props.matchAll(/([\w-]+)="([^"]*)"/g)) {
+      assert(/^(d|x|y|width|height|cx|cy|r|rx|ry|x1|x2|y1|y2)$/.test(key), name + ': ' + key)
+      node[key] = key === 'd' ? value : Number(value)
+    }
+    nodes.push(node)
   }
-  await writeFile(root + 'icons.txt', names.join('\n') + '\n')
-  await copyFile('node_modules/lucide-react/LICENSE', root + 'LICENSE-Lucide.txt')
-} finally {
-  await browser.close()
+  assert(nodes.length > 0, name)
+  return { name, width: 1.85, size: 24, fill: name.endsWith('Fill'), nodes }
 }
+
+function brand() {
+  let d = ''
+  const add = (op) => (...points) => { d += op + points.map(x => x.toFixed(1)).join(' ') }
+  drawSignal({ moveTo: add('M'), lineTo: add('L'), quadraticCurveTo: add('Q'), closePath: add('Z') })
+  return { name: 'LumaMark', width: 1.7, size: 256, fill: true, nodes: [{ tag: 'path', d }] }
+}
+
+const expanded = spawnSync('pwsh', ['-NoLogo', '-NoProfile', '-File', 'scripts/native-icon-outlines.ps1'], {
+  input: JSON.stringify([...requested.map(lucide), brand()]), encoding: 'utf8', windowsHide: true, maxBuffer: 8 << 20,
+})
+if (expanded.status !== 0) throw expanded.error ?? Error(expanded.stderr)
+
+// Signed area in screen coordinates. WPF orients outer rings clockwise,
+// making the same right-hand normal point out of the paint on a hole too.
+function area(path) {
+  let sum = 0, [a, b] = path.at(-1)
+  for (const [x, y] of path) {
+    sum += a * y - b * x
+    a = x
+    b = y
+  }
+  return sum / 2
+}
+
+function contains(ring, [x, y]) {
+  let inside = false, [a, b] = ring.at(-1)
+  for (const [c, d] of ring) {
+    if ((b > y) !== (d > y) && x < (a - c) * (y - d) / (b - d) + c) inside = !inside
+    a = c
+    b = d
+  }
+  return inside
+}
+
+function normal([a, b], [c, d]) {
+  const length = Math.hypot(c - a, d - b)
+  return [(d - b) / length, (a - c) / length]
+}
+
+function pack({ name, size, rings }) {
+  // 24 design units. Coordinates and normals use signed Q10 fixed point.
+  const paths = rings.map(raw => {
+    const ring = []
+    for (let i = 0; i < raw.length; i += 2) {
+      const [x, y] = raw.slice(i, i + 2).map(v => Math.round(v * 24576 / size))
+      if (ring.at(-1)?.[0] !== x || ring.at(-1)[1] !== y) ring.push([x, y])
+    }
+    if (ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1]) ring.pop()
+    return ring
+  }).filter(r => r.length >= 3 && Math.abs(area(r)) > 1)
+  const groups = paths.filter(r => area(r) > 0).sort((a, b) => area(a) - area(b)).map(r => [r])
+  for (const hole of paths.filter(r => area(r) < 0)) {
+    const group = groups.find(([outer]) => contains(outer, hole[0]))
+    assert(group, name + ': uncontained hole')
+    group.push(hole)
+  }
+  const points = [], indices = [], lengths = []
+  for (const group of groups) {
+    const { vertices, holes } = flatten(group)
+    const triangles = earcut(vertices, holes)
+    assert(deviation(vertices, holes, 2, triangles) < 0.0001, name + ': triangle area mismatch')
+    indices.push(...triangles.map(i => points.length + i))
+    for (const path of group) {
+      lengths.push(path.length)
+      path.forEach((point, i) => {
+        const a = normal(path.at(i - 1), point), b = normal(point, path[(i + 1) % path.length])
+        // A bounded miter prevents spikes on acute interior corners.
+        const nx = (a[0] + b[0]) / 2, ny = (a[1] + b[1]) / 2
+        const m = 1024 / Math.max(0.5, nx * nx + ny * ny)
+        points.push([...point, Math.round(nx * m), Math.round(ny * m)])
+      })
+    }
+  }
+  assert(points.length > 2 && points.length <= 65535 && indices.length > 0, name)
+  assert(points.flat().every(i => Number.isInteger(i) && Math.abs(i) < 32768), name)
+  return '    ("' + name + '", Icon {\n' +
+    '        points: &' + JSON.stringify(points) + ',\n' +
+    '        rings: &' + JSON.stringify(lengths) + ',\n' +
+    '        triangles: &' + JSON.stringify(indices) + ',\n    }),'
+}
+
+const all = JSON.parse(expanded.stdout).sort((a,b) => a.name < b.name ? -1 : 1)
+const generated = [
+  '// Generated by scripts/native-icons.mjs. See LICENSE-Lucide.txt.',
+  '#[rustfmt::skip]',
+  'static ICONS: &[(&str, Icon)] = &[',
+  ...all.map(pack),
+  '];\n',
+].join('\n')
+if (process.argv.includes('--check')) {
+  assert((await readFile(root + 'icons.rs', 'utf8')).replaceAll('\r', '') === generated, 'Run node scripts/native-icons.mjs')
+} else {
+  await writeFile(root + 'icons.rs', generated)
+  await copyFile('node_modules/lucide-react/LICENSE', root + 'LICENSE-Lucide.txt')
+}
+console.log(all.length + ' vector symbols verified')

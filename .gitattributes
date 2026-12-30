@@ -14,3 +14,4 @@ licenses/* -text
 *.mp4 binary
 *.mp3 binary
 *.gif binary
+crates/luma-ui/assets/icons.rs linguist-generated=true

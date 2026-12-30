@@ -28,20 +28,58 @@ pub(super) fn reduced() -> bool {
 }
 
 const EDGE: usize = 0x4c554d41;
+const TRAY_TIMER: usize = 0x4c554d54;
+const TRAY_WAKE: u32 = WM_APP + 0x154;
+
+// winit's Windows backend requests RDW_INTERNALPAINT. Windows drops those
+// requests for hidden windows, so the owner needs its own background wake.
+// Route it through winit's normal redraw handler on the UI thread, without
+// ever showing, minimizing or resizing the hidden window.
+pub(super) fn wake_tray(id: std::num::NonZeroIsize) {
+    // SAFETY: this is a payload-free message for the main window's subclass.
+    // A queued wake after a restore is ignored. No reference crosses threads.
+    unsafe { PostMessageW(id.get() as HWND, TRAY_WAKE, 0, 0) };
+}
+
 unsafe extern "system" fn edges(
     hwnd: HWND,
     msg: u32,
     wp: WPARAM,
     lp: LPARAM,
     _: usize,
-    _: usize,
+    tray: usize,
 ) -> LRESULT {
     super::appearance::input_message(msg);
     // SAFETY: this subclass is installed for the lifetime of the given top
     // level HWND. All calls are synchronous on its own message loop.
     unsafe {
         if msg == WM_NCDESTROY {
+            if tray != 0 {
+                KillTimer(hwnd, TRAY_TIMER);
+            }
             RemoveWindowSubclass(hwnd, Some(edges), EDGE);
+        }
+        if msg == TRAY_WAKE || (msg == WM_TIMER && wp == TRAY_TIMER) {
+            return if tray != 0 {
+                DefSubclassProc(hwnd, WM_PAINT, 0, 0)
+            } else {
+                0
+            };
+        }
+        if tray != 0 {
+            if msg == WM_NCHITTEST {
+                return HTTRANSPARENT as LRESULT;
+            }
+            if msg == WM_WINDOWPOSCHANGING && lp != 0 {
+                // eframe shows every window after its first frame, even on a
+                // hidden startup. Windows supplies a writable WINDOWPOS here.
+                (*(lp as *mut WINDOWPOS)).flags &= !SWP_SHOWWINDOW;
+            }
+            if msg == WM_STYLECHANGING && wp as i32 == GWL_STYLE && lp != 0 {
+                // winit also reapplies the visible style after ShowWindow.
+                // The STYLESTRUCT is writable only during this callback.
+                (*(lp as *mut STYLESTRUCT)).styleNew &= !WS_VISIBLE;
+            }
         }
         if msg == WM_NCHITTEST && IsZoomed(hwnd) == 0 && GetPropW(hwnd, FULL.as_ptr()).is_null() {
             let mut r = RECT::default();
@@ -80,13 +118,12 @@ pub struct Window {
     pub hwnd: HWND,
     pub placement: Placement,
     pub fullscreen: bool,
-    pub hidden: bool,
+    tray_interval: Option<u32>,
     pending_exit: bool,
     transitions: Option<bool>,
     zoomed: bool,
     restore_normal: bool,
     saved_placement: Option<WINDOWPLACEMENT>,
-    previous_style: Option<isize>,
 }
 fn attribute(hwnd: HWND, key: i32, value: i32) {
     // SAFETY: both attributes below use a four-byte value copied by DWM.
@@ -97,22 +134,33 @@ impl Window {
         // SAFETY: on the UI thread, no application data is retained in the subclass.
         unsafe { SetWindowSubclass(hwnd, Some(edges), EDGE, 0) };
         attribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, 2);
-        Self {
+        let mut window = Self {
             hwnd,
             placement: Placement::new(hwnd, dir),
             fullscreen: false,
-            hidden,
+            tray_interval: None,
             pending_exit: false,
             transitions: None,
             zoomed: false,
             restore_normal: false,
             saved_placement: None,
-            previous_style: None,
+        };
+        if hidden {
+            window.hide_to_tray();
         }
+        window
+    }
+    pub fn in_tray(&self) -> bool {
+        self.tray_interval.is_some()
     }
     pub fn visible(&self) -> bool {
         // SAFETY: the owner holds the window throughout the eframe callback.
-        !self.hidden && unsafe { IsIconic(self.hwnd) == 0 && IsWindowVisible(self.hwnd) != 0 }
+        !self.in_tray() && unsafe { IsIconic(self.hwnd) == 0 && IsWindowVisible(self.hwnd) != 0 }
+    }
+    #[cfg(feature = "qa")]
+    pub fn measured_visible(&self) -> bool {
+        // SAFETY: query the actual HWND, independent of application flags.
+        unsafe { IsWindowVisible(self.hwnd) != 0 }
     }
     pub fn maximized(&self) -> bool {
         // SAFETY: query this active native window.
@@ -125,34 +173,52 @@ impl Window {
         unsafe { GetWindowRect(self.hwnd, &mut r) };
         [r.left, r.top, r.right, r.bottom]
     }
-    // A hidden HWND stops receiving redraws on Windows. Use a taskbar-less
-    // iconic window instead, so the UI owner continues consuming audio events.
-    fn set_tray(&mut self, hidden: bool) {
-        // SAFETY: style and visibility are changed synchronously on the native
-        // window thread. Keep an exact copy to restore winit-specific bits.
+    fn hide_to_tray(&mut self) -> bool {
+        if self.tray_interval.is_some() {
+            return true;
+        }
+        // SAFETY: all calls run on the HWND owner. Updating the same subclass
+        // ID changes only its integer reference value. Arm the timer first so
+        // failure cannot strand an invisible player with no control channel.
         unsafe {
-            if hidden && self.previous_style.is_none() {
-                let old = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-                self.previous_style = Some(old);
-                ShowWindow(self.hwnd, SW_HIDE);
-                SetWindowLongPtrW(
-                    self.hwnd,
-                    GWL_EXSTYLE,
-                    (old | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize),
-                );
-                ShowWindow(self.hwnd, SW_SHOWMINNOACTIVE);
-            } else if !hidden && let Some(old) = self.previous_style.take() {
-                ShowWindow(self.hwnd, SW_HIDE);
-                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, old);
-                ShowWindow(self.hwnd, SW_RESTORE);
+            if SetTimer(self.hwnd, TRAY_TIMER, 125, None) == 0 {
+                return false;
+            }
+            if SetWindowSubclass(self.hwnd, Some(edges), EDGE, 1) == 0 {
+                KillTimer(self.hwnd, TRAY_TIMER);
+                return false;
+            }
+            self.tray_interval = Some(125);
+            ShowWindow(self.hwnd, SW_HIDE);
+        }
+        true
+    }
+    pub fn background_timer(&mut self, playing: bool) -> bool {
+        let Some(old) = self.tray_interval else {
+            return false;
+        };
+        let interval = if playing { 125 } else { 600 };
+        // SAFETY: replace only our own timer. Never reset an unchanged timer
+        // on a wake, or frequent hotkeys could starve background playback.
+        if old != interval && unsafe { SetTimer(self.hwnd, TRAY_TIMER, interval, None) } != 0 {
+            self.tray_interval = Some(interval);
+        }
+        true
+    }
+    fn leave_tray(&mut self) -> bool {
+        if self.tray_interval.take().is_none() {
+            return false;
+        }
+        // SAFETY: the same thread that installed the timer and subclass.
+        unsafe {
+            KillTimer(self.hwnd, TRAY_TIMER);
+            if SetWindowSubclass(self.hwnd, Some(edges), EDGE, 0) == 0 {
+                RemoveWindowSubclass(self.hwnd, Some(edges), EDGE);
             }
         }
-        self.hidden = hidden;
+        true
     }
     pub fn tick(&mut self, ctx: &Context, closing: bool) {
-        if self.hidden && self.previous_style.is_none() {
-            self.set_tray(true);
-        }
         if self.visible() {
             // Winit snapshots WINDOWPLACEMENT after it has started changing
             // window styles. Some drivers report the monitor as the restore
@@ -186,7 +252,11 @@ impl Window {
             self.transitions = Some(animate);
         }
         if op == "show" {
-            self.set_tray(false);
+            if self.leave_tray() {
+                // SAFETY: show our HWND on its owner thread. Preserve the
+                // normal/maximized placement without an extra SW_RESTORE.
+                unsafe { ShowWindow(self.hwnd, SW_SHOW) };
+            }
             send(Cmd::Visible(true));
             send(Cmd::Minimized(false));
             send(Cmd::Focus);
@@ -194,6 +264,9 @@ impl Window {
             return;
         }
         if !self.visible() {
+            if op == "tray" && self.hide_to_tray() {
+                send(Cmd::Visible(false));
+            }
             self.pending_exit |= op == "exitFullscreen";
             return;
         }
@@ -203,7 +276,13 @@ impl Window {
         self.pending_exit = false;
         match op {
             "min" => send(Cmd::Minimized(true)),
-            "tray" => self.set_tray(true),
+            "tray" => {
+                if self.hide_to_tray() {
+                    send(Cmd::Visible(false));
+                } else {
+                    send(Cmd::Minimized(true));
+                }
+            }
             "max" if !self.fullscreen => send(Cmd::Maximized(!self.maximized())),
             "toggleFullscreen" | "fullscreen" | "max" | "exitFullscreen" => {
                 let enter = op == "fullscreen" || (op == "toggleFullscreen" && !self.fullscreen);
@@ -247,5 +326,78 @@ impl Window {
             _ => {}
         }
         ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ptr::{null, null_mut};
+
+    // A window procedure below our subclass stands in for winit. Only a
+    // forwarded redraw can return this value. No rendering, focus or user
+    // interaction is involved.
+    unsafe extern "system" fn probe(
+        hwnd: HWND,
+        msg: u32,
+        wp: WPARAM,
+        lp: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        if msg == WM_PAINT {
+            return 42;
+        }
+        // SAFETY: forward the same parameters synchronously on the owner.
+        unsafe { DefSubclassProc(hwnd, msg, wp, lp) }
+    }
+
+    #[test]
+    fn tray_is_not_an_iconic_tool_window_and_wakes_only_while_hidden() {
+        // SAFETY: own a temporary, never-shown stock window on this test
+        // thread. Callback refdata is integral and all sends are synchronous.
+        unsafe {
+            let hwnd = CreateWindowExW(
+                0,
+                windows_sys::w!("STATIC"),
+                null(),
+                WS_POPUP,
+                0,
+                0,
+                800,
+                600,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null(),
+            );
+            assert!(!hwnd.is_null());
+            assert_ne!(SetWindowSubclass(hwnd, Some(probe), 1, 0), 0);
+            let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let mut window = Window::new(hwnd, &root.join("v5"), true);
+            for _ in 0..2 {
+                assert!(window.hide_to_tray());
+                assert!(window.in_tray() && !window.visible());
+                assert_eq!(IsWindowVisible(hwnd), 0);
+                assert_eq!(IsIconic(hwnd), 0);
+                assert_eq!(GetWindowLongPtrW(hwnd, GWL_EXSTYLE), style);
+                assert_eq!(
+                    SendMessageW(hwnd, WM_NCHITTEST, 0, 0),
+                    HTTRANSPARENT as LRESULT
+                );
+                assert!(window.background_timer(false));
+                assert_eq!(SendMessageW(hwnd, TRAY_WAKE, 0, 0), 42);
+                assert!(window.background_timer(true));
+                assert_eq!(SendMessageW(hwnd, WM_TIMER, TRAY_TIMER, 0), 42);
+                assert!(window.leave_tray());
+                assert!(!window.leave_tray());
+                assert!(!window.background_timer(true));
+                assert_eq!(SendMessageW(hwnd, TRAY_WAKE, 0, 0), 0);
+                assert_eq!(SendMessageW(hwnd, WM_TIMER, TRAY_TIMER, 0), 0);
+            }
+            RemoveWindowSubclass(hwnd, Some(probe), 1);
+            assert_ne!(DestroyWindow(hwnd), 0);
+        }
     }
 }

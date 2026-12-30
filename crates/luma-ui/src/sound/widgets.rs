@@ -59,22 +59,17 @@ pub(crate) fn body(ui: &mut Ui, id: &str, label: &str, show: impl FnOnce(&mut Ui
     let hover = anim(ui.ctx(), answer.id.with("over"), answer.hovered(), 0.14);
     let amount = anim(ui.ctx(), answer.id.with("open"), enabled, 0.18);
     let p = ui.painter();
-    gradient(
+    let rim = if answer.has_focus() && !answer.hovered() {
+        WHITE
+    } else {
+        white(19)
+    };
+    paint_contour(
         p,
         r,
         14.,
-        white((18. + hover * 8. + amount * 4.) as u8),
-        white(8),
-    );
-    border(
-        p,
-        r,
-        14.,
-        if answer.has_focus() && !answer.hovered() {
-            WHITE
-        } else {
-            white(19)
-        },
+        [white((18. + hover * 8. + amount * 4.) as u8), white(8)],
+        &[rim],
     );
     let title = rect(r.left() + 14., r.top(), r.width() - 47., r.height());
     line(p, title, tr(label), 13., true, WHITE);
@@ -113,7 +108,7 @@ fn field(ui: &mut Ui, title: &str, desired: f32) -> Rect {
     let h = if stack { galley.size().y + 57. } else { 50. };
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(r, 14., white(10));
+    round_fill(p, r, 14., white(10));
     let y = if stack {
         r.top() + 9.
     } else {
@@ -145,29 +140,14 @@ pub(super) fn toggle(ui: &mut Ui, id: &str, title: &str, current: bool) -> bool 
     let t = anim(ui.ctx(), response.id.with("on"), next, 0.17);
     let over = anim(ui.ctx(), response.id.with("over"), response.hovered(), 0.14);
     let p = ui.painter();
-    p.rect_filled(r, 14., white((10. + over * 4.) as u8));
+    round_fill(p, r, 14., white((10. + over * 4.) as u8));
     p.galley(
         r.left_center() + vec2(14., -galley.size().y / 2.),
         galley,
         WHITE,
     );
     let switch = center(r.right_center() - vec2(34., 0.), 43., 24.);
-    p.rect_filled(switch, 12., white((32. + t * 180.) as u8));
-    border(
-        p,
-        switch,
-        12.,
-        if response.has_focus() && !response.hovered() {
-            WHITE
-        } else {
-            white(38)
-        },
-    );
-    p.circle_filled(
-        switch.left_center() + vec2(12. + t * 19., 0.),
-        9.3,
-        WHITE.lerp_to_gamma(INK, t),
-    );
+    toggle_shape(p, switch, t, response.has_focus() && !response.hovered());
     response.on_hover_cursor(CursorIcon::PointingHand);
     next != current
 }
@@ -414,7 +394,8 @@ fn choice_inner<'a>(
                         row.hovered() || row.has_focus(),
                         0.1,
                     );
-                    p.rect_filled(
+                    round_fill(
+                        p,
                         r,
                         10.,
                         white((if marked { 22. } else { 0. } + hover * 18.) as u8),

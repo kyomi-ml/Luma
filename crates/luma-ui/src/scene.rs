@@ -261,7 +261,7 @@ impl egui_wgpu::CallbackTrait for Callback {
         &self,
         _: &wgpu::Device,
         queue: &wgpu::Queue,
-        _: &egui_wgpu::ScreenDescriptor,
+        screen: &egui_wgpu::ScreenDescriptor,
         _: &mut wgpu::CommandEncoder,
         _: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
@@ -271,6 +271,9 @@ impl egui_wgpu::CallbackTrait for Callback {
             &self.programs.window
         };
         let mut scene = self.scene;
+        // Use the DPI of this render pass, including the first frame after a
+        // monitor transition. The vector contours use the same physical pixel.
+        scene.viewport[3] = screen.pixels_per_point;
         if let Some(rect) = self.menu.as_ref().and_then(|slot| slot.get()) {
             scene.menu = *rect;
         }

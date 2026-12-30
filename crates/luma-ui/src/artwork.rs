@@ -22,7 +22,6 @@ pub(super) struct Artwork {
     pending: HashSet<String>,
     failed: HashMap<String, Instant>,
     pixels: usize,
-    logo: Option<TextureHandle>,
     evictions: u64,
     failures: u64,
     cancellations: u64,
@@ -178,23 +177,8 @@ impl Luma {
             egui_image(p, id, r, corner, Color32::WHITE);
         } else {
             gradient(p, r, corner, Color32::from_gray(68), Color32::from_gray(14));
-            // The common empty-art tile is also used for full-screen sleeves.
-            // Draw the mark at its final scale instead of stretching a 36px atlas.
             let d = (r.width().min(r.height()) * 0.43).min(95.);
-            if d >= 20. {
-                let c = r.center();
-                let stroke = Stroke::new((d * 0.052).clamp(1.35, 3.8), white(149));
-                p.circle_stroke(c, d * 0.41, stroke);
-                p.circle_stroke(c, d * 0.078, stroke);
-                for a in [0.19_f32, std::f32::consts::PI + 0.19] {
-                    let arc = (0..=17)
-                        .map(|i| c + Vec2::angled(a + i as f32 * 0.068) * d * 0.255)
-                        .collect();
-                    p.add(Shape::line(arc, stroke));
-                }
-            } else {
-                icon(p, "Disc3", r.center(), d, white(135));
-            }
+            icon(p, "Disc3", r.center(), d, white(135));
         }
         border(p, r, corner, white(26));
     }
@@ -204,27 +188,19 @@ impl Luma {
             self.cover_path(p, r, &avatar, r.width() * 0.5);
             return;
         }
-        let logo = self.art.logo.get_or_insert_with(|| {
-            let image = image::load_from_memory(include_bytes!("../../../public/icon.png"))
-                .unwrap()
-                .thumbnail(128, 128)
-                .to_rgba8();
-            p.ctx().load_texture(
-                "Luma",
-                ColorImage::from_rgba_unmultiplied(
-                    [image.width() as usize, image.height() as usize],
-                    image.as_raw(),
-                ),
-                TextureOptions::LINEAR,
-            )
-        });
-        gradient(p, r, r.width() * 0.5, gray(117, 150), gray(8, 184));
-        egui_image(p, logo.id(), r.shrink(1.), r.width() * 0.5, WHITE);
-        border(p, r, r.width() * 0.5, white(39));
+        p.add(surface_mesh(
+            r,
+            r.width() * 0.5,
+            [gray(78, 244), gray(8, 245)],
+            &[white(39)],
+            p.pixels_per_point(),
+        ));
+        icon(p, "LumaMark", r.center(), r.width() - 2., WHITE);
     }
 }
 
 pub fn egui_image(p: &Painter, id: TextureId, r: Rect, corner: f32, tint: Color32) {
-    let shape = epaint::RectShape::filled(r, corner, tint).with_texture(id, rect(0., 0., 1., 1.));
-    p.add(shape);
+    if r.is_positive() && p.clip_rect().intersects(r) {
+        p.add(image_mesh(id, r, corner, tint, 0., p.pixels_per_point()));
+    }
 }

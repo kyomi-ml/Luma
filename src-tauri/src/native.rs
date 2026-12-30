@@ -77,9 +77,14 @@ impl Dispatch {
     fn done(&self, id: u64, answer: Reply) {
         self.ui(Event::Result(id, answer))
     }
-    fn notifier(&self) -> luma_runtime::Notify {
+    fn notifier(&self, window: std::num::NonZeroIsize) -> luma_runtime::Notify {
         let sender = self.clone();
-        Arc::new(move |topic, value| sender.ui(Event::Notify(topic.into(), value)))
+        Arc::new(move |topic, value| {
+            sender.ui(Event::Notify(topic.into(), value));
+            if matches!(topic, "reveal" | "control" | "key" | "exit" | "tray-like") {
+                window::wake_tray(window);
+            }
+        })
     }
 }
 struct Host {
@@ -110,7 +115,7 @@ impl Host {
         let hwnd = handle.hwnd.get() as *mut std::ffi::c_void;
         let (sender, events) = mpsc::channel();
         let channel = Dispatch(sender, cc.egui_ctx.clone());
-        let notify = channel.notifier();
+        let notify = channel.notifier(handle.hwnd);
         let shell = shell::Shell::new(notify.clone());
         let hidden = shell.ready() && startup::hidden();
         let window = window::Window::new(hwnd, &profile, hidden);
@@ -150,10 +155,8 @@ impl Host {
                 dispatch.done(id, answer);
             }
         });
-        if !hidden {
-            cc.egui_ctx
-                .send_viewport_cmd(ViewportCommand::Visible(true));
-        }
+        cc.egui_ctx
+            .send_viewport_cmd(ViewportCommand::Visible(!window.in_tray()));
         #[cfg(feature = "qa")]
         qa::memory("services");
         let app = Luma::new(cc);
@@ -430,8 +433,9 @@ impl eframe::App for Host {
         if self.qa.frames <= 3 {
             qa::memory("post-frame");
         }
-        if !self.exiting {
-            let interval = if self.app.playback_active() {
+        let playing = self.app.playback_active();
+        if !self.exiting && !self.window.background_timer(playing) {
+            let interval = if playing {
                 if visible && self.app.animations() {
                     32
                 } else {

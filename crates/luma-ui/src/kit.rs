@@ -1,15 +1,11 @@
 //! Shared paint and interaction primitives. Geometry is specified in logical
 //! points so native Windows scaling applies to text, focus and hit regions alike.
-use eframe::egui::{
-    self,
-    epaint::{Mesh, Vertex, WHITE_UV},
-    *,
-};
-use eframe::emath::GuiRounding;
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-};
+mod contour;
+mod icons;
+pub(crate) use contour::{image_mesh, surface_mesh};
+use eframe::egui::{self, *};
+pub use icons::icon;
+use std::{cell::Cell, collections::HashMap};
 
 pub const WHITE: Color32 = Color32::from_gray(247);
 pub const MUTED: Color32 = Color32::from_gray(188);
@@ -37,7 +33,6 @@ thread_local! {
     static ENGLISH:Cell<bool>=const{Cell::new(false)};
     static ANIMATE:Cell<bool>=const{Cell::new(true)};
     static SOLID:Cell<bool>=const{Cell::new(false)};
-    static ART:RefCell<Option<Atlas>>=const{RefCell::new(None)};
 }
 pub fn appearance(english: bool, motion: bool, solid: bool) {
     ENGLISH.set(english);
@@ -60,81 +55,6 @@ pub fn motion() -> bool {
     ANIMATE.get()
 }
 
-struct Atlas {
-    textures: [Option<TextureHandle>; 4],
-    cells: HashMap<&'static str, Rect>,
-}
-fn image_data(raw: &[u8]) -> ColorImage {
-    let image = image::load_from_memory(raw)
-        .expect("packaged PNG")
-        .to_rgba8();
-    ColorImage::from_rgba_unmultiplied(
-        [image.width() as usize, image.height() as usize],
-        image.as_raw(),
-    )
-}
-const ICONS: [(u32, &[u8]); 4] = [
-    (16, include_bytes!("../assets/icons-16.png")),
-    (24, include_bytes!("../assets/icons-24.png")),
-    (36, include_bytes!("../assets/icons-36.png")),
-    (64, include_bytes!("../assets/icons-64.png")),
-];
-
-fn load_icons() -> Atlas {
-    let text = include_str!("../assets/icons.txt");
-    let rows = text.lines().count().div_ceil(12) as f32;
-    Atlas {
-        textures: Default::default(),
-        cells: text
-            .lines()
-            .enumerate()
-            .map(|(i, name)| {
-                (
-                    name,
-                    rect(
-                        (i % 12) as f32 / 12.,
-                        (i / 12) as f32 / rows,
-                        1. / 12.,
-                        1. / rows,
-                    ),
-                )
-            })
-            .collect(),
-    }
-}
-// Rounding opposite edges independently can distort a circle by one pixel
-// when the window moves between monitors with different DPI settings.
-fn icon_bounds(at: Pos2, d: f32, scale: f32) -> (Rect, usize) {
-    let px = (d * scale).round().max(1.);
-    let side = px / scale;
-    let min = center(at, side, side).min.round_to_pixels(scale);
-    let slot = ICONS
-        .iter()
-        .position(|(size, _)| *size as f32 >= px)
-        .unwrap_or(ICONS.len() - 1);
-    (Rect::from_min_size(min, Vec2::splat(side)), slot)
-}
-
-pub fn icon(p: &Painter, name: &str, at: Pos2, d: f32, color: Color32) {
-    if name.is_empty() || d <= 0. || !p.clip_rect().intersects(center(at, d, d)) {
-        return;
-    }
-    ART.with_borrow_mut(|atlas| {
-        let atlas = atlas.get_or_insert_with(load_icons);
-        let (dest, slot) = icon_bounds(at, d, p.pixels_per_point());
-        let texture = atlas.textures[slot].get_or_insert_with(|| {
-            let (size, raw) = ICONS[slot];
-            p.ctx().load_texture(
-                format!("Lucide {size}"),
-                image_data(raw),
-                TextureOptions::LINEAR,
-            )
-        });
-        let uv = atlas.cells.get(name).unwrap_or(&atlas.cells["Music"]);
-        p.image(texture.id(), dest, *uv, color);
-    });
-}
-
 pub fn font(size: f32, bold: bool) -> FontId {
     let family = if bold {
         FontFamily::Name("strong".into())
@@ -144,6 +64,12 @@ pub fn font(size: f32, bold: bool) -> FontId {
     FontId::new(size, family)
 }
 pub fn configure(ctx: &Context) {
+    // Default epaint substitutes small discs from the font bitmap and rounds
+    // rectangles independently. Preserve subpixel positions while animating.
+    ctx.tessellation_options_mut(|options| {
+        options.prerasterized_discs = false;
+        options.round_rects_to_pixels = false;
+    });
     let mut fonts = FontDefinitions::default();
     let dir = std::env::var_os("SystemRoot")
         .map(std::path::PathBuf::from)
@@ -172,7 +98,6 @@ pub fn configure(ctx: &Context) {
         .families
         .insert(FontFamily::Name("strong".into()), strong);
     ctx.set_fonts(fonts);
-    ART.with_borrow_mut(|v| *v = Some(load_icons()));
     let mut style = (*ctx.style()).clone();
     style.visuals = Visuals::dark();
     let visuals = &mut style.visuals;
@@ -275,135 +200,73 @@ pub fn shadow(p: &Painter, r: Rect, radius: f32, alpha: u8) {
     );
 }
 
-/// The perimeter carries a one-physical-pixel coverage ramp. A bare triangle
-/// fan has aliased edges even when egui's standard widgets are antialiased.
-pub(crate) fn gradient_mesh(
-    r: Rect,
-    radius: f32,
-    top: Color32,
-    bottom: Color32,
-    scale: f32,
-) -> Mesh {
-    let d = radius.clamp(0., r.width().min(r.height()) * 0.5);
-    let mut mesh = Mesh::default();
-    let mut point = |at: Pos2, transparent: bool| {
-        let t = ((at.y - r.top()) / r.height() * 0.79 + (at.x - r.left()) / r.width() * 0.21)
-            .clamp(0., 1.);
-        let color = if transparent {
-            Color32::TRANSPARENT
-        } else {
-            top.lerp_to_gamma(bottom, t)
-        };
-        mesh.vertices.push(Vertex {
-            pos: at,
-            uv: WHITE_UV,
-            color,
-        });
-    };
-    if d < 0.5 {
-        for p in [
-            r.left_top(),
-            r.right_top(),
-            r.right_bottom(),
-            r.left_bottom(),
-        ] {
-            point(p, false);
-        }
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(2, 3, 0);
-        return mesh;
-    }
-    let half = (0.5 / scale.max(0.5)).min(d);
-    let steps = ((d * scale * 3.).sqrt().ceil() as u32).clamp(5, 32);
-    let n = 4 * (steps + 1);
-    let inner = r.shrink(d);
-    point(r.center(), false);
-    for (i, c) in [
-        inner.right_bottom(),
-        inner.left_bottom(),
-        inner.left_top(),
-        inner.right_top(),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        for j in 0..=steps {
-            let normal =
-                Vec2::angled((i as f32 + j as f32 / steps as f32) * std::f32::consts::FRAC_PI_2);
-            point(c + normal * (d - half), false);
-            point(c + normal * (d + half), true);
-        }
-    }
-    for k in 0..n {
-        let a = 1 + k * 2;
-        let b = 1 + ((k + 1) % n) * 2;
-        mesh.add_triangle(0, a, b);
-        mesh.add_triangle(a, a + 1, b);
-        mesh.add_triangle(b, a + 1, b + 1);
-    }
-    mesh
-}
 pub fn gradient(p: &Painter, r: Rect, radius: f32, top: Color32, bottom: Color32) {
-    if r.is_positive() && p.clip_rect().intersects(r) {
-        p.add(gradient_mesh(
-            r,
-            radius,
-            top,
-            bottom,
-            p.ctx().pixels_per_point(),
-        ));
+    paint_contour(p, r, radius, [top, bottom], &[]);
+}
+pub(crate) fn round_fill(p: &Painter, r: Rect, radius: f32, color: Color32) {
+    if color != Color32::TRANSPARENT {
+        paint_contour(p, r, radius, [color; 2], &[]);
     }
 }
 pub(crate) fn action_radius(r: Rect) -> f32 {
     (r.height().min(r.width()) * 0.5).min(16.)
 }
 pub fn border(p: &Painter, r: Rect, radius: f32, color: Color32) {
-    p.rect_stroke(r, radius, Stroke::new(1.0_f32, color), StrokeKind::Inside);
+    paint_contour(p, r, radius, [Color32::TRANSPARENT; 2], &[color]);
+}
+pub(crate) fn paint_contour(
+    p: &Painter,
+    r: Rect,
+    radius: f32,
+    fill: [Color32; 2],
+    rims: &[Color32],
+) {
+    if r.is_positive() && p.clip_rect().intersects(r) {
+        p.add(surface_mesh(r, radius, fill, rims, p.pixels_per_point()));
+    }
 }
 pub fn panel(p: &Painter, r: Rect, radius: f32) {
-    if !p.clip_rect().intersects(r) {
+    if !r.is_positive() || !p.clip_rect().intersects(r) {
         return;
     }
     shadow(p, r, radius, 38);
-    if SOLID.get() {
-        p.rect_filled(r, radius, Color32::from_gray(23));
+    let fill = if solid() {
+        [Color32::from_gray(23); 2]
     } else {
-        gradient(p, r, radius, gray(44, 121), gray(10, 98));
-    }
-    border(p, r, radius, white(31));
-    border(p, r.shrink(1.), radius - 1., white(8));
+        [gray(44, 121), gray(10, 98)]
+    };
+    paint_contour(p, r, radius, fill, &[white(31), white(8)]);
 }
 pub fn glass(p: &Painter, r: Rect, radius: f32, hover: f32, primary: bool) {
-    if !p.clip_rect().intersects(r) {
+    if !r.is_positive() || !p.clip_rect().intersects(r) {
         return;
     }
-    if primary {
+    let (fill, rims) = if primary {
         shadow(p, r, radius, 60);
         let lift = (hover * 13.) as u8;
-        gradient(
-            p,
-            r,
-            radius,
-            Color32::from_gray(241 + lift),
-            Color32::from_gray(209 + lift),
-        );
-        border(p, r, radius, black(84));
-        border(p, r.shrink(1.), radius - 1., white(225));
+        (
+            [
+                Color32::from_gray(241 + lift),
+                Color32::from_gray(209 + lift),
+            ],
+            [black(84), white(225)],
+        )
     } else {
         shadow(p, r, radius, 35);
-        if SOLID.get() {
-            p.rect_filled(r, radius, Color32::from_gray(34));
-        }
-        gradient(
-            p,
-            r,
-            radius,
-            gray(74, 108 + (hover * 60.) as u8),
-            gray(18, 92),
-        );
-        border(p, r, radius, white(44 + (hover * 21.) as u8));
-        border(p, r.shrink(1.), radius - 1., white(9));
-    }
+        let base = if solid() {
+            Color32::from_gray(34)
+        } else {
+            Color32::TRANSPARENT
+        };
+        (
+            [
+                base.blend(gray(74, 108 + (hover * 60.) as u8)),
+                base.blend(gray(18, 92)),
+            ],
+            [white(44 + (hover * 21.) as u8), white(9)],
+        )
+    };
+    paint_contour(p, r, radius, fill, &rims);
 }
 pub fn lens(p: &Painter, r: Rect) {
     if !r.is_positive() {
@@ -411,9 +274,13 @@ pub fn lens(p: &Painter, r: Rect) {
     }
     let radius = r.height() * 0.5;
     shadow(p, r, radius, 51);
-    gradient(p, r, radius, white(57), white(33));
-    border(p, r, radius, white(48));
-    border(p, r.shrink(1.), radius - 1., white(10));
+    paint_contour(
+        p,
+        r,
+        radius,
+        [white(57), white(33)],
+        &[white(48), white(10)],
+    );
     let highlight = p.with_clip_rect(p.clip_rect().intersect(rect(
         r.left() + 6.,
         r.top(),
@@ -519,7 +386,7 @@ pub fn tool(ui: &mut Ui, r: Rect, id: Id, symbol: &str, tip: &str, selected: boo
     let shade = ((if selected { 24. } else { 0. }) + 22. * over + 12. * pressed) as u8;
     let p = ui.painter();
     if shade > 0 {
-        p.rect_filled(r, 11., white(shade));
+        round_fill(p, r, 11., white(shade));
     }
     icon(
         p,
@@ -570,6 +437,13 @@ pub fn split(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
             });
         });
 }
+pub(crate) fn toggle_shape(p: &Painter, r: Rect, t: f32, focus: bool) {
+    let edge = if focus { WHITE } else { white(38) };
+    paint_contour(p, r, 12., [white(32 + (t * 180.) as u8); 2], &[edge]);
+    let at = r.left_center() + vec2(12. + t * 19., 0.);
+    let color = WHITE.lerp_to_gamma(INK, t);
+    round_fill(p, center(at, 18.6, 18.6), 9.3, color);
+}
 pub fn check(ui: &mut Ui, name: &str, value: &mut bool) -> bool {
     let mut clicked = false;
     ui.push_id(name, |ui| {
@@ -583,21 +457,7 @@ pub fn check(ui: &mut Ui, name: &str, value: &mut bool) -> bool {
                 WidgetInfo::selected(WidgetType::Checkbox, response.enabled(), *value, tr(name))
             });
             let t = anim(ui.ctx(), response.id, *value, 0.17);
-            ui.painter()
-                .rect_filled(r, 12., white(32 + (t * 180.) as u8));
-            border(
-                ui.painter(),
-                r,
-                12.,
-                if response.has_focus() {
-                    WHITE
-                } else {
-                    white(38)
-                },
-            );
-            let center = pos2(r.left() + 12. + t * 19., r.center().y);
-            ui.painter()
-                .circle_filled(center, 9.3, WHITE.lerp_to_gamma(INK, t));
+            toggle_shape(ui.painter(), r, t, response.has_focus());
             response.on_hover_cursor(CursorIcon::PointingHand);
         })
     });
@@ -605,28 +465,8 @@ pub fn check(ui: &mut Ui, name: &str, value: &mut bool) -> bool {
 }
 #[cfg(test)]
 mod fade_tests {
+    use super::contour::gradient_mesh;
     use super::*;
-    #[test]
-    fn polish_icons_use_square_physical_pixels_and_a_matching_source() {
-        let atlas = load_icons();
-        for (size, raw) in ICONS {
-            let image = image_data(raw);
-            assert_eq!(image.width(), size as usize * 12);
-            assert_eq!(
-                image.height(),
-                size as usize * atlas.cells.len().div_ceil(12)
-            );
-        }
-        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25, 3.] {
-            for d in [15., 16., 17.5, 18., 20., 21.] {
-                let (r, index) = icon_bounds(pos2(101.23, 452.71), d, scale);
-                assert!((r.width() - r.height()).abs() < 0.001);
-                assert!((r.width() * scale - (d * scale).round()).abs() < 0.001);
-                assert!(ICONS[index].0 as f32 >= (d * scale).round());
-            }
-        }
-        assert!(atlas.cells.contains_key("Folder") && atlas.cells.contains_key("ChevronUp"));
-    }
     #[test]
     fn polish_action_edges_keep_one_physical_pixel_at_every_scale() {
         for scale in [1., 1.25, 1.5, 2., 3.] {
@@ -647,6 +487,46 @@ mod fade_tests {
             }
         }
     }
+    #[test]
+    fn fractional_circle_edges_are_subpixel_accurate_without_duplicate_caps() {
+        for scale in [1., 1.25, 1.5, 1.75, 2., 2.25, 3., 4.] {
+            for radius in [3., 5., 6., 7., 8.4, 9.3, 16., 21.35, 83.25, 182.] {
+                let at = pos2(417.3, 562.61);
+                let r = center(at, radius * 2., radius * 2.);
+                let mesh = gradient_mesh(r, radius, WHITE, WHITE, scale);
+                let edge: Vec<_> = mesh.vertices[1..]
+                    .chunks_exact(2)
+                    .map(|pair| pair[0].pos.lerp(pair[1].pos, 0.5))
+                    .collect();
+                for (a, b) in edge.iter().zip(edge.iter().cycle().skip(1)) {
+                    let error = (a.lerp(*b, 0.5).distance(at) - radius).abs() * scale;
+                    assert!(
+                        error < 0.041,
+                        "radius={radius} scale={scale} deviation={error}px"
+                    );
+                    assert!(a.distance(*b) > 0.001, "duplicate circle endpoint");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn small_controls_do_not_use_the_font_bitmap_or_snap_animated_rects() {
+        let ctx = Context::default();
+        configure(&ctx);
+        let out = ctx.run(RawInput::default(), |ctx| {
+            let p = ctx.layer_painter(LayerId::background());
+            p.circle_filled(pos2(20.3, 19.8), 5., WHITE);
+        });
+        let primitives = ctx.tessellate(out.shapes, out.pixels_per_point);
+        let epaint::Primitive::Mesh(disc) = &primitives[0].primitive else {
+            panic!("missing vector disc");
+        };
+        assert!(disc.vertices.len() > 4);
+        assert!(disc.vertices.iter().all(|v| v.uv == epaint::WHITE_UV));
+        assert!(ctx.tessellation_options(|o| o.feathering && !o.round_rects_to_pixels));
+    }
+
     #[test]
     fn a_hover_can_reverse_and_releases_scrolled_rows() {
         let mut f = Fades::default();

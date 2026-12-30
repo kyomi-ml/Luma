@@ -40,7 +40,7 @@ pub(crate) fn button(
             .painter()
             .clone()
             .with_clip_rect(r.intersect(ui.clip_rect()));
-        p.rect_filled(r, action_radius(r), white(9));
+        round_fill(&p, r, action_radius(r), white(9));
         let offset = if symbol.is_empty() { 0. } else { 21. };
         icon(
             &p,
@@ -116,8 +116,7 @@ pub(crate) fn segmented(
         .shrink(1.)
     };
     let p = ui.painter().clone();
-    p.rect_filled(r, 15., black(46));
-    border(&p, r, 15., white(21));
+    paint_contour(&p, r, 15., [black(46); 2], &[white(21)]);
     let target = item(selected);
     let duration = if motion() { 0.19 } else { 0. };
     let x = ui

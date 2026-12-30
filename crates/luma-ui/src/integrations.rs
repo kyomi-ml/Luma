@@ -26,18 +26,56 @@ fn keys(saved: &Value) -> Value {
     }
     result
 }
-fn code_image(link: &str) -> Option<ColorImage> {
-    let code = QrCode::new(link).ok()?;
-    let width = code.width();
-    let mut out = ColorImage::filled([width + 8, width + 8], Color32::WHITE);
-    for y in 0..width {
-        for x in 0..width {
-            if code[(x, y)] == Color::Dark {
-                out[(x + 4, y + 4)] = Color32::BLACK;
+// QR modules have crisp square edges. Merge runs so even a fractional
+// display scale produces only whole, adjacent physical pixels.
+struct PairingCode {
+    side: usize,
+    runs: Vec<[usize; 3]>,
+}
+impl PairingCode {
+    fn new(link: &str) -> Option<Self> {
+        let code = QrCode::new(link).ok()?;
+        let width = code.width();
+        let mut runs = Vec::new();
+        for y in 0..width {
+            let mut x = 0;
+            while x < width {
+                if code[(x, y)] != Color::Dark {
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                while x < width && code[(x, y)] == Color::Dark {
+                    x += 1;
+                }
+                runs.push([start + 4, y + 4, x - start]);
             }
         }
+        Some(Self {
+            side: width + 8,
+            runs,
+        })
     }
-    Some(out)
+    fn show(&self, ui: &mut Ui) {
+        let scale = ui.ctx().pixels_per_point();
+        let cell = (192. * scale / self.side as f32).ceil() / scale;
+        let size = Vec2::splat(cell * self.side as f32);
+        let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+        if !ui.is_rect_visible(r) {
+            return;
+        }
+        let origin = (r.min * scale).round() / scale;
+        let mut mesh = epaint::Mesh::default();
+        mesh.add_colored_rect(Rect::from_min_size(origin, size), Color32::WHITE);
+        for &[x, y, width] in &self.runs {
+            let start = origin + vec2(x as f32, y as f32) * cell;
+            mesh.add_colored_rect(
+                Rect::from_min_size(start, vec2(cell * width as f32, cell)),
+                Color32::BLACK,
+            );
+        }
+        ui.painter().add(mesh);
+    }
 }
 fn app_id(text: &str) -> bool {
     text.is_empty()
@@ -59,7 +97,7 @@ fn copy(ui: &mut Ui, label: &str, value: &str) {
 }
 #[derive(Default)]
 pub(super) struct Connections {
-    qr: Option<TextureHandle>,
+    qr: Option<PairingCode>,
     waiting: bool,
     binding: bool,
 }
@@ -288,15 +326,12 @@ impl Luma {
         ui.collapsing(tr("Пульт"),|ui|{
             let link=string(&self.remote["remoteStatus"]["current"]).to_string();
             if !link.is_empty(){
-                if self.connections.qr.is_none() && let Some(image)=code_image(&link){
-                    self.connections.qr=Some(ui.ctx().load_texture("remote",image,TextureOptions::NEAREST));
+                if self.connections.qr.is_none() {
+                    self.connections.qr=PairingCode::new(&link);
                 }
                 message(ui,"Наведите камеру телефона на QR-код. Любой, у кого есть эта ссылка, может управлять плеером в вашей сети.");
                 if let Some(qr)=&self.connections.qr{
-                    let unit=ui.ctx().pixels_per_point();
-                    let side=qr.size_vec2().x;
-                    let size=(unit*192./side).ceil()*side/unit;
-                    ui.image((qr.id(),Vec2::splat(size)));
+                    qr.show(ui);
                 }
                 copy(ui,"Скопировать ссылку",&link);
                 if ui.add_enabled_ui(!self.connections.waiting,|ui|action(ui,"Выключить пульт")).inner{self.remote_control(Value::Null);}
@@ -370,12 +405,23 @@ mod tests {
     }
     #[test]
     fn qr_has_four_module_border() {
-        let image = code_image("http://127.0.0.1/test").unwrap();
-        assert_eq!(image.width(), image.height());
-        for i in 0..image.width() {
-            for j in 0..4 {
-                assert_eq!(image[(i, j)], Color32::WHITE);
-                assert_eq!(image[(j, i)], Color32::WHITE);
+        let url = "http://127.0.0.1/test";
+        let code = PairingCode::new(url).unwrap();
+        let qr = QrCode::new(url).unwrap();
+        assert_eq!(code.side, qr.width() + 8);
+        let mut image = ColorImage::filled([code.side; 2], Color32::WHITE);
+        for [x, y, width] in code.runs {
+            assert!(x >= 4 && y >= 4 && x + width <= code.side - 4 && y < code.side - 4);
+            for i in x..x + width {
+                image[(i, y)] = Color32::BLACK;
+            }
+        }
+        for y in 0..qr.width() {
+            for x in 0..qr.width() {
+                assert_eq!(
+                    image[(x + 4, y + 4)] == Color32::BLACK,
+                    qr[(x, y)] == Color::Dark
+                );
             }
         }
         assert_eq!(image[(4, 4)], Color32::BLACK);

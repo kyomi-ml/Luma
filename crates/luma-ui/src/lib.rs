@@ -258,9 +258,7 @@ impl Luma {
             self.tick_player();
             self.tick_views();
         }
-        if self.playback_active() {
-            crate::motion::repaint_in(ctx, Duration::from_millis(125));
-        }
+        // The native host alone schedules minimized and hidden windows.
     }
     #[cfg(feature = "qa")]
     pub fn test_state(&self) -> Value {

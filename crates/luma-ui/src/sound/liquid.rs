@@ -111,25 +111,13 @@ pub(super) fn paint(
         }
         .as_shape(r, radius)
         .into(),
-        Shape::mesh(gradient_mesh(
+        Shape::mesh(surface_mesh(
             r,
             radius,
-            top,
-            bottom,
+            [top, bottom],
+            &[white(61 + gleam), white(12 + gleam / 3)],
             ctx.pixels_per_point(),
         )),
-        Shape::rect_stroke(
-            r,
-            radius,
-            Stroke::new(1.0_f32, white(61 + gleam)),
-            StrokeKind::Inside,
-        ),
-        Shape::rect_stroke(
-            r.shrink(1.),
-            radius - 1.,
-            Stroke::new(1.0_f32, white(12 + gleam / 3)),
-            StrokeKind::Inside,
-        ),
     ]);
     if let Some(idx) = idx {
         p.set(idx, surface);

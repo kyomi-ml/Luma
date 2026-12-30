@@ -1,6 +1,6 @@
 {
   "name": "noctlume",
-  "version": "4.0.2",
+  "version": "4.0.3",
   "license": "GPL-3.0-only",
   "private": true,
   "description": "Серебристо-чёрный музыкальный плеер для Windows",
@@ -29,6 +29,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-react": "6.4.0",
+    "earcut": "3.0.2",
     "esbuild": "0.28.2",
 
     "playwright-core": "1.66.1",

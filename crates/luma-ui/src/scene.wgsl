@@ -2,7 +2,7 @@
 // fabric and ribbon shaders. Both panes, their highlights and the navigation
 // lens share one frame of uniforms. No readback of previous frames.
 struct Scene {
-    viewport: vec4f, // width, height, time, motion intensity
+    viewport: vec4f, // width, height, time, physical pixels per logical point
     pointer: vec4f,  // position, presence, frost
     rail: vec4f,     // midpoint, half extent
     dock: vec4f,
@@ -25,13 +25,17 @@ struct Point {
 fn rounded(q: vec2f, radius: f32)->f32{
     return length(max(q,vec2f(0.0))) + min(max(q.x,q.y),0.0) - radius;
 }
-fn lens(pixel: vec2f, box: vec4f, radius: f32, reach: f32) -> vec4f {
+fn pixel_coverage(d: f32) -> f32 {
+    return clamp(0.5 - d * s.viewport.w, 0.0, 1.0);
+}
+fn lens(pixel: vec2f, box: vec4f, requested_radius: f32, reach: f32) -> vec4f {
     if box.z <= 0.0 || box.w <= 0.0 {return vec4f(0.0);}
+    let radius = min(requested_radius, min(box.z, box.w));
     let p = pixel - box.xy;
     let q = abs(p) - box.zw + radius;
     let corner = max(q,vec2f(0.0));
     let d = rounded(q,radius);
-    let inside = 1.0 - smoothstep(-1.6,1.6,d);
+    let inside = pixel_coverage(d);
     if d >= 0.0 || d < -reach {return vec4f(0.0,0.0,0.0,inside);}
     let normal = sign(p) * select(select(vec2f(0.0,1.0), vec2f(1.0,0.0), q.x>q.y), corner/max(length(corner),0.001), length(corner)>0.001);
     let edge = smoothstep(-reach,0.0,d);
@@ -51,7 +55,7 @@ fn noise(point:vec2f)->f32{
     let pixel=in.uv*size;
     let side=lens(pixel,s.rail,22.0,24.0);
     let dock=lens(pixel,s.dock,25.0,20.0);
-    let tab=lens(pixel,s.tab,min(20.0,s.tab.w),12.0);
+    let tab=lens(pixel,s.tab,s.tab.w,12.0);
     let find=lens(pixel,s.search,17.0,10.0);
     let menu=lens(pixel,s.menu,min(20.0,s.menu.w),14.0);
     let bend=menu.xyz*vec3f(1.35,1.35,0.70)+side.xyz+dock.xyz+tab.xyz*vec3f(1.2,1.2,0.68)+find.xyz*vec3f(0.9,0.9,0.48);
@@ -91,7 +95,7 @@ fn noise(point:vec2f)->f32{
 
 fn hero_mask(uv:vec2f)->f32{
     let edge=abs((uv-0.5)*s.viewport.xy)-s.viewport.xy*0.5+s.wave.w;
-    return 1.0-smoothstep(-1.0,0.0,rounded(edge,s.wave.w));
+    return pixel_coverage(rounded(edge,s.wave.w));
 }
 @fragment fn eclipse(in:Point)->@location(0) vec4f{
     let uv=in.uv;

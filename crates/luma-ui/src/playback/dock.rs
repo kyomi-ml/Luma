@@ -96,7 +96,7 @@ impl Luma {
             && length > 0.
             && let Some(pt) = resp.hover_pos()
         {
-            p.circle_filled(wave(pt.x), 3., WHITE);
+            round_fill(&p, center(wave(pt.x), 6., 6.), 3., WHITE);
             resp.on_hover_text(clock(
                 length * ((pt.x - r.left()) / r.width()).clamp(0., 1.) as f64,
             ));
@@ -266,16 +266,22 @@ impl Luma {
             }
             response.on_hover_text(format!("{} %", (self.volume() * 100.).round()));
         }
-        p.rect_filled(center(volume.center(), volume.width(), 4.), 2., white(61));
+        round_fill(
+            &p,
+            center(volume.center(), volume.width(), 4.),
+            2.,
+            white(61),
+        );
         let value = self.volume();
         let thumb = pos2(volume.left() + value * volume.width(), mid.y);
-        p.rect_filled(
+        round_fill(
+            &p,
             rect(volume.left(), mid.y - 2., value * volume.width(), 4.),
             2.,
             white(183),
         );
-        p.circle_filled(thumb, 7., white(66));
-        p.circle_filled(thumb, 5., WHITE);
+        round_fill(&p, center(thumb, 14., 14.), 7., white(66));
+        round_fill(&p, center(thumb, 10., 10.), 5., WHITE);
         let gap = if compact { 32. } else { 38. };
         for (i, (cmd, symbol, name)) in [
             (

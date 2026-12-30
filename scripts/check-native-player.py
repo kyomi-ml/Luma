@@ -149,6 +149,12 @@ def inspect(root: Path, previous: float | None) -> float:
     assert not state["pause"]["playing"] and all(state[s]["playing"] for s in stages[3:] if s != "pause")
     assert all(b["elapsed"] > a["elapsed"] for a, b in zip(events[5:], events[6:]))
     assert all(row["visible"] == (row["stage"] not in ("min", "tray")) for row in events)
+    # A minimized tool window looks hidden to the app but Windows leaves a
+    # draggable desktop tile. Only the tray step should actually hide the HWND.
+    assert all(row["hwndVisible"] == (row["stage"] != "tray") for row in events), events
+    assert all(row["inTray"] == (row["stage"] == "tray") for row in events), events
+    for key in ("tray", "show"):
+        assert max(abs(a - b) for a, b in zip(state["restore"]["bounds"], state[key]["bounds"])) <= 2, state[key]
     assert state["full"]["zoom"] and not state["window"]["zoom"]
     before = state["show"]["bounds"]
     after = state["window"]["bounds"]
@@ -173,8 +179,8 @@ def inspect(root: Path, previous: float | None) -> float:
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--upgrade"]) or not __debug__:
-        raise SystemExit("python scripts/check-native-player.py path/to/QA/noctlume.exe [--upgrade]")
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--upgrade"], ["--dpi"]) or not __debug__:
+        raise SystemExit("python scripts/check-native-player.py path/to/QA/noctlume.exe [--upgrade | --dpi]")
     upgrade = "--upgrade" in sys.argv
     exe = Path(sys.argv[1]).resolve(strict=True)
     if exe.name.lower() != "noctlume.exe" or b"LUMA_QA_ROOT" not in exe.read_bytes():
@@ -195,6 +201,21 @@ def main():
         (root / ".luma-test-only").write_text("fixture", encoding="utf-8")
         if upgrade:
             (root / "local/nosociety-music/profile/v5/web").mkdir(parents=True)
+        if "--dpi" in sys.argv:
+            os.environ["LUMA_QA_DPI"] = "1"
+            os.environ["LUMA_QA_MOTION"] = "0"
+            run(exe, root)
+            out = Path(".cache", "dpi-" + uuid.uuid4().hex)
+            out.mkdir(parents=True)
+            for scale in [100, 125, 150, 175, 200]:
+                file = root / f"dpi-{scale}.png"
+                data = file.read_bytes()
+                assert data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) > 1024
+                (out / file.name).write_bytes(data)
+            print((root / "result.jsonl").read_text(encoding="utf-8").replace("·", "-"))
+            print("PASS five native QA captures", out)
+            return
+        os.environ.pop("LUMA_QA_DPI", None)
         saved = None
         image = None
         for attempt in range(2):

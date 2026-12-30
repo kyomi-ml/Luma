@@ -25,14 +25,13 @@ struct Ribbon {
 fn chip(p: &Painter, r: Rect, index: usize) {
     let c = r.left_center() + vec2(15., 0.);
     let base = [19, 70, 173][index];
-    gradient(
+    paint_contour(
         p,
         center(c, 13., 13.),
         6.5,
-        Color32::from_gray(base + 32),
-        Color32::from_gray(base - 12),
+        [Color32::from_gray(base + 32), Color32::from_gray(base - 12)],
+        &[white(98)],
     );
-    p.circle_stroke(c, 6.6, Stroke::new(0.9_f32, white(98)));
 }
 
 /// Shared drag behaviour for the mode and material selectors. Keep spring
@@ -123,8 +122,7 @@ fn tabs(
         ui.ctx().request_repaint();
     }
     let p = ui.painter();
-    p.rect_filled(r, r.height() / 2., black(41));
-    border(p, r, r.height() / 2., white(31));
+    paint_contour(p, r, r.height() / 2., [black(41); 2], &[white(31)]);
     let glass = center(
         pos2(at, r.center().y),
         width + stretch * 13.,

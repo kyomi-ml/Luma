@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+const DPI_SCALES: [usize; 5] = [100, 125, 150, 175, 200];
 const AUDIO: &str = "ce7bde01-0123-4567-a898-e4012b9328f4";
 const COVER: &str = "ce7bde01-0123-4567-a898-e4012b9328f5";
 fn directory() -> PathBuf {
@@ -115,6 +116,19 @@ impl Probe {
         }
     }
     pub fn pointer_input(&mut self, input: &mut egui::RawInput) {
+        if std::env::var("LUMA_QA_DPI").as_deref() == Ok("1")
+            && let Some(scale) = DPI_SCALES.get(self.step / 2)
+            && let Some(viewport) = input.viewports.get_mut(&input.viewport_id)
+        {
+            let requested = *scale as f32 / 100.;
+            let system = viewport
+                .native_pixels_per_point
+                .replace(requested)
+                .unwrap_or(1.);
+            if let Some(rect) = input.screen_rect.as_mut() {
+                *rect = egui::Rect::from_min_size(rect.min, rect.size() * (system / requested));
+            }
+        }
         if let Some(sweep) = self.motion.as_mut() {
             sweep.input(input);
         }
@@ -137,13 +151,73 @@ impl Probe {
             _ => None,
         }
     }
+    // Only the QA build can request these GPU screenshots. The runner supplies
+    // generated tracks in an isolated profile and never touches desktop DPI.
+    fn vector_frames(&mut self, app: &mut Luma, ctx: &egui::Context) {
+        use egui::{Event, UserData, ViewportCommand};
+        let capture = ctx.input(|i| {
+            i.events.iter().find_map(|e| {
+                let Event::Screenshot {
+                    image, user_data, ..
+                } = e
+                else {
+                    return None;
+                };
+                Some((
+                    image.clone(),
+                    *user_data.data.as_ref()?.downcast_ref::<usize>()?,
+                ))
+            })
+        });
+        if let Some((img, n)) = capture {
+            let bytes: Vec<_> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+            image::save_buffer(
+                directory().join(format!("dpi-{n}.png")),
+                &bytes,
+                img.width() as u32,
+                img.height() as u32,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+            self.step += 1;
+            self.waiting = false;
+            ctx.request_repaint();
+            return;
+        }
+        let Some(&scale) = DPI_SCALES.get(self.step / 2) else {
+            app.close();
+            return;
+        };
+        if self.step.is_multiple_of(2) {
+            if self.step == 0 {
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(1760., 1220.)));
+                app.play_rows(tracks(), 0, false);
+                app.navigate("library");
+            }
+            let actual = ctx.native_pixels_per_point().unwrap_or(1.);
+            assert!((actual - scale as f32 / 100.).abs() < 0.01);
+            self.step += 1;
+            self.last = Instant::now();
+        } else if self.last.elapsed() >= Duration::from_millis(1200) && !self.waiting {
+            let actual = ctx.native_pixels_per_point().unwrap_or(1.);
+            let effective = ctx.pixels_per_point();
+            // The player fits the controls to small windows by reducing UI zoom.
+            assert!((actual - scale as f32 / 100.).abs() < 0.01);
+            assert!((effective - actual * ctx.zoom_factor()).abs() < 0.01);
+            writeln!(self.log, "{scale} % · {effective:.3} pixels/point").unwrap();
+            ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::new(scale)));
+            self.waiting = true;
+        }
+        ctx.request_repaint_after(Duration::from_millis(15));
+    }
     fn mark(&mut self, name: &str, app: &Luma, window: &Window) {
         memory(name);
         let s = app.test_state();
         let data = json!({"stage":name,"smtc":self.publication["smtc"]==true,"activeTransport":self.publication["active"]==true,"at":self.begin.elapsed().as_millis(),"frames":self.frames,"page":s["page"],
             "elapsed":s["elapsed"],"active":s["active"],"index":s["index"],"duration":s["duration"],
             "playing":s["playing"],"queue":s["queue"],"error":s["error"],"storage":s["storage"],"notice":s["notice"],
-            "visible":window.visible(),"zoom":window.maximized(),"bounds":window.measured_rect(),"resume":s["resume"]});
+            "visible":window.visible(),"hwndVisible":window.measured_visible(),"inTray":window.in_tray(),
+            "zoom":window.maximized(),"bounds":window.measured_rect(),"resume":s["resume"]});
         writeln!(self.log, "{data}").unwrap();
         self.step += 1;
         self.last = Instant::now();
@@ -170,6 +244,10 @@ impl Probe {
                 self.mark("no-profile", app, window);
                 app.close();
             }
+            return;
+        }
+        if std::env::var("LUMA_QA_DPI").as_deref() == Ok("1") {
+            self.vector_frames(app, ctx);
             return;
         }
         if media_test() {
