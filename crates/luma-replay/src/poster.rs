@@ -179,7 +179,9 @@ pub fn png(card: &Card) -> Result<Vec<u8>, &'static str> {
             (32., 225, 281., 0.5),
         );
     }
-    let peak_text = if hits == 1 {
+    let peak_text = if peak == 0 {
+        String::new()
+    } else if hits == 1 {
         format!(
             "{} {:02}:00",
             tr("Пик в", "Peak at"),

@@ -158,6 +158,10 @@ impl Catalog {
                 core.refresh_versions().await?;
                 return Ok(Value::Null);
             }
+            "cancelExport" => {
+                core.exporting.cancel(None);
+                return Ok(Value::Null);
+            }
             "cancelFavorites" => {
                 if !arg(0).is_null() {
                     core.favorites.cancel(Some(arg(0)));

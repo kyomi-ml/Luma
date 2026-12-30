@@ -38,6 +38,16 @@ impl Deck {
             Some(Arc::new(AtomicBool::new(true))),
         )
     }
+    fn initial_position(track: &Track, config: &Config) -> f64 {
+        let (start, _) = config.window(track);
+        let resume = if track.duration > 0. && track.start >= track.duration {
+            0.
+        } else {
+            track.start
+        };
+        start.max(resume)
+    }
+
     fn open(
         track: Track,
         config: &Config,
@@ -45,13 +55,7 @@ impl Deck {
         pool: &mut Pool,
         speculative: Option<Arc<AtomicBool>>,
     ) -> Result<Self> {
-        let (start, _) = config.window(&track);
-        let resume = if track.duration > 0. && track.start >= track.duration {
-            0.
-        } else {
-            track.start
-        };
-        let position = start.max(resume);
+        let position = Self::initial_position(&track, config);
         let stream = pool.track(
             &track.source,
             position,
@@ -103,6 +107,15 @@ impl Deck {
         // Container duration can be an estimate (especially for VBR MP3).
         // Only a measured end trim may terminate before real decoder EOF.
         self.trim = self.end > 0. && self.end < self.track.duration;
+    }
+
+    pub fn configure_preload(&mut self, previous: &Config, config: &Config, pool: &mut Pool) {
+        self.configure(config);
+        // A queued decoder may already have buffered frames at the old edge.
+        let start = Self::initial_position(&self.track, config);
+        if self.origin != start && Self::initial_position(&self.track, previous) != start {
+            self.restart(start, self.rate, config, pool);
+        }
     }
 
     pub fn sample_rate(&self) -> u32 {

@@ -371,12 +371,16 @@ impl Luma {
         self.login_cancel();
         self.files_suspend();
         self.suspend();
-        if self.storage.failed.is_some() {
-            self.nav.modal = "save-error".into();
-        }
+        self.show_save_error();
         self.storage.pending_profile = Some(Box::new(run));
         self.storage.due = None;
         self.tick_save();
+    }
+    fn show_save_error(&mut self) {
+        if self.storage.failed.is_some() {
+            self.nav.modal = "save-error".into();
+            self.fire("showSaveError", json!([]));
+        }
     }
     fn stay_after_save_error(&mut self) {
         self.storage.exit = false;
@@ -481,8 +485,7 @@ impl Luma {
                 if let Err(message) = result {
                     app.storage.dirty.extend(keys);
                     app.storage.failed = Some(message);
-                    app.nav.modal = "save-error".into();
-                    app.fire("showSaveError", json!([]));
+                    app.show_save_error();
                 } else if !app.storage.dirty.iter().any(|k| playback_field(k)) {
                     app.storage.public_checkpoint = None;
                 }
@@ -593,6 +596,7 @@ impl Luma {
     }
     pub fn close(&mut self) {
         if self.storage.pending_close || self.storage.exit {
+            self.show_save_error();
             return;
         }
         if !self.ready {
@@ -602,9 +606,7 @@ impl Luma {
             self.files_suspend();
             self.suspend();
             self.storage.exit = true;
-            if self.storage.failed.is_some() {
-                self.nav.modal = "save-error".into();
-            }
+            self.show_save_error();
             self.tick_save();
         }
     }
@@ -617,9 +619,7 @@ impl Luma {
             self.suspend();
         }
         self.storage.reload = true;
-        if self.storage.failed.is_some() {
-            self.nav.modal = "save-error".into();
-        }
+        self.show_save_error();
         self.tick_save();
     }
     fn load(&mut self) {
@@ -742,6 +742,9 @@ impl Luma {
             .enumerating(self.temp["retrieving"]["devices"].as_u64());
         self.files_ready();
         self.legacy_offer();
+        if let Some(warning) = self.profile["migrationWarning"].as_str().map(str::to_owned) {
+            self.notice(warning);
+        }
         self.set("releaseSeen", json!(env!("CARGO_PKG_VERSION")));
         Ok(())
     }
@@ -779,6 +782,8 @@ impl Luma {
                 if self.interactive()
                     && value.is_string()
                     && value == self.temp["trayTicket"]
+                    && self.media_current()
+                    && !self.player.private
                     && self.settings()["privateMode"] != true =>
             {
                 self.control("like")
@@ -813,6 +818,7 @@ impl Luma {
             "media-control"
                 if self.interactive()
                     && value["epoch"] == self.epoch
+                    && self.media_current()
                     && value["serial"] == self.player.sequence =>
             {
                 let act = string(&value["action"]);
@@ -822,6 +828,7 @@ impl Luma {
                     self.control(act)
                 }
             }
+            "media-control" | "tray-like" => {}
             "deviceChanged" | "audioOutput" if self.interactive() => self.output_event(value),
             "devicesUpdated" => self.fetch("devices", json!([]), "devices"),
             "message" => self.notice(string(&value)),
@@ -935,6 +942,37 @@ mod profile_tests {
         assert!(a.requests().iter().any(|r| r.name == "avatar"));
         a.notify("account", json!({"uid":42,"name":"fixture"}));
         assert!(a.requests().is_empty());
+    }
+    #[test]
+    fn tray_exit_reshows_save_failure_and_retries_the_pending_write() {
+        let mut a = player();
+        a.set("language", json!("en"));
+        a.close();
+        let write = a
+            .requests()
+            .into_iter()
+            .find(|r| r.name == "storageWrite")
+            .unwrap();
+        a.receive(Event::Result(write.id, Err("fixture".into())));
+        assert!(a.requests().iter().any(|r| r.name == "showSaveError"));
+        a.stay_after_save_error();
+        a.nav.modal.clear();
+        a.nav.visible = false;
+        a.notify("exit", Value::Null);
+        assert_eq!(a.nav.modal, "save-error");
+        let pending = a.requests();
+        assert!(pending.iter().any(|r| r.name == "showSaveError"));
+        assert!(!pending.iter().any(|r| r.name == "exitAfterSave"));
+        a.storage.failed = None;
+        a.tick_save();
+        let retry = a
+            .requests()
+            .into_iter()
+            .find(|r| r.name == "storageWrite")
+            .unwrap();
+        assert_eq!(retry.args, write.args);
+        a.receive(Event::Result(retry.id, Ok(Value::Null)));
+        assert!(a.requests().iter().any(|r| r.name == "exitAfterSave"));
     }
     #[test]
     fn local_switch_requires_a_successful_flush_and_rejects_repeated_clicks() {

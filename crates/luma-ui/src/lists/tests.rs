@@ -6,7 +6,7 @@ fn repeated_tracks_highlight_the_matching_occurrence_after_filtering() {
     let tracks = rows(&source);
     let mut table = Table::build(tracks, &[], &[], false);
     table.filter("a");
-    table.advance(tracks, &[], std::time::Instant::now());
+    table.advance(&fixture(), tracks, &[], std::time::Instant::now());
     assert_eq!(table.playing(tracks, &[], tracks, 2), Some(1));
     assert_eq!(table.playing(tracks, &[], tracks, 1), None);
     let (result, index) = table.playable_rows(tracks, &[], Some(1));
@@ -230,13 +230,39 @@ fn glass_controls_fit_compact_and_wide_views_and_can_open_the_create_dialog() {
     appearance(false, true, false);
 }
 #[test]
+fn filtering_follows_personal_titles_without_rewriting_duplicate_slots() {
+    let mut app = fixture();
+    app.go("list", "local");
+    app.nav.filter = "renamed".into();
+    app.playlist_table();
+    assert!(app.lists.table.shown.is_empty());
+    app.data["trackAppearance"] = json!({"3":{"title":"Renamed","track":{"id":"3"}}});
+    app.changed("trackAppearance");
+    let expected = vec![Entry::Track(0), Entry::Track(2)];
+    app.playlist_table();
+    assert_eq!(app.lists.table.shown, expected);
+    app.lists_enter();
+    app.playlist_table();
+    assert_eq!(app.lists.table.shown, expected);
+    assert_eq!(app.playlist_entry(1).unwrap()["title"], "Rain 2");
+    app.data["trackAppearance"] = json!({});
+    app.changed("trackAppearance");
+    app.playlist_table();
+    assert!(app.lists.table.shown.is_empty());
+    app.nav.filter = "rain".into();
+    app.playlist_table();
+    assert_eq!(app.lists.table.shown, expected);
+}
+
+#[test]
 fn a_large_filter_yields_and_replaces_outdated_results_before_bulk_operations() {
+    let app = fixture();
     let mut tracks = vec![Value::Null; 100_001];
     tracks[0] = json!({"id":"1","title":"Rain"});
     tracks[100_000] = json!({"id":"2","title":"Dawn"});
     let mut table = Table::build(&tracks, &[], &[], false);
     table.filter("rain");
-    table.advance(&tracks, &[], std::time::Instant::now());
+    table.advance(&app, &tracks, &[], std::time::Instant::now());
     assert_eq!(table.cursor, 64);
     assert!(table.pending());
     assert_eq!(table.shown, vec![Entry::Track(0)]);
@@ -244,6 +270,7 @@ fn a_large_filter_yields_and_replaces_outdated_results_before_bulk_operations() 
     assert!(table.shown.is_empty());
     while table.pending() {
         table.advance(
+            &app,
             &tracks,
             &[],
             std::time::Instant::now() + std::time::Duration::from_millis(2),

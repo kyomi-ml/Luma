@@ -36,7 +36,8 @@ export function useMaterial(profile, settings, change) {
   const media = saved?.owner === owner && saved.epoch === epoch && saved.marker === id ? saved : null
   async function apply(file) {
     if (!owner) throw Error('storage')
-    const marker = file ? id || crypto.randomUUID() : null
+    // Native imports are keyed by this marker. A new blob needs a new key.
+    const marker = file ? crypto.randomUUID() : null
     const material = file && { ...file, marker }
     await materialStore(owner, material, id)
     if (binding !== current.current) return

@@ -152,16 +152,27 @@ impl Table {
         self.cursor < self.indexed.len()
     }
 
-    pub fn advance(&mut self, tracks: &[Value], files: &[Value], deadline: std::time::Instant) {
+    pub fn advance(
+        &mut self,
+        app: &Luma,
+        tracks: &[Value],
+        files: &[Value],
+        deadline: std::time::Instant,
+    ) {
         while let Some(&entry) = self.indexed.get(self.cursor) {
             self.cursor += 1;
-            if let Some(t) = entry.get(tracks, files)
-                && ["title", "artist", "album", "genre"]
+            if let Some(t) = entry.get(tracks, files) {
+                // Locked rows show the shared description. Other rows use
+                // exactly the same personal metadata as the visible table.
+                let resolved = entry.playable().then(|| app.resolve(t));
+                let t = resolved.as_ref().unwrap_or(t);
+                if ["title", "artist", "album", "genre"]
                     .into_iter()
                     .any(|key| string(&t[key]).to_lowercase().contains(&self.filter))
-            {
-                self.shown.push(entry);
-                self.playable += usize::from(entry.playable());
+                {
+                    self.shown.push(entry);
+                    self.playable += usize::from(entry.playable());
+                }
             }
             if self.cursor.is_multiple_of(64) && std::time::Instant::now() >= deadline {
                 return;

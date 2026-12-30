@@ -37,6 +37,8 @@ export function legacyState(source) {
       const value = JSON.parse(snapshot.get(key))
       if (value == null) continue
       if (arrays.includes(key) && !Array.isArray(value)) throw Error()
+      if (key === 'lists' && value.some((list) => !list || typeof list !== 'object' || Array.isArray(list)))
+        throw Error()
       if (objects.includes(key) && (typeof value !== 'object' || Array.isArray(value))) throw Error()
       state[key] = value
     } catch {

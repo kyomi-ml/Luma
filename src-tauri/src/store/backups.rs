@@ -309,6 +309,7 @@ fn restore(root: &Path, path: &Path, owner: i64) -> Result<()> {
         for key in [
             "personalAuto",
             "yandexFilesAuto",
+            "autoFileMetadata",
             "personalRemote",
             "personalList",
             "personalLists",
@@ -405,6 +406,16 @@ fn restore_playlist(
     };
     drop(matching);
     drop(matches);
+    if let Some(folder) = metadata["folder"].as_str().filter(|s| !s.is_empty())
+        && !tx
+            .prepare(
+                "SELECT 1 FROM profile_values p, json_each(p.value) f
+             WHERE p.key='folders' AND f.type='text' AND f.value=?",
+            )?
+            .exists([folder])?
+    {
+        metadata["folder"] = json!("");
+    }
     // Sharing requires fresh consent even if this list was public in the snapshot.
     metadata["shared"] = json!(false);
     tx.execute(
@@ -548,7 +559,7 @@ mod tests {
             "personalLists":["p1","p2"],"personalQuotaMiB":1024,"privateMode":false,
             "discord":true,"clientId":"old","discordArtist":true,"discordCover":true,
             "updates":true,"autoInstall":true,"keysOn":true,
-            "motion":false
+            "motion":false,"autoFileMetadata":true
         }});
         hub.run(&dir, "storageWrite", req(&profile, old))?;
         let copy = hub.run(&dir, "backupCreate", profile.clone())?;
@@ -556,7 +567,7 @@ mod tests {
             "personalAuto":false,"personalRemote":false,"personalList":"","privateMode":true,
             "discord":true,"clientId":"current","discordArtist":false,"discordCover":false,
             "updates":false,"autoInstall":false,"keysOn":false,
-            "motion":true
+            "motion":true,"autoFileMetadata":false
         }});
         hub.run(&dir, "storageWrite", req(&profile, current.clone()))?;
         hub.run(
@@ -579,7 +590,7 @@ mod tests {
             "discordLyrics":true,"smoothLyrics":true,"widgetNow":true,"widgetLyrics":true}});
         h.run(&dir, "storageWrite", req(&profile, old))?;
         let copy = h.run(&dir, "backupCreate", profile.clone())?;
-        let current = json!({"settings":{"discordArtist":false}});
+        let current = json!({"settings":{"discordArtist":false,"autoFileMetadata":false}});
         h.run(&dir, "storageWrite", req(&profile, current.clone()))?;
         h.run(
             &dir,
@@ -634,8 +645,9 @@ mod tests {
         let (mut h, dir, a) = fixture()?;
         let originals =
             json!([{"id":"local-y","title":"Sample"},{"id":123},{"id":"local-y","title":"Sample"}]);
-        let backup_data = json!({"lists":[{"id":"to-restore","title":"Original","tracks":originals,"shared":true},
-            {"id":"empty","title":"Empty","tracks":[]},{"id":"removed","tracks":[{"id":"removed-1"}]}]});
+        let backup_data = json!({"folders":["Old","Kept"],"lists":[
+            {"id":"to-restore","title":"Original","tracks":originals,"shared":true,"folder":"Kept"},
+            {"id":"empty","title":"Empty","tracks":[]},{"id":"removed","folder":"Old","tracks":[{"id":"removed-1"}]}]});
         h.run(&dir, "storageWrite", req(&a, backup_data))?;
         let copy = h.run(&dir, "backupCreate", a.clone())?;
         let preview = h.run(
@@ -648,7 +660,7 @@ mod tests {
         assert_eq!(preview[1]["count"], 0);
         let other = json!({"id":"other","tracks":[{"id":"untouched"}],"shared":true});
         let queue = json!([{"id":"new"}]);
-        let live = json!({"lists":[other,{"id":"to-restore","tracks":[],"pinned":true,"shared":true}],"queue":queue,"position":0});
+        let live = json!({"folders":["Kept"],"lists":[other,{"id":"to-restore","tracks":[],"pinned":true,"shared":true}],"queue":queue,"position":0});
         h.run(&dir, "storageWrite", req(&a, live))?;
         let restore = |p: &Value, n: usize, id: &str| {
             json!({"epoch":p["epoch"],"id":{
@@ -670,6 +682,7 @@ mod tests {
         assert_eq!(state["lists"][1]["tracks"], originals);
         assert_eq!(state["lists"][1]["shared"], false);
         assert_eq!(state["lists"][1]["pinned"], true);
+        assert_eq!(state["lists"][1]["folder"], "Kept");
         let shares: i64 = h.db.as_ref().unwrap().query_row(
             "SELECT count(*) FROM device.published WHERE owner=? AND list='other'",
             [h.owner],
@@ -680,6 +693,7 @@ mod tests {
         h.run(&dir, "profileOpen", json!({}))?;
         let state = h.run(&dir, "storageRead", Value::Null)?;
         assert_eq!(state["lists"][2]["tracks"], json!([{"id":"removed-1"}]));
+        assert_eq!(state["lists"][2]["folder"], "");
         Ok(())
     }
 

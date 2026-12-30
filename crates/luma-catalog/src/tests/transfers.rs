@@ -274,6 +274,50 @@ async fn targeted_cancel_and_parallel_upload_guard() {
 }
 
 #[tokio::test]
+async fn privacy_cancels_playlist_export_before_the_next_file() {
+    let posts = Arc::<AtomicUsize>::default();
+    let sent = posts.clone();
+    let writing = Arc::new(tokio::sync::Notify::new());
+    let gate = writing.clone();
+    let f = Fixture::logged(move |r| match r.path.as_str() {
+        "/users/321/playlists/create" => launch(&r),
+        "/loader/upload-url" => target("22"),
+        "/post" => {
+            sent.fetch_add(1, Ordering::SeqCst);
+            gate.notify_one();
+            Reply::slow()
+        }
+        _ => panic!("unexpected route during cancelled export"),
+    })
+    .await;
+    let (context, _) = mount(&f, b"fixture");
+    let mut args = [
+        json!("List"),
+        json!([{"file":"mine"},{"file":"mine"}]),
+        context,
+    ];
+    let preview = f.call("catalogPreview", &args).await.unwrap();
+    for (i, entry) in args[1].as_array_mut().unwrap().iter_mut().enumerate() {
+        entry["stamp"] = preview["stamps"][i.to_string()].clone();
+    }
+    let transfer = f.call("upload", &args);
+    tokio::pin!(transfer);
+    tokio::select! {
+        _ = &mut transfer => panic!("export ended before first upload"),
+        started = timeout(Duration::from_secs(10), writing.notified()) => started.unwrap(),
+    }
+    f.call("cancelExport", &[]).await.unwrap();
+    assert_eq!(
+        timeout(Duration::from_secs(2), transfer)
+            .await
+            .unwrap()
+            .unwrap_err(),
+        CANCELLED
+    );
+    assert_eq!(seen(&posts), 1);
+}
+
+#[tokio::test]
 async fn mixed_playlist_preserves_order_progress_and_revision_batches() {
     let batches = Arc::<AtomicUsize>::default();
     let count = batches.clone();

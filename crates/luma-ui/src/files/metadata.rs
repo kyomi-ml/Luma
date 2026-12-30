@@ -578,6 +578,26 @@ mod tests {
         assert!(app.files.overrides.contains(&1));
     }
     #[test]
+    fn restored_opt_out_never_schedules_a_search_for_unmatched_files() {
+        let mut app = fixture();
+        app.data["settings"]["autoFileMetadata"] = false.into();
+        app.metadata_restart();
+        assert!(app.files.meta.due.is_none());
+        app.player.active = app.data["files"][1].clone();
+        app.metadata_tick();
+        assert!(app.files.meta.due.is_none());
+        assert!(app.requests().is_empty());
+        app.data["settings"]["autoFileMetadata"] = true.into();
+        app.metadata_tick();
+        assert!(app.files.meta.due.is_some());
+        app.files.meta.due = Some(Instant::now());
+        app.metadata_tick();
+        ok(&mut app, "ownedFiles", json!(["two"]));
+        app.metadata_tick();
+        assert_eq!(request(&mut app, "search").args, json!(["Nova Cloud", 0]));
+    }
+
+    #[test]
     fn owner_filter_stops_on_private_profile_and_ignores_late_results() {
         let mut app = fixture();
         app.metadata_restart();

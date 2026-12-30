@@ -103,6 +103,7 @@ pub struct Motion {
     pub presence: f32,
     pub dt: f32,
     pub transition: f32,
+    enabled: bool,
     page_from: f32,
     pub dir: f32,
     last: Instant,
@@ -122,6 +123,7 @@ impl Default for Motion {
             presence: 0.75,
             dt: 0.,
             transition: 1.,
+            enabled: true,
             dir: 1.,
             page_from: 1.,
             last: Instant::now(),
@@ -133,7 +135,8 @@ impl Default for Motion {
 impl Motion {
     pub fn change_page(&mut self, direction: f32) {
         self.page_from = (1. - self.transition) * self.dir;
-        self.transition = 0.;
+        // Navigation can run between tick() and painting the body in the same frame.
+        self.transition = if self.enabled { 0. } else { 1. };
         self.dir = direction;
         self.last_input = Instant::now();
     }
@@ -142,6 +145,7 @@ impl Motion {
         (self.dir + self.page_from * 0.25).clamp(-1., 1.) * 16. * (1. - t).powi(3)
     }
     pub fn tick(&mut self, input: MotionInput) {
+        self.enabled = input.enabled;
         let now = Instant::now();
         self.dt = now.duration_since(self.last).as_secs_f32();
         self.last = now;

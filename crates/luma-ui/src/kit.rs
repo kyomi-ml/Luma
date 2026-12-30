@@ -335,11 +335,19 @@ pub fn anim(ctx: &Context, id: Id, active: bool, seconds: f32) -> f32 {
 }
 
 pub fn hit(ui: &mut Ui, r: Rect, id: Id, name: &str, sense: Sense) -> Response {
+    raw_hit(ui, r, id, tr(name), sense)
+}
+
+/// Personal names and imported text must match what is drawn by `line`.
+pub(crate) fn raw_hit(ui: &mut Ui, r: Rect, id: Id, name: &str, sense: Sense) -> Response {
+    let response = focusable_hit(ui, r, id, sense);
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, response.enabled(), name));
+    response
+}
+
+pub(crate) fn focusable_hit(ui: &mut Ui, r: Rect, id: Id, sense: Sense) -> Response {
     let response = ui.interact(r, id, sense);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, response.enabled(), tr(name)));
-    if response.has_focus()
-        && ui.input(|i| i.key_pressed(Key::Tab) || i.pointer.hover_pos().is_none())
-    {
+    if response.has_focus() {
         border(ui.painter(), r.expand(1.), action_radius(r) + 1., WHITE);
     }
     response.on_hover_cursor(CursorIcon::PointingHand)
@@ -463,6 +471,86 @@ pub fn check(ui: &mut Ui, name: &str, value: &mut bool) -> bool {
     });
     clicked
 }
+#[cfg(test)]
+mod accessibility_tests {
+    use super::*;
+    use crate::{Graphics, Luma};
+    use serde_json::json;
+
+    #[test]
+    fn focus_ring_survives_tab_with_a_visible_pointer() {
+        let ctx = Context::default();
+        let control = rect(20., 20., 80., 30.);
+        let frame = |time, events| {
+            let out = ctx.run(
+                RawInput {
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                        hit(ui, control, Id::new("one"), "Главная", Sense::click());
+                    });
+                },
+            );
+            out.shapes.iter().any(|s| matches!(s.shape, Shape::Mesh(_)))
+        };
+        assert!(!frame(0., vec![Event::PointerMoved(control.center())]));
+        assert!(frame(
+            0.1,
+            vec![Event::Key {
+                key: Key::Tab,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]
+        ));
+        assert!(frame(1.2, vec![]));
+        let click_elsewhere = |pressed| Event::PointerButton {
+            pos: pos2(180., 180.),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        assert!(!frame(
+            1.3,
+            vec![click_elsewhere(true), click_elsewhere(false)]
+        ));
+    }
+
+    #[test]
+    fn sidebar_preserves_personal_title_and_honors_both_transparency_preferences() {
+        let ctx = Context::default();
+        let mut app = Luma::with_context(ctx.clone(), Graphics::default());
+        ctx.enable_accesskit();
+        for (system, user) in [(true, false), (false, true), (false, false), (true, true)] {
+            app.install(&mut json!({
+                "profile":{"epoch":1}, "solid":system,
+                "data":{"settings":{"language":"en","solid":user},
+                        "lists":[{"id":"personal","title":"Главная","tracks":[]}]}
+            }))
+            .unwrap();
+            let out = ctx.run(
+                RawInput {
+                    screen_rect: Some(rect(0., 0., 1300., 940.)),
+                    ..Default::default()
+                },
+                |ctx| app.render(ctx),
+            );
+            assert_eq!(solid(), system || user);
+            assert_eq!(app.settings()["solid"], user);
+            let tree = out.platform_output.accesskit_update.unwrap();
+            let id = Id::new(("playlist-short", "personal")).value();
+            let (_, entry) = tree.nodes.iter().find(|(key, _)| key.0 == id).unwrap();
+            assert_eq!(entry.label(), Some("Главная"));
+            assert!(tree.nodes.iter().any(|(_, n)| n.label() == Some("Home")));
+        }
+        appearance(false, true, false);
+    }
+}
+
 #[cfg(test)]
 mod fade_tests {
     use super::contour::gradient_mesh;

@@ -293,8 +293,12 @@ async fn music(window: WebviewWindow, name: String, mut args: Value) -> Reply {
             .await;
         }
         "catalogPreview" | "upload" => {
-            let context =
-                database(app, "yandexContext", json!({"epoch":args[2],"op":"owned"})).await?;
+            let context = database(
+                app,
+                "yandexContext",
+                json!({"epoch":args[2],"op":"owned","export":true}),
+            )
+            .await?;
             return svc.request(&name, json!([args[0], args[1], context])).await;
         }
         "ownedFiles" => {
@@ -652,10 +656,19 @@ fn main() {
                 return;
             }
         }
-        let _ = Command::new(root.join("noctlume.exe"))
+        drop(instance);
+        if Command::new(root.join("noctlume.exe"))
+            .arg("--classic")
             .env("NOSOCIETY_FIXED", "1")
             .env("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", fixed)
-            .spawn();
+            .spawn()
+            .is_err()
+        {
+            rfd::MessageDialog::new()
+                .set_title("Luma")
+                .set_description("Не удалось запустить режим совместимости. Повторите запуск Luma.")
+                .show();
+        }
         return;
     }
     let result = tauri::Builder::default()

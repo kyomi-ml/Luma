@@ -412,7 +412,7 @@ impl Luma {
                         state::object(value).remove("enabled");
                     }
                 }
-                remove = action(ui, &format!("{}{}", tr("Убрать полосу "), selected + 1));
+                remove = action(ui, &format!("{} {}", tr("Убрать полосу"), selected + 1));
             });
             if remove {
                 values.remove(selected);

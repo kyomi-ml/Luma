@@ -202,6 +202,10 @@ impl Luma {
         }
     }
 
+    pub(crate) fn bulk_active(&self) -> bool {
+        !self.lists.bulk.version.is_empty()
+    }
+
     pub(crate) fn playlist_bulk_ui(&mut self, ui: &mut Ui) -> bool {
         if self.nav.page == "queue" {
             return false;
@@ -217,7 +221,7 @@ impl Luma {
         }
         let all = !ui.ctx().wants_keyboard_input()
             && ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::A));
-        let active = !self.lists.bulk.version.is_empty();
+        let active = self.bulk_active();
         let toggle = ui
             .horizontal_wrapped(|ui| {
                 let clicked = button(
@@ -246,10 +250,11 @@ impl Luma {
                 clicked
             })
             .inner;
-        if active
-            && (toggle
-                || (self.nav.modal.is_empty() && ui.input(|i| i.key_pressed(egui::Key::Escape))))
-        {
+        let escape = active
+            && self.nav.drawer.is_empty()
+            && !self.shortcuts_blocked(ui.ctx())
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if active && toggle || escape {
             self.lists.bulk = Selection::default();
             return false;
         }
@@ -336,6 +341,30 @@ impl Luma {
 mod tests {
     use super::*;
     use crate::lists::tests::fixture;
+
+    #[test]
+    fn escape_closes_the_queue_before_clearing_selection() {
+        use crate::chrome::tests::press;
+        let mut app = fixture();
+        app.go("list", "local");
+        app.playlist_table();
+        app.lists.bulk.version = app.bulk_version();
+        app.select_all_playable();
+        app.nav.fullscreen = true;
+        app.drawer("queue");
+        press(&mut app, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(app.nav.drawer.is_empty());
+        assert_eq!(app.bulk_rows().len(), 3);
+        press(&mut app, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(app.lists.bulk.version.is_empty());
+        assert!(!app.requests().iter().any(|r| r.name == "window"));
+        press(&mut app, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(
+            app.requests()
+                .iter()
+                .any(|r| r.name == "window" && r.args[0] == "exitFullscreen")
+        );
+    }
 
     #[test]
     fn shift_and_filtered_selection_preserve_source_order_and_repeated_ids() {

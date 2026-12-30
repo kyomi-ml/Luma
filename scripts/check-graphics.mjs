@@ -346,7 +346,7 @@ async function check(browser, mode) {
     await page.close()
   }
 }
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: graphicsTestArgs })
+const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }), headless: true, args: graphicsTestArgs })
 try {
   for (const mode of ['fallback', 'worker', 'blocked', 'no-gl']) await check(browser, mode)
 } finally {

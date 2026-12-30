@@ -250,6 +250,19 @@ impl Luma {
             self.modal("track");
             return false;
         }
-        resp.clicked()
+        if !resp.clicked_by(PointerButton::Primary) {
+            return resp.clicked();
+        }
+        // egui counts successive clicks across widgets. Only coalesce clicks
+        // on the same occurrence of the same recording.
+        let row = id.with((self.epoch, crate::id_of(t)));
+        let now = ui.input(|i| i.time);
+        let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
+        ui.data_mut(|data| {
+            let key = Id::new("last-song-click");
+            let last = data.get_temp::<(Id, f64)>(key);
+            data.insert_temp(key, (row, now));
+            !last.is_some_and(|(prev, time)| prev == row && now - time < delay)
+        })
     }
 }

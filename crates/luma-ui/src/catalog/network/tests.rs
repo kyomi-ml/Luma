@@ -199,3 +199,28 @@ fn offline_recovery_is_bounded_and_manual_retry_stays_available() {
     assert_eq!(app.remote["account"]["uid"], 90);
     assert!(app.requests().is_empty());
 }
+
+#[test]
+fn failed_warm_before_success_still_schedules_recovery() {
+    let mut a = signed(false);
+    a.refresh_yandex_library();
+    let calls = a.requests();
+    let lists = calls.iter().find(|r| r.name == "playlists").unwrap();
+    let mut data = roster(false);
+    data["pendingCache"] = json!([["7", 321], ["7", 222]]);
+    ok(&mut a, lists.id, data);
+    a.tick_catalog_network();
+    let first = take(&mut a, "playlistWarm");
+    a.receive(crate::Event::Result(first.id, Err("Offline".into())));
+    a.catalog_state.network.due = None;
+    a.tick_catalog_network();
+    let second = take(&mut a, "playlistWarm");
+    ok(&mut a, second.id, json!(true));
+    a.tick_catalog_network();
+    let n = &a.catalog_state.network;
+    assert!(n.not_saved);
+    assert!(
+        n.next.is_some() || !n.queue.is_empty(),
+        "Unsaved list, no retry after a transient error followed by success"
+    );
+}

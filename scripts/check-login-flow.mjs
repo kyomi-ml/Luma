@@ -94,7 +94,7 @@ function fixture({ language, confirmed }) {
 }
 
 const browser = await chromium.launch({
-  channel: 'chrome',
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }),
   headless: true,
   args: ['--mute-audio'],
 })

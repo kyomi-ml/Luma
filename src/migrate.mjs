@@ -22,12 +22,22 @@ export function migrateLibrary(storage) {
     }
   }
   const tracks = (items) => items.map(convert).filter(Boolean)
-  const list = (l) => ({ ...l, cover: cleanCover(l.cover), tracks: tracks(l.tracks || []) })
+  const list = (l) => {
+    // Validate before the object spread can turn a corrupt scalar into an empty playlist.
+    if (!l || typeof l !== 'object' || Array.isArray(l)) throw Error()
+    return { ...l, cover: cleanCover(l.cover), tracks: tracks(l.tracks ?? []) }
+  }
   try {
     const old = read('queue', []),
       pos = read('position', 0)
     const queue = tracks(old)
     const index = Math.max(0, Math.min(queue.length - 1, tracks(old.slice(0, pos)).length))
+    const resume = read('resume', null)
+    const selected = old[pos]
+    // Keep progress only when this queue entry survives the conversion.
+    // A removed item can share its resulting index with a different song.
+    if (resume && retired(selected) && selected.file && resume.id === selected.id)
+      write('resume', { ...resume, id: convert(selected).id })
     const settings = read('settings', {})
     delete settings.spotifySource
     const files = read('files', [])

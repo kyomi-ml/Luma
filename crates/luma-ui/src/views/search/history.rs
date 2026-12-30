@@ -7,6 +7,7 @@ pub(crate) struct Route {
     page: String,
     target: String,
     prefs: String,
+    file_tool: Option<crate::files::Page>,
     filter: String,
     tab: String,
     sort: String,
@@ -55,6 +56,7 @@ impl Luma {
             page: self.nav.page.clone(),
             target: self.nav.target.clone(),
             prefs: self.nav.prefs.clone(),
+            file_tool: self.file_route(),
             filter,
             tab: tab_field(&self.nav.page)
                 .map(|k| string(&self.temp[k]).to_owned())
@@ -81,6 +83,9 @@ impl Luma {
             self.nav.prefs = entry.prefs;
         }
         self.arrive(direction);
+        if let Some(page) = entry.file_tool {
+            self.file_page(page);
+        }
         let private = self.settings()["privateMode"] == true;
         if self.nav.page == "search" {
             let owner = key(&self.remote["account"]["uid"]);

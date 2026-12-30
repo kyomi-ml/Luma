@@ -31,7 +31,7 @@ use folder::Folder;
 pub(crate) use track::track_row;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-enum Page {
+pub(crate) enum Page {
     #[default]
     Folders,
     Health,
@@ -248,7 +248,20 @@ impl Luma {
     pub(crate) fn open_quality_tools(&mut self) {
         self.go("tools", "quality");
     }
-    fn file_page(&mut self, page: Page) {
+    pub(crate) fn file_route(&self) -> Option<Page> {
+        if self.nav.page != "tools" || self.nav.target == "quality" {
+            return None;
+        }
+        // Keep only a panel identifier. Editors, transfers and record-specific
+        // views cannot be reconstructed without their transient selection.
+        Some(match self.files.page {
+            Page::Edit | Page::Batch => Page::Health,
+            Page::Versions | Page::Album | Page::Catalog | Page::Uploads => Page::Folders,
+            page => page,
+        })
+    }
+
+    pub(crate) fn file_page(&mut self, page: Page) {
         self.checks_stop();
         self.files.page = page;
         if self.nav.page != "tools" || self.nav.target == "quality" {

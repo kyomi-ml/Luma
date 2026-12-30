@@ -145,13 +145,16 @@ impl Mixer {
             self.reclock = Some(Instant::now() + Duration::from_millis(65));
         }
         self.processor.configure(&config.eq);
-        self.config = config;
-        for deck in [&mut self.current, &mut self.prepared, &mut self.following]
+        if let Some(deck) = &mut self.current {
+            deck.configure(&config);
+        }
+        for deck in [&mut self.prepared, &mut self.following]
             .into_iter()
             .flatten()
         {
-            deck.configure(&self.config);
+            deck.configure_preload(&self.config, &config, &mut self.pool);
         }
+        self.config = config;
         self.plan();
     }
 
@@ -171,7 +174,7 @@ impl Mixer {
         self.stop_preview();
         self.reference = Calibration::default();
         if pause {
-            self.pause();
+            self.pause_and_end_fade();
         }
         self.target_volume = self.target_volume.min(0.25);
         self.volume = self.target_volume;
@@ -268,6 +271,9 @@ impl Mixer {
     pub fn pause(&mut self) {
         self.stop_preview();
         self.paused = true;
+    }
+    fn pause_and_end_fade(&mut self) {
+        self.pause();
         self.fading = None;
     }
     pub fn resume(&mut self) {
@@ -291,7 +297,7 @@ impl Mixer {
     pub fn stop(&mut self) {
         self.current = None;
         self.clear_next();
-        self.pause();
+        self.pause_and_end_fade();
         self.timer = Timer::default();
         self.analyzer.follow(None, &self.config);
         self.reclock = None;
@@ -384,7 +390,7 @@ impl Mixer {
             }
         }
         if self.current.is_none() {
-            self.pause();
+            self.pause_and_end_fade();
             self.clear_next();
         } else if self.prepared.is_none() {
             // A broken first entry must not silently skip a queue position.
@@ -397,7 +403,7 @@ impl Mixer {
 
     fn elapsed_timer(&mut self) {
         self.sleep(Sleep::Off);
-        self.pause();
+        self.pause_and_end_fade();
         self.clear_next();
         self.events.push(Event::SleepElapsed {
             serial: self.serial(),
@@ -449,7 +455,7 @@ impl Mixer {
                 if deck.track.duration == 0. {
                     deck.track.duration = deck.elapsed();
                 }
-                self.pause();
+                self.pause_and_end_fade();
                 self.events.push(Event::Ended { serial });
                 return None;
             }
@@ -704,6 +710,78 @@ mod tests {
             assert!((l.hypot(*r) - 0.25).abs() < 0.00001);
         }
         assert!((data[76_000][0] - data[76_000][1]).abs() < 0.00001);
+
+        let mut interrupted = session(80_000, 80_000, false);
+        let mut resumed = vec![[0.; 2]; count];
+        let at = 76_000;
+        assert_eq!(interrupted.render(&mut resumed[..at], Instant::now()), at);
+        interrupted.pause();
+        assert_eq!(interrupted.render(&mut resumed[at..], Instant::now()), 0);
+        interrupted.resume();
+        assert_eq!(
+            interrupted.render(&mut resumed[at..], Instant::now()),
+            count - at
+        );
+        assert_eq!(resumed[at], data[at]);
+        assert_eq!(resumed, data[..count]);
+    }
+
+    #[test]
+    fn changing_album_edges_reopens_only_preloads_with_a_new_start() {
+        use crate::pcm::{File, wav};
+        let first = File::new(wav(RATE, 1, 1024));
+        let mut bytes = wav(RATE, 1, RATE as usize * 4);
+        let marker = 44 + 2 * RATE as usize * 2;
+        bytes[44..marker].fill(0);
+        bytes[marker..marker + 2].copy_from_slice(&16384_i16.to_le_bytes());
+        let second = File::new(bytes);
+        let config = |keep| {
+            Config::from_json(
+                &json!({"gapless":true,"skipSilence":true,"keepAlbumEdges":keep}),
+                &json!({"limiter":false}),
+            )
+        };
+        let wait_ready = |m: &mut Mixer| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                m.tick(Instant::now());
+                if m.current.as_ref().unwrap().status == State::Ready
+                    && m.snapshot(0).diagnostics.prepared_count == 2
+                {
+                    break;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        for keep in [true, false] {
+            let mut mixer = Mixer::new(RATE);
+            mixer.set_volume(1.);
+            let edges = |enabled: bool| if enabled { json!(["id:7"]) } else { json!([]) };
+            mixer.configure(config(edges(!keep)));
+            let mut current = Track::new(1, Source::File(first.0.clone()));
+            current.meta = json!({"albumId":7,"analysis":{}});
+            mixer.play(current).unwrap();
+            let mut next = Track::new(2, Source::File(second.0.clone()));
+            next.duration = 4.;
+            next.meta = json!({"albumId":7,"analysis":{"first":2.}});
+            mixer.prepare(next).unwrap();
+            mixer
+                .prepare_after(2, Track::new(3, Source::File(first.0.clone())))
+                .unwrap();
+            wait_ready(&mut mixer);
+            assert_eq!(mixer.render(&mut [[0.; 2]; 24], Instant::now()), 24);
+            let position = mixer.snapshot(0).elapsed;
+            mixer.configure(config(edges(keep)));
+            assert_eq!(mixer.snapshot(0).elapsed, position);
+            assert_eq!(mixer.current.as_ref().unwrap().status, State::Ready);
+            assert_eq!(mixer.following.as_ref().unwrap().status, State::Ready);
+            wait_ready(&mut mixer);
+            let mut frames = [[0.; 2]; 1001];
+            assert_eq!(mixer.render(&mut frames, Instant::now()), frames.len());
+            assert_eq!(mixer.serial(), 2);
+            assert_eq!(frames[1000], [if keep { 0. } else { 0.5 }; 2]);
+        }
     }
     #[test]
     fn trimmed_handoff_keeps_independent_album_and_track_gain_during_fade() {

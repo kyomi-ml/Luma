@@ -27,6 +27,20 @@ assert.throws(() => legacyState({ getItem: (key) => (key === 'files' ? '[' : nul
 const old = legacy({ ...profile, service: 'obsolete' })
 assert.deepEqual(legacyState(old).state.queue, profile.queue)
 assert.equal(old.getItem('service'), '"obsolete"')
+const retired = { id: 'sp-7', file: 'clip' }
+const playback = { service: 'obsolete', position: 0, resume: { id: 'sp-7', time: 45 } }
+const kept = legacyState(legacy({ ...playback, queue: [retired, a] }))
+assert.deepEqual(kept.state.resume, { id: 'local-clip', time: 45 })
+assert.equal(kept.warning, '')
+const removed = legacyState(legacy({ ...playback, queue: [{ id: retired.id }, a] }))
+assert.equal(removed.state.resume, null)
+assert.ok(removed.warning)
+assert.throws(() => legacyState(legacy({ lists: [{ id: 'p' }, 42] })), /lists/)
+const malformed = legacy({ ...playback, lists: [{ id: 'p', tracks: [a] }, 42] })
+const originalLists = malformed.getItem('lists')
+assert.throws(() => legacyState(malformed), /Исходные данные сохранены/)
+assert.equal(malformed.getItem('lists'), originalLists)
+assert.equal(malformed.getItem('service'), '"obsolete"')
 
 const writes = []
 let openGate

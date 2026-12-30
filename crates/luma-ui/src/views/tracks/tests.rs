@@ -114,6 +114,46 @@ fn click_row(app: &mut Luma, row: usize) {
     }
 }
 
+fn wait_between_clicks(app: &Luma) {
+    let now = app.context.input(|i| i.time);
+    let _ = app.context.run(
+        RawInput {
+            time: Some(now + 1.),
+            ..Default::default()
+        },
+        |_| {},
+    );
+}
+
+#[test]
+fn double_click_starts_the_selected_row_once_and_a_later_click_pauses_it() {
+    for started in [false, true] {
+        let mut app = fixture("album");
+        click_row(&mut app, 1);
+        assert_eq!(app.player.index, 1);
+        assert_eq!(app.player.active["id"], "8");
+        let serial = app.player.serial;
+        if started {
+            app.player_event(json!({"event":"started","serial":serial}));
+        }
+        click_row(&mut app, 1);
+        let requests = app.requests();
+        assert_eq!(requests.iter().filter(|r| r.name == "playTrack").count(), 1);
+        assert!(
+            !requests
+                .iter()
+                .any(|r| matches!(r.name.as_str(), "pause" | "stop"))
+        );
+        assert_eq!(app.player.serial, serial);
+        if !started {
+            app.player_event(json!({"event":"started","serial":serial}));
+        }
+        wait_between_clicks(&app);
+        click_row(&mut app, 1);
+        assert!(app.requests().iter().any(|r| r.name == "pause"));
+    }
+}
+
 #[test]
 fn clicking_current_cover_pauses_and_resumes_at_the_same_position_in_the_original_queue() {
     for page in [
@@ -132,6 +172,7 @@ fn clicking_current_cover_pauses_and_resumes_at_the_same_position_in_the_origina
             "{page}"
         );
         assert!(!app.player.playing);
+        wait_between_clicks(&app);
         click_row(&mut app, 0);
         let requests = app.requests();
         assert_eq!(

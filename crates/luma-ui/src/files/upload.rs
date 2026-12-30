@@ -412,7 +412,9 @@ impl Luma {
             return;
         }
         if s.busy
-            || s.ready.is_some()
+            || s.ready
+                .as_ref()
+                .is_some_and(|plan| !plan.pending.is_empty())
             || self.files.catalog.sending
             || matches!(self.files.page, Page::Catalog | Page::Uploads)
         {
@@ -1030,6 +1032,43 @@ mod tests {
     use super::*;
     use crate::Event;
 
+    #[test]
+    fn empty_preview_does_not_suspend_automatic_uploads() {
+        let mut a = fixture();
+        a.data["settings"]["yandexFilesAuto"] = true.into();
+        let hash = "a".repeat(64);
+        a.data["files"] = json!([{"file":"stored","id":"local-stored","digest":hash}]);
+        a.upload_tick();
+        a.upload_begin(false, false, None);
+        ok(&mut a, "yandexFiles", json!({"files":[{"id":hash}]}));
+        ok(
+            &mut a,
+            "yandexFiles",
+            json!([{"key":"stored","size":1000,"modified":17.5}]),
+        );
+        a.upload_tick();
+        assert!(!a.files.upload.busy);
+        assert_eq!(a.files.upload.ready.as_ref().unwrap().pending.len(), 0);
+        assert!(a.files.upload.ready.is_some());
+        a.nav.page = "home".into();
+        a.files_enter();
+        a.data["files"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"file":"new","id":"local-new","digest":"b".repeat(64)}));
+        a.reindex();
+        a.uploads_changed();
+        a.upload_tick();
+        a.requests();
+        for _ in 0..3 {
+            a.files.upload.next_auto = Some(Instant::now());
+            a.upload_tick();
+        }
+        assert!(
+            a.requests().iter().any(|r| r.name == "yandexFiles"),
+            "manual draft still blocks auto"
+        );
+    }
     #[test]
     fn preview_pages_are_bounded_and_cancel_discards_every_partial_row() {
         let mut app = fixture();

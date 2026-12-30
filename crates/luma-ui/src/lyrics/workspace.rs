@@ -252,7 +252,7 @@ impl Luma {
             ),
         );
         for row in doc.rows.iter().take(3) {
-            message(ui, &row.text.chars().take(120).collect::<String>());
+            raw_message(ui, &row.text.chars().take(120).collect::<String>());
         }
         let replace = self.lyric_record()["imported"]["text"].is_string();
         if replace {
@@ -579,7 +579,7 @@ impl Luma {
                         ui.allocate_exact_size(vec2(ui.available_width(), 43.), Sense::hover());
                     let content = rect(r.left(), r.top(), r.width() - 37., 43.);
                     let value = string(&note["text"]);
-                    if hit(
+                    if raw_hit(
                         ui,
                         content,
                         out.id.with(("seek-note", i)),
@@ -637,5 +637,47 @@ impl Luma {
             next.push(self.temp["lyrics"]["removedNote"].take());
             self.save_notes(next);
         }
+    }
+}
+
+#[cfg(test)]
+mod accessibility_tests {
+    use super::*;
+
+    #[test]
+    fn import_preview_and_seek_labels_keep_dictionary_words_verbatim() {
+        let ctx = Context::default();
+        let mut app = Luma::with_context(ctx.clone(), crate::Graphics::default());
+        ctx.enable_accesskit();
+        let text = "[00:01]Главная\n[00:02]Настройки\n[00:03]Громкость";
+        let doc = Arc::new(Document::parse(text, 60., 0, 1.));
+        app.library_lyrics.pending = Some(Imported {
+            text: text.into(),
+            preview: Parsed {
+                doc: doc.clone(),
+                ..Default::default()
+            },
+        });
+        for english in [false, true] {
+            appearance(english, false, false);
+            let out = ctx.run(RawInput::default(), |ctx| {
+                CentralPanel::default().show(ctx, |ui| {
+                    app.lyric_import_preview(ui);
+                    app.lyric_sheet(ui, &doc, "reader", 350., false);
+                });
+            });
+            let tree = out.platform_output.accesskit_update.unwrap();
+            for word in ["Главная", "Настройки", "Громкость"] {
+                assert!(
+                    tree.nodes.iter().any(|(_, n)| n.value() == Some(word)),
+                    "preview: {word}"
+                );
+                assert!(
+                    tree.nodes.iter().any(|(_, n)| n.label() == Some(word)),
+                    "seek: {word}"
+                );
+            }
+        }
+        appearance(false, true, false);
     }
 }

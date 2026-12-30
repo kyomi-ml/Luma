@@ -48,7 +48,6 @@ const GROUPS: &[(&str, &[&str])] = &[
 ];
 const COMMON: &[&str] = &[
     "outputs",
-    "outputSound",
     "pauseDisconnect",
     "keys",
     "keysOn",
@@ -59,6 +58,10 @@ const COMMON: &[&str] = &[
     "repo",
     "exclusive",
 ];
+const COUNTERS: [&str; 3] = ["played", "failed", "replaced"];
+// Recompute the cached offer once on older installations. The original source
+// and the transferred table remain authoritative across application restarts.
+const OFFER: &str = "groupsV2";
 
 #[derive(Default)]
 pub struct Hub {
@@ -66,6 +69,7 @@ pub struct Hub {
     owner: i64,
     epoch: u64,
     online: bool,
+    deferred: bool,
 }
 fn device_value(c: &Connection, key: &str) -> Result<Value> {
     let s: Option<String> = c
@@ -99,12 +103,68 @@ fn state(c: &Connection) -> Result<Value> {
     if files.is_array() {
         result["files"] = files;
     }
-    if let Value::Object(common) = device_value(c, "common")? {
-        for (k, v) in common {
-            result["settings"][k] = v;
+    if let Value::Object(mut common) = device_value(c, "common")? {
+        for key in COMMON {
+            if let Some(value) = common.remove(*key) {
+                result["settings"][*key] = value;
+            }
         }
     }
     Ok(result)
+}
+// Older versions saved endpoint EQ and levels without an owner. Leave that
+// data on disk, but never assign it to whichever profile happens to open first.
+// The old last output can only lower this profile's initial volume, once.
+fn isolate_output_sound(c: &mut Connection) -> Result<()> {
+    let tx = c.transaction()?;
+    let settings: Option<String> = tx
+        .query_row(
+            "SELECT value FROM profile_values WHERE key='settings'
+         AND json_type(value,'$.outputSound') IS NULL
+         AND json_type(value,'$.lastSoundOutput')='text'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(settings) = settings else {
+        return Ok(());
+    };
+    let mut settings: Value = serde_json::from_str(&settings)?;
+    let common = device_value(&tx, "common")?;
+    if !common["outputSound"].is_object() {
+        return Ok(());
+    }
+    let id = settings["lastSoundOutput"]
+        .as_str()
+        .ok_or("invalid output")?;
+    let mut patch = json!({});
+    if let Some(limit) = common["outputSound"][id]["volume"]
+        .as_f64()
+        .filter(|v| *v > 0. && *v <= 1.)
+    {
+        for field in ["volume", "beforeMute"] {
+            let level: Option<String> = tx
+                .query_row(
+                    "SELECT value FROM profile_values WHERE key=?",
+                    [field],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if level
+                .as_deref()
+                .and_then(|v| v.parse::<f64>().ok())
+                .unwrap_or(0.25)
+                > limit
+            {
+                patch[field] = json!(limit);
+            }
+        }
+    }
+    settings["outputSound"] = json!({});
+    patch["settings"] = settings;
+    apply(&tx, &patch)?;
+    tx.commit()?;
+    Ok(())
 }
 fn update(c: &Connection, owner: i64, patch: Value) -> Result<()> {
     update_shared(c, owner, patch, &Default::default())
@@ -200,10 +260,13 @@ fn available(c: &Connection, old: &Value) -> Result<Value> {
             .sum::<usize>();
         let total = match *group {
             "queue" => old["queue"].as_array().map_or(0, Vec::len),
-            "statistics" => old["journal"]
-                .as_array()
-                .map_or(0, Vec::len)
-                .max(old["counts"]["played"].as_u64().unwrap_or(0) as usize),
+            "statistics" => old["journal"].as_array().map_or(0, Vec::len).max(
+                COUNTERS
+                    .iter()
+                    .map(|k| old["counts"][*k].as_u64().unwrap_or(0))
+                    .max()
+                    .unwrap_or_default() as usize,
+            ),
             _ => count,
         };
         if total > 0 {
@@ -217,6 +280,19 @@ fn transfer(c: &Connection, owner: i64, request: &Value) -> Result<()> {
     let mut patch = json!({});
     let current = read_state(c)?;
     let groups = request["groups"].as_array().ok_or("select categories")?;
+    if groups.iter().any(|g| g == "collections")
+        && let Some(lists) = old.get("lists")
+        && !lists
+            .as_array()
+            .is_some_and(|items| items.iter().all(|l| l["tracks"].is_array()))
+    {
+        return Err("invalid playlist in legacy collections".into());
+    }
+    if groups.iter().any(|g| g == "statistics")
+        && old.get("counts").is_some_and(|counts| !counts.is_object())
+    {
+        return Err("invalid legacy statistics".into());
+    }
     for (group, keys) in GROUPS {
         if !groups.iter().any(|g| g == group) {
             continue;
@@ -265,7 +341,7 @@ fn transfer(c: &Connection, owner: i64, request: &Value) -> Result<()> {
                     *extra = items;
                 }
             } else if *k == "counts" {
-                for key in ["played", "failed", "replaced"] {
+                for key in COUNTERS {
                     merged[key] = json!(
                         merged[key]
                             .as_u64()
@@ -311,8 +387,7 @@ fn transfer(c: &Connection, owner: i64, request: &Value) -> Result<()> {
     if !patch.as_object().is_some_and(|o| o.is_empty()) {
         update(c, owner, patch)?;
     }
-    put(c, "groups", &available(c, &old)?)?;
-    put(c, "deferred", &json!(true))
+    put(c, OFFER, &available(c, &old)?)
 }
 
 fn cased_name_exists(c: &Connection, name: &str) -> Result<bool> {
@@ -412,13 +487,14 @@ impl Hub {
             if device_value(&tx, "source")? != original {
                 return Err("import mismatch".into());
             }
-            put(&tx, "groups", &available(&tx, &original)?)?;
+            put(&tx, OFFER, &available(&tx, &original)?)?;
             put(&tx, "prepared", &json!(true))?;
             tx.commit()?;
             if from_sql {
                 c.execute("DETACH DATABASE prior", [])?;
             }
         }
+        isolate_output_sound(&mut c)?;
         self.epoch += 1;
         self.db = Some(c);
         self.owner = owner;
@@ -474,14 +550,14 @@ impl Hub {
         for row in q.query_map([], |r| r.get::<_, String>(0))? {
             unowned.push(row?)
         }
-        let mut groups = device_value(c, "groups")?;
+        let mut groups = device_value(c, OFFER)?;
         if groups.is_null() {
             groups = available(c, &device_value(c, "source")?)?;
-            put(c, "groups", &groups)?;
+            put(c, OFFER, &groups)?;
         }
         Ok(
             json!({"owner":self.owner,"online":self.online,"name":name,"epoch":self.epoch,
-         "people":people,"shared":shared,"groups":groups,"unowned":unowned,"deferred":device_value(c,"deferred")?==true}),
+         "people":people,"shared":shared,"groups":groups,"unowned":unowned,"deferred":self.deferred}),
         )
     }
     pub(crate) fn write_snapshot(
@@ -573,6 +649,16 @@ impl Hub {
                     _ => return Err("unsupported file operation".into()),
                 }
                 if request["op"] == "owned" {
+                    if request["export"] == true
+                        && tx.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM profile_values WHERE key='settings'
+                            AND COALESCE(json_extract(value,'$.privateMode'),0)<>0)",
+                            [],
+                            |r| r.get::<_, bool>(0),
+                        )?
+                    {
+                        return Err("upload disabled".into());
+                    }
                     // Batch requests can only narrow the same ownership
                     // check. An empty or malformed batch must never fall
                     // back to enumerating the account's entire library.
@@ -658,7 +744,7 @@ impl Hub {
                 match cmd {
                     "bind" => bind(&tx, &value, Some(owner))?,
                     "storageWrite" => update(&tx, owner, value)?,
-                    "deferImport" => put(&tx, "deferred", &json!(true))?,
+                    "deferImport" => (),
                     "importSelected" => transfer(&tx, owner, &value)?,
                     "chooseLocal" => {
                         if self.online {
@@ -689,6 +775,11 @@ impl Hub {
             }
         };
         tx.commit()?;
+        // A successful partial import or dismissal hides the offer for this
+        // process only. Ignore the permanent deferred bit from older builds.
+        if matches!(cmd, "deferImport" | "importSelected") {
+            self.deferred = true;
+        }
         Ok(result)
     }
 }

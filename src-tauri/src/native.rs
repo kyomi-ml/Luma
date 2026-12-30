@@ -28,7 +28,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::{Arc, atomic::Ordering, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 
 #[cfg(not(feature = "qa"))]
@@ -42,26 +42,81 @@ fn media_enabled() -> bool {
 
 enum Message {
     Ui(Event),
-    Artwork(u64, u64, windows_media::Thumbnail),
+    Artwork(CoverTicket, Option<windows_media::Thumbnail>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CoverTicket {
+    epoch: u64,
+    serial: u64,
+    revision: u64,
+}
+
+enum CoverPhase {
+    Scheduled(Instant),
+    Pending,
+    Published,
+}
+
+struct CoverJob {
+    ticket: CoverTicket,
+    source: String,
+    phase: CoverPhase,
+    delay: Duration,
+}
+
+impl CoverJob {
+    fn claim(&mut self, now: Instant) -> Option<(CoverTicket, String)> {
+        if matches!(self.phase, CoverPhase::Scheduled(due) if now >= due) {
+            self.phase = CoverPhase::Pending;
+            Some((self.ticket, self.source.clone()))
+        } else {
+            None
+        }
+    }
+
+    fn finish(&mut self, ticket: CoverTicket, now: Instant, publish: impl FnOnce() -> bool) {
+        if self.ticket != ticket || !matches!(self.phase, CoverPhase::Pending) {
+            return;
+        }
+        if publish() {
+            self.phase = CoverPhase::Published;
+            self.source.clear();
+        } else {
+            self.phase = CoverPhase::Scheduled(now + self.delay);
+            self.delay = (self.delay * 2).min(Duration::from_secs(120));
+        }
+    }
 }
 
 fn reserve_thumbnail(
-    last: &mut Option<(u64, u64)>,
-    identity: (u64, u64),
-    public_art: bool,
+    last: &mut Option<CoverJob>,
+    ticket: CoverTicket,
+    source: &str,
     outcome: &Value,
-) -> bool {
+) {
     // Rejected/out-of-order snapshots have no effect on the live session.
     if outcome.is_null() {
-        return false;
+        return;
     }
     // A restored queue or the first Loading state has no SMTC target yet.
     // Marking it now would suppress the same cover once playback starts.
-    if !public_art || outcome["active"] != true {
+    if source.is_empty() || outcome["active"] != true {
         *last = None;
-        return false;
+        return;
     }
-    last.replace(identity) != Some(identity)
+    if last
+        .as_ref()
+        .is_some_and(|job| job.ticket.epoch == ticket.epoch && job.ticket.serial == ticket.serial)
+    {
+        return;
+    }
+    *last = Some(CoverJob {
+        ticket,
+        source: source.to_owned(),
+        phase: CoverPhase::Scheduled(Instant::now()),
+        delay: Duration::from_secs(5),
+    });
 }
 
 #[derive(Clone)]
@@ -80,12 +135,15 @@ impl Dispatch {
             self.ui(Event::Result(id, answer))
         }
     }
-    fn notifier(&self, window: std::num::NonZeroIsize) -> luma_runtime::Notify {
+    fn notifier(&self, wake: impl Fn() + Send + Sync + 'static) -> luma_runtime::Notify {
         let sender = self.clone();
         Arc::new(move |topic, value| {
             sender.ui(Event::Notify(topic.into(), value));
-            if matches!(topic, "reveal" | "control" | "key" | "exit" | "tray-like") {
-                window::wake_tray(window);
+            if matches!(
+                topic,
+                "reveal" | "control" | "key" | "exit" | "tray-like" | "media-control"
+            ) {
+                wake();
             }
         })
     }
@@ -99,7 +157,7 @@ struct Host {
     window: window::Window,
     surface: event_loop::Surface,
     shell: shell::Shell,
-    last_thumb: Option<(u64, u64)>,
+    last_thumb: Option<CoverJob>,
     covers: artwork::Disk,
     exiting: bool,
     spectrum_enabled: bool,
@@ -121,7 +179,7 @@ impl Host {
         let hwnd = handle.hwnd.get() as *mut std::ffi::c_void;
         let (sender, events) = mpsc::channel();
         let channel = Dispatch(sender, cc.egui_ctx.clone());
-        let notify = channel.notifier(handle.hwnd);
+        let notify = channel.notifier(move || window::wake_tray(handle.hwnd));
         let shell = shell::Shell::new(notify.clone());
         let hidden = shell.ready() && startup::hidden();
         let window = window::Window::new(hwnd, &profile, hidden);
@@ -192,28 +250,50 @@ impl Host {
         if !media_enabled() {
             return Ok(Value::Null);
         }
-        let epoch = item["epoch"].as_u64().unwrap_or(0);
-        let serial = item["serial"].as_u64().unwrap_or(0);
-        let art = string(&v[1]).to_owned();
-        let publish = item["private"] == false && !art.is_empty();
+        let ticket = CoverTicket {
+            epoch: item["epoch"].as_u64().unwrap_or(0),
+            serial: item["serial"].as_u64().unwrap_or(0),
+            revision: item["revision"].as_u64().unwrap_or(0),
+        };
+        let art = if item["private"] == false {
+            string(&v[1])
+        } else {
+            ""
+        };
         let outcome = windows_media::sync_native(item);
         #[cfg(feature = "qa")]
         if !outcome.is_null() {
             self.qa.publication = outcome.clone();
         }
-        if reserve_thumbnail(&mut self.last_thumb, (epoch, serial), publish, &outcome) {
-            let cache = self.covers.scope(epoch);
-            let dispatch = self.channel.clone();
-            let state = self.core.clone();
-            tokio::spawn(async move {
-                if let Some(data) = state.artwork(epoch, &art, 256, cache, artwork::png).await
-                    && let Some(thumbnail) = windows_media::thumbnail(&data).await
-                {
-                    dispatch.send(Message::Artwork(epoch, serial, thumbnail));
-                }
-            });
-        }
+        reserve_thumbnail(&mut self.last_thumb, ticket, art, &outcome);
         Ok(outcome)
+    }
+    fn load_thumbnail(&mut self) {
+        // Use the existing window heartbeat even while paused. A privacy or
+        // profile change retires pending work before any retry is dispatched.
+        let Some(job) = &mut self.last_thumb else {
+            return;
+        };
+        if job.ticket.epoch != self.core.epoch.load(Ordering::Acquire) {
+            self.last_thumb = None;
+            return;
+        }
+        let Some((ticket, art)) = job.claim(Instant::now()) else {
+            return;
+        };
+        let cache = self.covers.scope(ticket.epoch);
+        let dispatch = self.channel.clone();
+        let state = self.core.clone();
+        tokio::spawn(async move {
+            let thumbnail = match state
+                .artwork(ticket.epoch, &art, 256, cache, artwork::png)
+                .await
+            {
+                Some(data) => windows_media::thumbnail(&data).await,
+                None => None,
+            };
+            dispatch.send(Message::Artwork(ticket, thumbnail));
+        });
     }
     fn handle(&mut self, req: Request, ctx: &Context) {
         let Request {
@@ -342,11 +422,15 @@ impl Host {
     fn poll(&mut self, ctx: &Context) {
         while let Ok(event) = self.events.try_recv() {
             match event {
-                Message::Artwork(epoch, serial, thumb) => {
-                    if self.last_thumb == Some((epoch, serial))
-                        && self.core.epoch.load(Ordering::Acquire) == epoch
+                Message::Artwork(ticket, thumb) => {
+                    if let Some(job) = &mut self.last_thumb
+                        && self.core.epoch.load(Ordering::Acquire) == ticket.epoch
                     {
-                        windows_media::native_art(epoch, serial, &thumb);
+                        job.finish(ticket, Instant::now(), || {
+                            thumb.as_ref().is_some_and(|image| {
+                                windows_media::native_art(ticket.epoch, ticket.serial, image)
+                            })
+                        });
                     }
                 }
                 Message::Ui(Event::Notify(topic, _)) if topic == "reveal" => {
@@ -440,6 +524,7 @@ impl eframe::App for Host {
         for request in self.app.requests() {
             self.handle(request, ctx);
         }
+        self.load_thumbnail();
         #[cfg(feature = "qa")]
         if self.qa.frames <= 3 {
             qa::memory("post-frame");
@@ -533,29 +618,86 @@ mod tests {
     use super::*;
 
     #[test]
+    fn windows_transport_wakes_the_tray_without_waiting_for_a_timer() {
+        let (sender, events) = mpsc::channel();
+        let (wake, wakes) = mpsc::channel();
+        let notify = Dispatch(sender, Context::default()).notifier(move || wake.send(()).unwrap());
+        notify("media-control", json!({"action":"play","serial":5}));
+        assert!(wakes.try_recv().is_ok());
+        assert!(matches!(
+            events.try_recv(),
+            Ok(Message::Ui(Event::Notify(name, data))) if name == "media-control" && data["serial"] == 5
+        ));
+        notify("playback", json!({}));
+        assert!(wakes.try_recv().is_err());
+    }
+
+    fn ticket(epoch: u64, serial: u64, revision: u64) -> CoverTicket {
+        CoverTicket {
+            epoch,
+            serial,
+            revision,
+        }
+    }
+
+    #[test]
     fn smtc_art_waits_for_activation_and_resets_after_privacy_or_transport_loss() {
         let inactive = json!({"smtc":true,"active":false});
         let playing = json!({"smtc":true,"active":true});
         let failed = json!({"smtc":false,"active":false});
-        let key = (6, 12);
+        let key = ticket(6, 12, 3);
         let mut last = None;
         // Restored pause, first load, then Playing for the same recording.
-        assert!(!reserve_thumbnail(&mut last, (6, 11), true, &inactive));
-        assert!(!reserve_thumbnail(&mut last, key, true, &inactive));
-        assert_eq!(last, None);
-        assert!(reserve_thumbnail(&mut last, key, true, &playing));
+        reserve_thumbnail(&mut last, ticket(6, 11, 1), "cover", &inactive);
+        assert!(last.is_none());
+        reserve_thumbnail(&mut last, ticket(6, 12, 2), "cover", &inactive);
+        assert!(last.is_none());
+        reserve_thumbnail(&mut last, key, "cover", &playing);
+        assert!(last.as_mut().unwrap().claim(Instant::now()).is_some());
         // Old callbacks, lyric changes and pauses must not restart that load.
-        assert!(!reserve_thumbnail(&mut last, (6, 11), true, &Value::Null));
-        assert!(!reserve_thumbnail(&mut last, key, true, &playing));
-        assert_eq!(last, Some(key));
-        assert!(!reserve_thumbnail(&mut last, key, true, &failed));
-        assert_eq!(last, None);
-        assert!(reserve_thumbnail(&mut last, key, true, &playing));
-        assert!(!reserve_thumbnail(&mut last, key, false, &playing));
-        assert_eq!(last, None);
-        assert!(reserve_thumbnail(&mut last, (7, 12), true, &playing));
-        assert!(reserve_thumbnail(&mut last, (7, 13), true, &playing));
-        assert!(!reserve_thumbnail(&mut last, (7, 14), false, &inactive));
-        assert_eq!(last, None);
+        reserve_thumbnail(&mut last, ticket(6, 11, 1), "cover", &Value::Null);
+        reserve_thumbnail(&mut last, ticket(6, 12, 4), "cover", &playing);
+        assert!(last.as_mut().unwrap().claim(Instant::now()).is_none());
+        assert!(last.as_ref().unwrap().ticket == key);
+        reserve_thumbnail(&mut last, ticket(6, 12, 5), "cover", &failed);
+        assert!(last.is_none());
+        reserve_thumbnail(&mut last, ticket(6, 12, 6), "cover", &playing);
+        assert!(last.as_mut().unwrap().claim(Instant::now()).is_some());
+        reserve_thumbnail(&mut last, ticket(6, 12, 7), "", &playing);
+        assert!(last.is_none());
+        reserve_thumbnail(&mut last, ticket(7, 12, 1), "cover", &playing);
+        assert!(last.as_mut().unwrap().claim(Instant::now()).is_some());
+        reserve_thumbnail(&mut last, ticket(7, 13, 2), "cover", &playing);
+        assert!(last.as_mut().unwrap().claim(Instant::now()).is_some());
+        reserve_thumbnail(&mut last, ticket(7, 14, 3), "", &inactive);
+        assert!(last.is_none());
+    }
+
+    #[test]
+    fn smtc_art_retries_transient_failures_and_ignores_late_results() {
+        let playing = json!({"active":true});
+        let key = ticket(6, 12, 2);
+        let mut last = None;
+        reserve_thumbnail(&mut last, key, "cover", &playing);
+        let now = Instant::now();
+        let job = last.as_mut().unwrap();
+        assert_eq!(job.claim(now).unwrap().1, "cover");
+        job.finish(key, now, || false);
+        reserve_thumbnail(&mut last, ticket(6, 12, 3), "cover", &playing);
+        let job = last.as_mut().unwrap();
+        assert!(job.claim(now + Duration::from_secs(4)).is_none());
+        let later = now + Duration::from_secs(5);
+        assert!(job.claim(later).is_some());
+        job.finish(key, later, || true);
+        assert!(job.claim(later + Duration::from_secs(600)).is_none());
+
+        let next = ticket(6, 13, 4);
+        reserve_thumbnail(&mut last, next, "next", &playing);
+        let job = last.as_mut().unwrap();
+        assert_eq!(job.claim(Instant::now()).unwrap().1, "next");
+        job.finish(key, later, || panic!("stale thumbnail reached Windows"));
+        assert!(matches!(job.phase, CoverPhase::Pending));
+        job.finish(next, later, || true);
+        assert!(matches!(job.phase, CoverPhase::Published));
     }
 }

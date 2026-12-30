@@ -152,7 +152,7 @@ impl Luma {
         } else {
             title
         };
-        let response = hit(ui, r, id, title, Sense::click());
+        let response = raw_hit(ui, r, id, title, Sense::click());
         let hover = anim(ui.ctx(), id.with("hover"), response.hovered(), 0.18);
         let press = anim(
             ui.ctx(),

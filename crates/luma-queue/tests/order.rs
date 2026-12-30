@@ -17,6 +17,28 @@ fn restore(order: &QueueOrder, rows: &[Value]) -> QueueOrder {
 }
 
 #[test]
+fn direct_selection_only_retires_skipped_priorities_in_sequential_order() {
+    let rows = vec![song(0), song(1), song(2), song(1), song(3)];
+    for shuffle in [false, true] {
+        let mut order = QueueOrder::new(&rows, 0, shuffle, &Value::Null);
+        order.prioritize(1, true);
+        order.prioritize(4, true);
+        assert_eq!(order.next(0, true, |_| true), Some(1));
+        order.select(2, "select", true);
+        order.prioritize(3, true);
+        let next = if shuffle { 1 } else { 3 };
+        for mut order in [order.clone(), restore(&order, &rows)] {
+            assert_eq!(order.next(0, true, |_| true), Some(next));
+            assert_eq!(order.next(0, false, |_| true), Some(next));
+            let after = if shuffle { 3 } else { 4 };
+            assert_eq!(order.after_next(next, 0, |_| true), Some(after));
+            order.select(next, "next", false);
+            assert_eq!(order.next(0, true, |_| true), Some(after));
+        }
+    }
+}
+
+#[test]
 fn lookahead_matches_committed_navigation_without_consuming_history() {
     let rows: Vec<_> = (0..21).map(|i| song(i % 6)).collect();
     for shuffle in [true, false] {

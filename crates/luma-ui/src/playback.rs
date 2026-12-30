@@ -7,6 +7,9 @@ mod edits;
 mod links;
 mod listening;
 mod order;
+#[cfg(test)]
+#[path = "../../luma-engine/tests/common/pcm.rs"]
+mod pcm;
 mod preload;
 #[cfg(test)]
 mod privacy_tests;
@@ -32,6 +35,8 @@ pub(super) struct Player {
     pub active: Value,
     pub serial: u64,
     pub counter: u64,
+    // While opening, elapsed holds the latest seek for this run.
+    pending_seek: Option<u64>,
     pub index: usize,
     pub elapsed: f64,
     pub duration: f64,
@@ -75,6 +80,7 @@ impl Default for Player {
             active: Value::Null,
             serial: 0,
             counter: 0,
+            pending_seek: None,
             index: 0,
             elapsed: 0.,
             duration: 0.,
@@ -108,6 +114,18 @@ impl Default for Player {
             continuation: None,
             transport: None,
         }
+    }
+}
+
+impl Player {
+    fn retire_run(&mut self) {
+        self.serial = 0;
+        self.pending_seek = None;
+        self.playing = false;
+        self.loading = false;
+        self.started = false;
+        self.peak = 0.;
+        self.spectrum.fill(0.);
     }
 }
 
@@ -248,6 +266,8 @@ impl Luma {
         self.player.elapsed = value.clamp(0., self.player.duration.max(0.));
         if self.player.started {
             self.action("seek", json!([self.player.elapsed]));
+        } else if self.player.loading && self.player.serial != 0 {
+            self.player.pending_seek = Some(self.player.serial);
         }
         self.player.old_status.clear();
         self.checkpoint();
@@ -274,13 +294,13 @@ impl Luma {
                 self.player.transport = None;
                 if self.player.loading && !self.player.started {
                     self.fire("stop", json!([]));
-                    self.player.serial = 0;
+                    self.player.retire_run();
                 } else {
                     self.action("pause", json!([]));
+                    self.player.playing = false;
+                    self.player.loading = false;
                 }
                 self.pause_interval();
-                self.player.playing = false;
-                self.player.loading = false;
                 self.checkpoint();
             }
             "play" | "toggle" if !self.player.playing && !self.player.loading => {
@@ -309,6 +329,9 @@ impl Luma {
             "like" => self.toggle_like(self.player.active.clone()),
             "shuffle" => {
                 self.put("shuffle", json!(self.data["shuffle"] != true));
+                if self.data["shuffle"] == true && self.temp["finiteMix"] == true {
+                    self.detach_mix();
+                }
                 self.cancel_next();
                 self.player.order.set_shuffle(self.data["shuffle"] == true);
                 self.save_order();
@@ -318,6 +341,9 @@ impl Luma {
                     "repeat",
                     json!((self.data["repeat"].as_u64().unwrap_or(0) + 1) % 3),
                 );
+                if self.data["repeat"] != 0 && self.temp["finiteMix"] == true {
+                    self.detach_mix();
+                }
                 self.cancel_next();
             }
             "mute" => self.change_volume(if self.volume() > 0. {
@@ -330,9 +356,6 @@ impl Luma {
             "stop" => {
                 self.suspend();
                 self.player.elapsed = 0.;
-                self.player.started = false;
-                self.player.playing = false;
-                self.player.loading = false;
             }
             _ => {}
         }
@@ -380,6 +403,8 @@ impl Luma {
         self.player.loading = true;
         self.player.started = false;
         self.player.serial = serial;
+        self.retire_media();
+        self.player.pending_seek = None;
         self.discard_preloads();
         self.player.renewed = once;
         self.player.versions.request(&track, same_listen);
@@ -435,10 +460,7 @@ impl Luma {
         self.record_failure();
         self.temp["failedOccurrence"] = json!({"occurrence":self.player.order.occurrence(),
             "id":self.player.active["id"],"elapsed":self.player.elapsed,"private":self.player.private});
-        self.player.serial = 0;
-        self.player.loading = false;
-        self.player.playing = false;
-        self.player.started = false;
+        self.player.retire_run();
         self.player.consecutive += 1;
         self.cancel_next();
         self.present_failure(msg, reason);
@@ -513,10 +535,7 @@ impl Luma {
         if !self.player.active.is_null() {
             self.checkpoint()
         }
-        self.player.playing = false;
-        self.player.loading = false;
-        self.player.serial = 0;
-        self.player.started = false;
+        self.player.retire_run();
         self.discard_preloads();
         self.remote["stream"] = Value::Null;
         self.fire("stop", json!([]));
@@ -584,6 +603,9 @@ impl Luma {
                 self.player.loading = false;
                 self.player.playing = true;
                 self.player.consecutive = 0;
+                if self.player.pending_seek.take() == Some(serial) {
+                    self.action("seek", json!([self.player.elapsed]));
+                }
                 let keep = std::mem::take(&mut self.player.versions.same_listen);
                 if new && !keep {
                     self.record_play();
@@ -604,7 +626,9 @@ impl Luma {
                     && value["to"] == next
                 {
                     self.end_listening();
+                    self.player.pending_seek = None;
                     self.player.serial = next;
+                    self.retire_media();
                     self.player.renewed = false;
                     self.player.undo = None;
                     self.player.order.select(index, "next", true);
@@ -630,8 +654,9 @@ impl Luma {
                 self.player.transport = None;
                 self.cancel_next();
                 self.end_listening();
-                self.player.playing = false;
-                self.player.started = false;
+                // The mixer can still report the trimmed endpoint after Ended.
+                // Retire this run before an automatic or manual replay.
+                self.player.retire_run();
                 self.player.elapsed = 0.;
                 self.checkpoint();
                 if self.player.at_end {
@@ -684,7 +709,7 @@ impl Luma {
         if s.duration > 0. {
             p.duration = s.duration
         }
-        if s.elapsed >= 0. {
+        if s.elapsed >= 0. && p.pending_seek != Some(s.serial) {
             p.elapsed = s.elapsed;
         }
         p.playing = s.playing;
@@ -717,6 +742,201 @@ impl Luma {
         if k.len() == 64 && self.player.active["changed"] != true {
             self.data["soundAnalysis"][format!("pcm1:{}", k.to_ascii_lowercase())] = info;
             self.changed("soundAnalysis");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opening() -> Luma {
+        let mut a = Luma::with_context(Default::default(), Default::default());
+        a.ready = true;
+        a.epoch = 7;
+        a.data["settings"]["autoplay"] = false.into();
+        a.play_rows(
+            json!([
+                {"id":"a","seconds":60,"file":"a.wav"},
+                {"id":"b","seconds":60,"file":"b.wav"},
+                {"id":"c","seconds":60,"file":"c.wav"}
+            ]),
+            0,
+            false,
+        );
+        a.requests();
+        a
+    }
+
+    fn started(a: &mut Luma) {
+        a.player_event(json!({"event":"started","serial":a.player.serial}));
+    }
+
+    fn report(serial: u64, elapsed: f64) -> Status {
+        Status {
+            serial,
+            elapsed,
+            duration: 60.,
+            playing: false,
+            loading: false,
+            peak: [0.; 2],
+            spectrum: [0.; 64],
+            details: json!({}),
+        }
+    }
+
+    #[test]
+    fn ended_track_ignores_final_status_and_reopens_at_zero() {
+        use luma_engine::{Config, Engine, Event, Source, Track};
+        let mut wav = pcm::wav(8000, 1, 60 * 8000);
+        wav[44 + 55 * 8000 * 2..].fill(0);
+        let file = pcm::File::new(wav);
+        let play = |a: &mut Luma, engine: &Engine| {
+            let args = a
+                .requests()
+                .into_iter()
+                .find(|r| r.name == "playTrack")
+                .unwrap()
+                .args;
+            assert_eq!(args[0], a.player.serial);
+            let mut track = Track::new(
+                a.player.serial,
+                Source::File(args[1]["file"].as_str().unwrap().into()),
+            );
+            track.meta = args[1].clone();
+            track.start = args[2].as_f64().unwrap();
+            let start = track.start;
+            engine.play(track).unwrap();
+            start
+        };
+        let next_event = |engine: &Engine| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                match engine.poll() {
+                    Some(Event::Started { serial }) => break ("started", serial),
+                    Some(Event::Ended { serial }) => break ("ended", serial),
+                    Some(Event::Failed { error, .. }) => panic!("{error}"),
+                    _ => {}
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        for end in [55., 60.] {
+            let mut a = opening();
+            let engine = Engine::silent(8000).unwrap();
+            a.data["settings"]["skipSilence"] = json!(end == 55.);
+            engine
+                .configure(Config::from_json(a.settings(), &Value::Null))
+                .unwrap();
+            a.data["queue"][2]["file"] = json!(file.0);
+            a.data["queue"][2]["analysis"] = json!({"last":55.});
+            a.select_slot(2, end - 0.125);
+            let serial = a.player.serial;
+            assert_eq!(play(&mut a, &engine), end - 0.125);
+            assert_eq!(next_event(&engine), ("started", serial));
+            started(&mut a);
+            assert_eq!(next_event(&engine), ("ended", serial));
+            a.player_event(json!({"event":"ended","serial":serial}));
+            a.requests();
+            let snapshot = engine.snapshot();
+            assert_eq!(snapshot.elapsed, end);
+            a.status(report(snapshot.serial, snapshot.elapsed));
+            a.checkpoint();
+            assert!(a.data["resume"].is_null());
+            a.control("play");
+            assert_ne!(a.player.serial, serial);
+            assert_eq!(play(&mut a, &engine), 0.);
+            a.status(report(serial, end));
+            assert_eq!(a.player.elapsed, 0.);
+            assert!(a.player.loading);
+            assert_eq!(next_event(&engine), ("started", a.player.serial));
+        }
+    }
+
+    #[test]
+    fn loading_seeks_coalesce_until_the_matching_start() {
+        let mut a = opening();
+        a.position(30.);
+        a.position(40.);
+        let mut loading = report(a.player.serial, 0.);
+        loading.loading = true;
+        a.status(loading);
+        assert_eq!(a.player.elapsed, 40.);
+        assert!(!a.requests().iter().any(|r| r.name == "seek"));
+        started(&mut a);
+        started(&mut a);
+        let seeks: Vec<_> = a
+            .requests()
+            .into_iter()
+            .filter(|r| r.name == "seek")
+            .map(|r| r.args)
+            .collect();
+        assert_eq!(seeks, vec![json!([40.])]);
+        assert_eq!(a.data["resume"]["time"], 40.);
+    }
+
+    #[test]
+    fn cancelled_or_replaced_run_does_not_seek_the_next_track() {
+        for cancel in [false, true] {
+            let mut a = opening();
+            let old = a.player.serial;
+            a.position(30.);
+            if cancel {
+                a.control("pause");
+                a.player_event(json!({"event":"started","serial":old}));
+            }
+            a.select_slot(1, 0.);
+            a.player_event(json!({"event":"started","serial":old}));
+            started(&mut a);
+            assert!(!a.requests().iter().any(|r| r.name == "seek"));
+            assert_eq!(a.player.elapsed, 0.);
+        }
+    }
+
+    #[test]
+    fn play_next_after_a_jump_agrees_with_preload_even_for_duplicates() {
+        let mut a = opening();
+        a.data["settings"]["gapless"] = true.into();
+        a.enqueue(vec![json!({"id":"x","file":"x.wav"})], true);
+        a.select_slot(3, 0.);
+        started(&mut a);
+        a.position(5.);
+        a.enqueue(vec![json!({"id":"x","file":"x.wav"})], true);
+        let expected = a.player.order.ids()[4];
+        assert_ne!(expected, a.player.order.ids()[1]);
+        a.tick_preload();
+        assert_eq!(a.player.prepared.map(|(_, i)| i), Some(4));
+        a.control("next");
+        assert_eq!(a.player.order.occurrence(), Some(expected));
+        assert_eq!(a.next_slot(true), None);
+    }
+
+    #[test]
+    fn enabling_repeat_or_shuffle_returns_to_normal_queue_navigation() {
+        for mode in ["one", "all", "shuffle"] {
+            let mut a = opening();
+            a.select_slot(2, 0.);
+            started(&mut a);
+            a.temp["finiteMix"] = json!(true);
+            a.temp["mixGoal"] = json!({"end":5000});
+            a.data["repeat"] = json!(u8::from(mode == "one"));
+            assert_eq!(a.next_slot(true), None);
+            if mode == "shuffle" {
+                a.control("shuffle");
+                assert!(a.player.order.is_shuffle());
+                assert!(matches!(a.next_slot(true), Some(0 | 1)));
+            } else {
+                a.control("repeat");
+                let expected = if mode == "one" { 2 } else { 0 };
+                let serial = a.player.serial;
+                a.player_event(json!({"event":"ended","serial":serial}));
+                assert_eq!(a.player.index, expected);
+                assert_ne!(a.player.serial, serial);
+                assert!(a.player.loading);
+            }
+            assert!(a.temp["finiteMix"].is_null());
+            assert!(a.temp["mixGoal"].is_null());
         }
     }
 }

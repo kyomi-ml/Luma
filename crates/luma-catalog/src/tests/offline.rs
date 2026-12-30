@@ -4,6 +4,37 @@ use crate::credentials::Credentials;
 fn options() -> Value {
     json!({"cache":1,"owner":"321"})
 }
+
+#[tokio::test]
+async fn final_playlist_denial_clears_cached_data_but_an_outage_does_not() {
+    for status in [401, 403, 404, 410] {
+        let mode = Arc::<AtomicUsize>::default();
+        let state = mode.clone();
+        let f = Fixture::logged(move |r| match r.path.as_str() {
+            "/users/321/playlists/list" => roster(),
+            "/users/321/likes/playlists" => Reply::result(json!([])),
+            "/users/321/playlists/7" => match seen(&state) {
+                0 => list(321, "Test", 3),
+                1 => Reply::bad(status, "revoked"),
+                _ => Reply::bad(503, "offline"),
+            },
+            _ => panic!("unexpected endpoint"),
+        })
+        .await;
+        let args = [json!(7), json!(321), options()];
+        f.call("playlists", &[options()]).await.unwrap();
+        assert_eq!(f.call("playlistWarm", &args).await.unwrap(), true);
+        mode.store(2, Ordering::SeqCst);
+        f.call("playlist", &args).await.unwrap();
+        mode.store(1, Ordering::SeqCst);
+        assert!(f.call("playlist", &args).await.is_err());
+        mode.store(2, Ordering::SeqCst);
+        assert!(f.call("playlist", &args).await.is_err());
+        let mut local = args.clone();
+        local[2]["localOnly"] = json!(true);
+        assert!(f.call("playlist", &local).await.is_err());
+    }
+}
 #[tokio::test]
 async fn explicit_likes_denial_invalidates_the_snapshot_and_patches_until_success() {
     let mode = Arc::<AtomicUsize>::default();

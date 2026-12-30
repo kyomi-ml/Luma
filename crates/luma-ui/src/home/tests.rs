@@ -283,6 +283,37 @@ fn welcome_and_release_links_open_the_correct_native_destinations() {
 }
 
 #[test]
+fn clearing_history_removes_last_mix_from_home_and_profile_write() {
+    let mut a = app();
+    a.data["files"] = files(3);
+    a.reindex();
+    a.data["settings"] = json!({"senseLast":["local-f1"],"rate":1.5});
+    a.data["history"] = json!([{"id":"local-f1"}]);
+    a.home_sense_snapshot();
+    assert_eq!(a.temp["homeSense"]["valid"], true);
+    a.temp["homeMixOpen"] = true.into();
+    a.clear_history();
+    assert!(a.temp["homeSense"].is_null());
+    assert_ne!(a.temp["homeMixOpen"], true);
+    a.after_save(|_| {});
+    let save = request(&mut a, "storageWrite");
+    let patch = &save.args[0];
+    assert_eq!(patch["clearListening"], true);
+    assert_eq!(patch["settings"]["rate"], 1.5);
+    assert!(patch["settings"]["senseLast"].is_null());
+    let mut reopened = app();
+    reopened
+        .install(&mut json!({
+            "profile":{"epoch":43},
+            "data":{"settings":patch["settings"],"files":files(3)}
+        }))
+        .unwrap();
+    assert_eq!(reopened.settings()["rate"], 1.5);
+    reopened.home_sense_snapshot();
+    assert!(reopened.temp["homeSense"].is_null());
+}
+
+#[test]
 fn sense_snapshot_is_local_only_counts_unavailable_and_respects_privacy() {
     let mut app = app();
     app.data["files"] = files(5);

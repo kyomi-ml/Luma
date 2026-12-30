@@ -153,7 +153,11 @@ fn owned(path: &Path, hashes: &Value, publish: bool) -> io::Result<Option<String
     }
 }
 
-fn commit(dir: &Path, track: Option<&Value>) -> io::Result<Value> {
+fn commit(
+    dir: &Path,
+    track: Option<&Value>,
+    revoke_stamp: &mut Option<String>,
+) -> io::Result<Value> {
     let publish = track.is_some();
     let meta = match fs::symlink_metadata(dir) {
         Ok(meta) => meta,
@@ -193,6 +197,17 @@ fn commit(dir: &Path, track: Option<&Value>) -> io::Result<Value> {
         None if !publish => return Ok(Value::Null),
         None => Value::Null,
     };
+    if !publish {
+        // A new profile can own the same folder with a separate in-memory
+        // revision. Retrying an old revocation must never retire that marker.
+        if let Some(expected) = revoke_stamp.as_deref() {
+            if previous["stamp"] != expected {
+                return Ok(Value::Null);
+            }
+        } else {
+            *revoke_stamp = previous["stamp"].as_str().map(str::to_owned);
+        }
+    }
     let mut old = json!({});
     let mut error = None;
     for name in FILES {
@@ -268,28 +283,58 @@ struct Target {
     busy: Mutex<()>,
 }
 impl Target {
-    async fn save(self: Arc<Self>, revision: u64, value: Option<Value>) -> Reply {
+    async fn attempt(
+        self: Arc<Self>,
+        revision: u64,
+        value: Option<Value>,
+        mut stamp: Option<String>,
+    ) -> (Reply, Option<String>) {
         tokio::task::spawn_blocking(move || {
-            let _guard = self.busy.lock().map_err(|_| ERROR.to_string())?;
+            let Ok(_guard) = self.busy.lock() else {
+                return (Err(ERROR.into()), None);
+            };
             if self.revision.load(Ordering::Acquire) != revision {
-                return Ok(Value::Null);
+                return (Ok(Value::Null), None);
             }
-            match commit(&self.path, value.as_ref()) {
-                Ok(data) => Ok(data),
-                Err(e) => {
-                    if e.kind() == io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32) {
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                    if commit(&self.path, None).is_ok() && value.is_none() {
-                        Ok(Value::Null)
-                    } else {
-                        Err(ERROR.to_string())
-                    }
+            if let Some(track) = value.as_ref()
+                && let Ok(data) = commit(&self.path, Some(track), &mut stamp)
+            {
+                return (Ok(data), None);
+            }
+            // A partial publication also needs cleanup. Never retry publishing
+            // private data in the background, only revoke the observed stamp.
+            match commit(&self.path, None, &mut stamp) {
+                Ok(_) if value.is_none() => (Ok(Value::Null), None),
+                Err(e)
+                    if e.kind() == io::ErrorKind::PermissionDenied
+                        || matches!(e.raw_os_error(), Some(32 | 33)) =>
+                {
+                    (Err(ERROR.into()), stamp)
                 }
+                _ => (Err(ERROR.into()), None),
             }
         })
         .await
-        .map_err(|_| ERROR.to_owned())?
+        .unwrap_or_else(|_| (Err(ERROR.into()), None))
+    }
+    async fn save(self: Arc<Self>, revision: u64, value: Option<Value>) -> Reply {
+        let (reply, retry) = self.clone().attempt(revision, value, None).await;
+        if let Some(stamp) = retry {
+            let target = Arc::downgrade(&self);
+            tokio::spawn(async move {
+                let mut delay = Duration::from_millis(250);
+                loop {
+                    tokio::time::sleep(delay).await;
+                    let Some(owner) = target.upgrade() else { break };
+                    let (_, retry) = owner.attempt(revision, None, Some(stamp.clone())).await;
+                    if retry.is_none() {
+                        break;
+                    }
+                    delay = (delay * 2).min(Duration::from_secs(12));
+                }
+            });
+        }
+        reply
     }
 }
 
@@ -364,6 +409,68 @@ mod tests {
     fn state() -> Value {
         json!({"title":"Study","artist":"Luma","line":"light","duration":5,"rate":1,"position":6,"status":"playing"})
     }
+    #[cfg(windows)]
+    async fn locked_widget() -> (tempfile::TempDir, Widget, PathBuf, File) {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = tempfile::tempdir().unwrap();
+        let data = base.path().join("nosociety-music/profile/v5");
+        let widget = Widget::scoped(&data, Some(base.path()));
+        widget.update(&state()).await.unwrap();
+        let path = base.path().join("Luma").join(FILES[1]);
+        let guard = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(widget.update(&Value::Null).await.is_err());
+        assert!(path.exists());
+        (base, widget, path, guard)
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn revoke_retries_after_unlock_and_preserves_a_replacement() {
+        for replace in [false, true] {
+            let (_base, _widget, path, guard) = locked_widget().await;
+            let marker = path.with_file_name(MARKER);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            drop(guard);
+            if replace {
+                fs::write(&path, "Someone else").unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(4), async {
+                while marker.exists() {
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            })
+            .await
+            .unwrap();
+            if replace {
+                assert_eq!(fs::read_to_string(path).unwrap(), "Someone else");
+            } else {
+                assert!(!path.exists());
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn revoke_never_retires_a_new_publication() {
+        for remount in [false, true] {
+            let (_base, widget, path, guard) = locked_widget().await;
+            drop(guard);
+            let mut next = state();
+            next["title"] = json!("Next");
+            if remount {
+                // A new owner writes a different marker, independent of the old revision.
+                commit(path.parent().unwrap(), snapshot(&next).as_ref(), &mut None).unwrap();
+            } else {
+                widget.update(&next).await.unwrap();
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(fs::read_to_string(path).unwrap(), "Luma — Next");
+        }
+    }
     #[tokio::test]
     async fn isolate_and_revoke() {
         let base = tempfile::tempdir().unwrap();
@@ -398,11 +505,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path();
         let t = snapshot(&state()).unwrap();
-        commit(path, Some(&t)).unwrap();
+        commit(path, Some(&t), &mut None).unwrap();
         let orig = path.join(FILES[0]);
         fs::hard_link(&orig, path.join("user")).unwrap();
-        assert!(commit(path, Some(&t)).is_err());
-        commit(path, None).unwrap();
+        assert!(commit(path, Some(&t), &mut None).is_err());
+        commit(path, None, &mut None).unwrap();
         assert_eq!(fs::read_to_string(orig).unwrap(), "light");
         assert!(!path.join(FILES[1]).exists());
     }

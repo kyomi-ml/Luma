@@ -51,7 +51,14 @@ impl Luma {
             self.playlist_rows().len(),
             rows(&self.remote["copies"]).len()
         );
-        let key = format!("{source}|{}", self.nav.filter);
+        let key = if self.nav.filter.trim().is_empty() {
+            source.clone()
+        } else {
+            format!(
+                "{source}|{}|{}",
+                self.temp["catalogRevision"], self.nav.filter
+            )
+        };
         if source != self.lists.table.source {
             self.lists.table = Table::build(
                 self.playlist_rows(),
@@ -69,6 +76,7 @@ impl Luma {
         if self.lists.table.pending() {
             let mut table = std::mem::take(&mut self.lists.table);
             table.advance(
+                self,
                 self.playlist_rows(),
                 rows(&self.data["files"]),
                 std::time::Instant::now() + std::time::Duration::from_millis(2),

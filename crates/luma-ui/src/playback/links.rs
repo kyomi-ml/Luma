@@ -10,12 +10,15 @@ impl Luma {
         self.temp["testLine"] = json!(value);
         self.player.old_status.clear();
     }
+    pub(crate) fn retire_media(&mut self) {
+        self.temp["trayTicket"] = Value::Null;
+        self.temp["mediaIdentity"] = Value::Null;
+    }
     pub fn clear_links(&mut self) {
         self.player.old_status.clear();
         self.player.sequence += 1;
         self.player.revision += 1;
-        self.temp["trayTicket"] = Value::Null;
-        self.temp["mediaIdentity"] = Value::Null;
+        self.retire_media();
         self.fire(
             "mediaSync",
             json!([{
@@ -26,6 +29,16 @@ impl Luma {
         );
         self.drop_connections();
         self.fire("revoke", json!([]));
+    }
+    // Events queued by Windows may arrive after track selection but before
+    // the next publication. The player serial changes even on a replay, and
+    // the occurrence and id also distinguish restored, unopened recordings.
+    pub(crate) fn media_current(&self) -> bool {
+        let last = &self.temp["mediaIdentity"];
+        self.player.serial == self.player.last_media_id
+            && last["occurrence"].as_u64() == self.player.order.occurrence().map(u64::from)
+            && last["id"] == self.player.active["id"]
+            && last["hidden"] == (self.player.private || self.settings()["privateMode"] == true)
     }
     fn media_can_next(&mut self) -> bool {
         let p = &self.player;
@@ -99,7 +112,7 @@ impl Luma {
         };
         let favorite = self.liked(t);
         let delta = self.player.last_publication.elapsed();
-        let same_recording = self.player.serial == self.player.last_media_id;
+        let english = self.settings()["language"] == "en";
         let rate = luma_discovery::play_rate(self.settings());
         let expected = self.player.last_position
             + if self.player.playing {
@@ -108,16 +121,21 @@ impl Luma {
                 0.
             };
         let changed = self.temp["favorite"] != favorite
-            || !same_recording
+            || !self.media_current()
             || self.player.old_status != state
             || self.player.old_lyric != line
             || self.temp["mediaRate"].as_f64() != Some(rate)
             || (self.player.elapsed - expected).abs() > 1.5;
-        let heartbeat = self.settings()["widgetNow"] == true
-            || !self.remote["obs"].is_null()
-            || self.player.playing;
+        // A paused deck retains its serial. An ended or stopped deck leaves
+        // the queue selection available to Windows but has no widget card.
+        let widget = self.settings()["widgetNow"] == true
+            && self.player.serial != 0
+            && !self.player.loading
+            && !hidden;
+        let heartbeat = widget || !self.remote["obs"].is_null() || self.player.playing;
         if !changed
             && self.temp["mediaCanNext"] == can_next
+            && self.temp["mediaEnglish"] == english
             && (!heartbeat || delta < Duration::from_secs(5))
         {
             return;
@@ -146,14 +164,15 @@ impl Luma {
             String::new()
         };
         let previous = self.temp["mediaIdentity"].clone();
-        let identity = json!([
-            self.player.serial,
-            self.player.index,
-            hidden,
-            track["title"],
-            track["artist"],
-            raw_art
-        ]);
+        let identity = json!({
+            "serial": self.player.serial,
+            "occurrence": self.player.order.occurrence(),
+            "id": t["id"],
+            "hidden": hidden,
+            "title": track["title"],
+            "artist": track["artist"],
+            "art": raw_art
+        });
         if identity != previous || self.player.sequence == 0 {
             self.player.sequence += 1;
             self.temp["mediaIdentity"] = identity;
@@ -178,7 +197,8 @@ impl Luma {
             "canPlay":has&&!status.playing&&!status.loading,"canPause":status.playing||status.loading,
             "canPrevious":has,"canNext":can_next,"canSeek":has&&!status.loading&&duration>0.
         });
-        windows["en"] = json!(self.settings()["language"] == "en");
+        windows["en"] = json!(english);
+        self.temp["mediaEnglish"] = json!(english);
         if self.settings()["smoothLyrics"] == true {
             windows["line"] = json!(caption);
         }
@@ -230,7 +250,7 @@ impl Luma {
         if let Some(session) = self.remote["obs"]["session"].as_str() {
             self.fire("obsUpdate", json!([session, self.player.revision, track]));
         }
-        if self.settings()["widgetNow"] == true && !track.is_null() {
+        if widget && !track.is_null() {
             if self.settings()["widgetLyrics"] == true {
                 track["line"] = json!(caption);
             }
@@ -269,6 +289,105 @@ mod tests {
             .expect("SMTC must be updated even while paused")
             .args[0]
             .clone()
+    }
+
+    #[test]
+    fn paused_tray_language_changes_without_a_new_session() {
+        let mut a = at_end();
+        let old = publish(&mut a);
+        a.set("language", json!("en"));
+        let next = publish(&mut a);
+        assert_eq!(next["en"], true);
+        assert_eq!(next["serial"], old["serial"]);
+        assert_eq!(next["ticket"], old["ticket"]);
+        a.publish_links();
+        assert!(a.requests().is_empty());
+    }
+
+    #[test]
+    fn cancelled_replay_does_not_restore_the_unopened_tracks_ticket() {
+        let mut a = at_end();
+        let old = publish(&mut a);
+        a.select_slot(1, 0.);
+        a.control("pause");
+        assert_eq!(a.player.serial, 0);
+        a.notify("tray-like", old["ticket"].clone());
+        assert!(!a.liked(&a.player.active));
+        assert_ne!(publish(&mut a)["ticket"], old["ticket"]);
+    }
+
+    #[test]
+    fn stale_tray_like_and_seek_cannot_cross_selection_or_replay() {
+        for index in [0, 1] {
+            let mut a = at_end();
+            a.data["queue"][index]["seconds"] = json!(100);
+            if index == 1 {
+                a.select_slot(index, 0.);
+                a.player_event(json!({"event":"started","serial":a.player.serial}));
+            }
+            let old = publish(&mut a);
+            let seek =
+                json!({"action":"seek","position":55,"epoch":a.epoch,"serial":old["serial"]});
+            a.select_slot(index, 4.);
+            let resume = a.data["resume"].clone();
+            a.notify("tray-like", old["ticket"].clone());
+            a.notify("media-control", seek.clone());
+            assert!(!a.liked(&a.player.active));
+            assert_eq!(a.player.elapsed, 4.);
+            assert_eq!(a.data["resume"], resume);
+            a.player_event(json!({"event":"started","serial":a.player.serial}));
+            let current = publish(&mut a);
+            assert_ne!(current["ticket"], old["ticket"]);
+            assert_ne!(current["serial"], old["serial"]);
+            a.notify("tray-like", old["ticket"].clone());
+            a.notify("media-control", seek);
+            assert!(!a.liked(&a.player.active));
+            assert_eq!(a.player.elapsed, 4.);
+            assert_eq!(a.data["resume"], resume);
+            a.notify("tray-like", current["ticket"].clone());
+            assert!(a.liked(&a.player.active));
+            a.notify(
+                "media-control",
+                json!({
+                    "action":"seek","position":22,"epoch":a.epoch,"serial":current["serial"]
+                }),
+            );
+            assert_eq!(a.player.elapsed, 22.);
+            assert_eq!(a.data["resume"]["time"], 22.);
+        }
+    }
+
+    #[test]
+    fn paused_widget_is_revoked_at_the_end_and_stays_revoked() {
+        let mut a = at_end();
+        a.set("widgetNow", json!(true));
+        a.select_slot(1, 0.);
+        let serial = a.player.serial;
+        a.player_event(json!({"event":"started","serial":serial}));
+        publish(&mut a);
+        a.control("pause");
+        a.publish_links();
+        let paused = a
+            .requests()
+            .into_iter()
+            .find(|r| r.name == "widgetNow")
+            .unwrap();
+        assert_eq!(paused.args[0]["status"], "paused");
+        a.player_event(json!({"event":"started","serial":serial}));
+        publish(&mut a);
+        a.player_event(json!({"event":"ended","serial":serial}));
+        a.publish_links();
+        let ended = a
+            .requests()
+            .into_iter()
+            .find(|r| r.name == "widgetNow")
+            .unwrap();
+        assert!(ended.args[0].is_null());
+        for _ in 0..2 {
+            a.player.last_publication -= Duration::from_secs(6);
+            a.publish_links();
+            assert!(!a.requests().iter().any(|r| r.name == "widgetNow"));
+        }
     }
 
     #[test]

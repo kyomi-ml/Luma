@@ -17,6 +17,7 @@ pub(super) struct Connectivity {
     warm: bool,
     due: Option<Instant>,
     failures: usize,
+    retry_warm: bool,
     not_saved: bool,
     pub(super) index_cached: bool,
     pub(super) likes_cached: bool,
@@ -142,6 +143,7 @@ impl Luma {
         state.queue.clear();
         state.warm = false;
         state.failures = 0;
+        state.retry_warm = false;
         state.due = None;
     }
 
@@ -247,14 +249,19 @@ impl Luma {
                 net.due = Some(Instant::now() + Duration::from_millis(450));
                 if result.is_err() {
                     net.not_saved = true;
+                    net.retry_warm = true;
                     net.failures += 1;
-                    if net.failures >= 2 || net.queue.is_empty() {
+                    if net.failures >= 2 {
                         net.queue.clear();
-                        app.schedule_catalog_recovery();
                     }
                 } else {
                     net.not_saved |= result.is_ok_and(|v| v == false);
                     net.failures = 0;
+                }
+                // A later success resets consecutive failures, not the need
+                // to retry a missed entry once this pass is complete.
+                if net.queue.is_empty() && net.retry_warm {
+                    app.schedule_catalog_recovery();
                 }
             },
         );

@@ -4,7 +4,7 @@ import { resolve, sep } from 'node:path'
 import { checkWidgetFlow } from './widget-flow.mjs'
 
 // Run after the Vite build. The browser receives a synthetic Tauri bridge and no external network.
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--mute-audio'] })
+const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' }), headless: true, args: ['--mute-audio'] })
 const origin = 'http://127.0.0.1:48245'
 const root = resolve('dist')
 const errors = []

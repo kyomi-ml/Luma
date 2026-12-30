@@ -49,7 +49,7 @@ impl Luma {
         self.cancel_next();
         self.save_order();
     }
-    fn detach_mix(&mut self) {
+    pub(super) fn detach_mix(&mut self) {
         self.temp["finiteMix"] = Value::Null;
         self.temp["mixGoal"] = Value::Null;
         self.temp["filterKey"] = Value::Null;
@@ -148,7 +148,11 @@ impl Luma {
         self.notice("Добавлено в очередь");
     }
     pub(super) fn edited_queue(&mut self) {
-        self.detach_mix();
+        if let Some(end) = self.temp["mixGoal"]["end"].as_u64() {
+            // Keep the deadline for the forecast, but discard the planning pool.
+            self.temp["mixGoal"] = json!({"end":end,"manual":true});
+        }
+        self.temp["filterKey"] = Value::Null;
         self.cancel_next();
         self.changed("queue");
         self.save_order();

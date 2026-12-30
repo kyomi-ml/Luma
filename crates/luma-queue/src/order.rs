@@ -607,6 +607,14 @@ impl QueueOrder {
                 }
             }
         }
+        if !self.shuffle && matches!(direction, "select" | "jump") {
+            // A direct jump skips earlier Play Next occurrences, even if a
+            // later entry has the same recording ID.
+            for skipped in self.next_manual..index {
+                self.priority.set(skipped, false);
+            }
+            self.next_manual = self.next_manual.max(index);
+        }
         self.heard = !pending || (self.heard && self.slot == index);
         self.slot = index;
         self.seen.set(index, true);

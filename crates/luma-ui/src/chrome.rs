@@ -10,6 +10,9 @@ use eframe::egui::*;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+pub(crate) mod tests;
+
 pub const ITEMS: [(&str, &str, &str); 6] = [
     ("home", "Главная", "House"),
     ("browse", "Поиск", "Search"),
@@ -428,23 +431,20 @@ impl Luma {
         panel(p, l.dock, DOCK_RADIUS);
     }
 
+    pub(crate) fn shortcuts_blocked(&self, ctx: &Context) -> bool {
+        !self.nav.modal.is_empty() || self.appearance_dialog_open() || Popup::is_any_open(ctx)
+    }
+
     fn hotkeys(&mut self, ctx: &Context) {
-        if !self.nav.modal.is_empty() || self.appearance_dialog_open() || Popup::is_any_open(ctx) {
+        if self.shortcuts_blocked(ctx) {
             return;
         }
         self.quick_keys(ctx);
-        let (escape, search, space, next, previous, full, back, forward) = ctx.input(|i| {
+        let (search, space, full) = ctx.input(|i| {
             (
-                i.key_pressed(Key::Escape),
                 i.modifiers.command && i.key_pressed(Key::K),
                 i.key_pressed(Key::Space),
-                i.modifiers.ctrl && i.key_pressed(Key::ArrowRight),
-                i.modifiers.ctrl && i.key_pressed(Key::ArrowLeft),
                 i.key_pressed(Key::F11),
-                i.pointer.button_pressed(PointerButton::Extra1)
-                    || (i.modifiers.alt && i.key_pressed(Key::ArrowLeft)),
-                i.pointer.button_pressed(PointerButton::Extra2)
-                    || (i.modifiers.alt && i.key_pressed(Key::ArrowRight)),
             )
         });
         if full {
@@ -455,11 +455,10 @@ impl Luma {
             self.nav.search_focus = true;
             self.temp["quick"] = json!(true);
         }
-        let cards = self.nav.page == "discover"
-            && self.nav.drawer.is_empty()
-            && !self.nav.stage
-            && self.temp["quick"] != true;
-        if escape && !cards {
+        let overlay = self.temp["quick"] == true || !self.nav.drawer.is_empty() || self.nav.stage;
+        let cards = self.nav.page == "discover" && !overlay;
+        let dismiss = overlay || (self.nav.fullscreen && !cards && !self.bulk_active());
+        if dismiss && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             if self.temp["quick"] == true {
                 self.temp["quick"] = json!(false);
                 ctx.memory_mut(|m| m.surrender_focus(Id::new("search-text")));
@@ -474,6 +473,26 @@ impl Luma {
         if ctx.wants_keyboard_input() {
             return;
         }
+        let (next, previous, back, forward) = ctx.input_mut(|input| {
+            // egui's consume_key allows extra Alt/Shift. Match each event before
+            // consuming it so global combinations never run a local shortcut.
+            let mut take = |key, pattern| {
+                let before = input.events.len();
+                input.events.retain(|event| {
+                    !matches!(event, Event::Key { key: k, pressed: true, modifiers, .. }
+                        if *k == key && modifiers.matches_exact(pattern))
+                });
+                input.events.len() != before
+            };
+            (
+                take(Key::ArrowRight, Modifiers::CTRL),
+                take(Key::ArrowLeft, Modifiers::CTRL),
+                take(Key::ArrowLeft, Modifiers::ALT)
+                    || input.pointer.button_pressed(PointerButton::Extra1),
+                take(Key::ArrowRight, Modifiers::ALT)
+                    || input.pointer.button_pressed(PointerButton::Extra2),
+            )
+        });
         if space && !cards {
             self.control("toggle")
         }
@@ -1096,7 +1115,7 @@ impl Luma {
                                 vec2(ui.available_width(), 38.),
                                 Sense::hover(),
                             );
-                            let response = hit(
+                            let response = raw_hit(
                                 ui,
                                 r,
                                 Id::new(("playlist-short", &k)),

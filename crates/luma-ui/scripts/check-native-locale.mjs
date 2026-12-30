@@ -100,6 +100,9 @@ function countFile(file, source, service) {
     const { raw,key:s,line,start,end } = token
     const before = source.slice(Math.max(start-550,0),start)
     const at = file + ':' + line
+    // tr() uses the exact key. Trimming here used to hide runtime misses.
+    if (/\btr\s*\(\s*$/.test(before) && /^"\s|\s"$/.test(raw))
+      failures.push(at + ' · put surrounding spaces outside tr(): ' + raw)
     if ((s === 'е' && /\.replace\(\s*'ё',\s*$/.test(before)) || isData(file,s,raw) || (service && serviceData(file,s))) { ++counts.data; continue }
     if (!service && /\b(?:say|local|tr2)\s*\(\s*$/.test(before)) {
       const pair = source.slice(end,end+2000).match(/^\s*,\s*"((?:\\.|[^"\\])*)"\s*[,)]/)

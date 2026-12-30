@@ -26,6 +26,9 @@ impl Luma {
         if self.settings()["privateMode"] == true {
             return;
         }
+        if self.nav.modal != "replay" || kind != "day" || at != self.temp["date"] {
+            self.temp["calendarReturn"] = Value::Null;
+        }
         self.temp["period"] = json!(kind);
         self.temp["date"] = json!(at);
         self.temp["ranks"] = json!(0);
@@ -355,6 +358,31 @@ impl Luma {
         }
     }
 
+    fn calendar_day(&mut self, at: i64) {
+        let mut previous = self.temp["calendarReturn"].take();
+        if previous.is_object() && self.temp["date"] == at {
+            self.replay(
+                string(&previous["period"]),
+                previous["date"].as_i64().unwrap_or_default(),
+            );
+            return;
+        }
+        if previous.is_null() {
+            let kind = string(&self.temp["period"]);
+            let mut date = self.temp["date"].as_i64().unwrap_or_default();
+            if date == 0 && matches!(kind, "month" | "year") {
+                // Pin relative months and years even if the date changes while
+                // the detail view is open.
+                date = self.remote["report"]["current"]["bounds"]["from"]
+                    .as_i64()
+                    .unwrap_or_default();
+            }
+            previous = json!({"period":kind,"date":date});
+        }
+        self.replay("day", at);
+        self.temp["calendarReturn"] = previous;
+    }
+
     fn report_calendar(&mut self, ui: &mut Ui) {
         let dates = rows(&self.remote["report"]["calendar"]);
         let months = rows(&self.remote["report"]["months"]);
@@ -445,7 +473,7 @@ impl Luma {
             }
         }
         if let Some(at) = day {
-            self.replay("day", at);
+            self.calendar_day(at);
         }
     }
     fn report_export(&mut self, ui: &mut Ui) {
@@ -609,6 +637,34 @@ impl Luma {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn same_calendar_day_restores_original_period_across_new_year() {
+        let mut app = Luma::with_context(Context::default(), crate::scene::Graphics::default());
+        app.epoch = 3;
+        app.ready = true;
+        let december = 1_796_083_200_000i64;
+        let january = 1_798_761_600_000i64;
+        app.replay("month", 0);
+        app.remote["report"] = json!({"current":{"bounds":{"from":december}}});
+        app.calendar_day(january);
+        assert_eq!(app.temp["period"], "day");
+        assert_eq!(app.temp["date"], january);
+        app.calendar_day(january);
+        assert_eq!(app.temp["period"], "month");
+        assert_eq!(app.temp["date"], december);
+        app.calendar_day(december);
+        app.calendar_day(january);
+        app.calendar_day(january);
+        assert_eq!(app.temp["period"], "month");
+        assert_eq!(app.temp["date"], december);
+        app.calendar_day(january);
+        app.replay("year", january);
+        app.calendar_day(january);
+        app.calendar_day(january);
+        assert_eq!(app.temp["period"], "year");
+        assert_eq!(app.temp["date"], january);
+    }
+
     #[test]
     fn replay_uses_an_immutable_journal_for_a_long_history() {
         let mut app = Luma::with_context(Context::default(), crate::scene::Graphics::default());

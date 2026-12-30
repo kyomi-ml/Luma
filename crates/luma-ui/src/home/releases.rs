@@ -74,7 +74,7 @@ impl Luma {
             let item = item.clone();
             let id = Id::new(("release-home", &key));
             let name = string(&item["title"]);
-            let open = hit(ui, r.with_max_x(r.right() - 41.), id, name, Sense::click());
+            let open = raw_hit(ui, r.with_max_x(r.right() - 41.), id, name, Sense::click());
             let over = anim(ui.ctx(), id.with("hover"), open.hovered(), 0.14);
             let p = ui.painter().clone();
             p.rect_filled(r, 14., white((8. + 14. * over) as u8));

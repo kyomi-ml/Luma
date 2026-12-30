@@ -364,7 +364,7 @@ pub fn report(journal: &[Value], period: &Period, measurement: &Value) -> Report
     let mut selected = current.value(period.current, ms);
     selected["label"] = json!(period.label);
     let limited = journal.len() >= 12000 || measurement["limited"] == true;
-    let card = (current.starts != 0).then(|| Card {
+    let card = (current.starts != 0 || ms != 0).then(|| Card {
         label: period.label.clone(),
         ms,
         starts: current.starts,
@@ -416,6 +416,27 @@ mod tests {
         assert_eq!(w.current.from, at(2024, 12, 28, 0));
         assert_eq!(w.previous.unwrap().to, at(2024, 12, 27, 12) + 1);
     }
+    #[test]
+    fn listening_after_midnight_makes_a_card_without_an_extra_start() {
+        let midnight = at(2026, 12, 15, 0);
+        let p = Period::new("day", midnight, midnight + 300_000, false).unwrap();
+        let journal = json!([{"eventId":"first","at":midnight-60_000,"title":"Track"}]);
+        let data =
+            json!({"ms":120_000,"events":[{"id":"first","at":midnight-60_000,"ms":120_000}]});
+        let r = report(rows(&journal), &p, &data);
+        assert_eq!(r.details["current"]["starts"], 0);
+        assert_eq!(r.details["current"]["ms"], 120_000);
+        assert_eq!(r.details["tracks"][0]["ms"], 120_000);
+        let card = r.card.unwrap();
+        assert_eq!(card.hours, [0; 24]);
+        #[cfg(windows)]
+        {
+            let image = image::load_from_memory(&png(&card).unwrap()).unwrap();
+            assert_eq!((image.width(), image.height()), (1080, 1350));
+        }
+        assert!(report(rows(&journal), &p, &json!({"ms":0})).card.is_none());
+    }
+
     #[test]
     fn unique_events_require_exact_match_and_stats_have_no_names() {
         let now = at(2026, 12, 15, 12);

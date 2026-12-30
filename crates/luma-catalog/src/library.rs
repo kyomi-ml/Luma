@@ -106,6 +106,27 @@ impl Api<'_> {
                 ("text", &text),
             ]))
             .await?;
+        // Empty categories may be missing. A broken response must not be
+        // presented as a successful search with zero matches.
+        if !result.is_object()
+            || [
+                "tracks",
+                "artists",
+                "albums",
+                "podcasts",
+                "playlists",
+                "podcast_episodes",
+            ]
+            .iter()
+            .any(|&name| {
+                let group = &result[name];
+                !group.is_null()
+                    && (!group.is_object()
+                        || (!group["results"].is_null() && !group["results"].is_array()))
+            })
+        {
+            return Err("Не удалось прочитать результаты поиска. Повторите запрос.".into());
+        }
         let found = |name: &str| {
             rows(&result[name]["results"])
                 .iter()
@@ -264,10 +285,7 @@ impl Api<'_> {
                 Ok(data)
             }
             Err(error) => {
-                if matches!(
-                    error,
-                    ReadError::Upstream(Failure::Status(403 | 404 | 410, _))
-                ) {
+                if error.revoked() && !self.session.stop.is_cancelled() {
                     cache.invalidate(key).await;
                     if warm {
                         return Ok(json!(false));

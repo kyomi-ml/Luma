@@ -1293,6 +1293,8 @@
   "Не удалось подтвердить версию установщика.": "Could not verify the installer version.",
   "Проверка SHA-256 не пройдена. Установка отменена.": "SHA-256 verification failed. Installation cancelled.",
   "Не удалось записать MSI. Проверьте свободное место.": "Could not save the MSI. Check available disk space.",
+  "Не удалось удалить MSI. Закройте файл и повторите удаление.": "Could not remove the MSI. Close the file and try removing it again.",
+  "Не удалось прочитать результаты поиска. Повторите запрос.": "Could not read the search results. Try your search again.",
   "Не удалось установить обновление. Закройте другие окна плеера и повторите попытку.": "Could not install the update. Close other player windows and try again.",
   "Обновление не завершилось. Прежняя версия осталась на компьютере.": "The update did not finish. The previous version is still installed.",
   "Установка отменена. Прежняя версия осталась на компьютере.": "Installation cancelled. The previous version is still installed.",

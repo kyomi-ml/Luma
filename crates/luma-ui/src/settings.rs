@@ -6,6 +6,7 @@ impl Luma {
     pub(super) fn apply_settings(&mut self, field: &str) {
         if field == "privateMode" {
             if self.settings()["privateMode"] == true {
+                self.fire("cancelExport", json!([]));
                 self.forget_search_routes();
                 self.end_listening();
                 self.player.private = true;

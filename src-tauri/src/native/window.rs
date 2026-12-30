@@ -27,6 +27,16 @@ pub(super) fn reduced() -> bool {
     }
 }
 
+pub(super) fn reduced_transparency() -> bool {
+    transparency_disabled(|path, name| winreg::HKCU.open_subkey(path)?.get_value(name))
+}
+
+fn transparency_disabled(read_dword: impl FnOnce(&str, &str) -> std::io::Result<u32>) -> bool {
+    // Only an explicit Windows opt-out overrides the profile's glass preference.
+    const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    matches!(read_dword(PERSONALIZE, "EnableTransparency"), Ok(0))
+}
+
 const EDGE: usize = 0x4c554d41;
 const TRAY_TIMER: usize = 0x4c554d54;
 const TRAY_WAKE: u32 = WM_APP + 0x154;
@@ -332,6 +342,22 @@ impl Window {
 mod tests {
     use super::*;
     use std::ptr::{null, null_mut};
+
+    #[test]
+    fn windows_transparency_only_forces_solid_when_explicitly_disabled() {
+        assert!(transparency_disabled(|path, name| {
+            assert_eq!(
+                path,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+            );
+            assert_eq!(name, "EnableTransparency");
+            Ok(0)
+        }));
+        assert!(!transparency_disabled(|_, _| Ok(1)));
+        assert!(!transparency_disabled(|_, _| Err(
+            std::io::ErrorKind::NotFound.into()
+        )));
+    }
 
     // A window procedure below our subclass stands in for winit. Only a
     // forwarded redraw can return this value. No rendering, focus or user

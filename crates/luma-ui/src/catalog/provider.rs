@@ -115,7 +115,9 @@ impl Luma {
         track["likedAt"] = json!(millis());
         let session = &mut self.catalog_state.provider;
         session.latest = session.latest.wrapping_add(1);
-        session.failed = None;
+        if session.failed.as_ref().is_some_and(|(t, _)| id_of(t) == id) {
+            session.failed = None;
+        }
         let write = session.latest;
         if !provider {
             self.catalog_like_changed(&track, add, false, true);
@@ -164,8 +166,13 @@ impl Luma {
                 }
                 Err(error) => {
                     app.pending_favorites_changed();
+                    // This response still owns its track's write ticket. A
+                    // more recent click on another track is unrelated.
                     if newest {
                         app.catalog_like_failed(&track, add, error);
+                    } else if app.catalog_state.provider.failed.is_none() {
+                        // Keep the retry without replacing the latest toast.
+                        app.catalog_state.provider.failed = Some((track, add));
                     }
                 }
             }
@@ -208,7 +215,6 @@ impl Luma {
         if !newest {
             return;
         }
-        self.catalog_state.provider.failed = None;
         self.notice(if add {
             say("Добавлено в «Мне нравится»", "Added to favorites")
         } else {
@@ -619,6 +625,23 @@ mod races {
         app.remote["account"] = json!({"uid":42});
         app.nav.page = "likes".to_owned();
         app
+    }
+    #[test]
+    fn late_failure_still_offers_retry_for_its_track() {
+        let mut a = logged_in();
+        a.toggle_like(json!({"id":"2","title":"A"}));
+        let first = take(&mut a, "like");
+        a.toggle_like(json!({"id":"3","title":"B"}));
+        let second = take(&mut a, "like");
+        ok(&mut a, second.id, Value::Null);
+        a.receive(crate::Event::Result(first.id, Err("Offline".into())));
+        let id = a
+            .catalog_state
+            .provider
+            .failed
+            .as_ref()
+            .map(|(track, _)| id_of(track).to_owned());
+        assert_eq!(id.as_deref(), Some("2"));
     }
     #[test]
     fn cancelled_read_and_late_error_never_erase_favorites() {

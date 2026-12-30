@@ -519,9 +519,63 @@ fn confirm_profile(value: &mut Value) -> bool {
     false
 }
 
+// A terminated process cannot run the download worker's finalizer. Only
+// consider the updater's own numeric PID.job.part files in its private folder.
+fn clean_partials(dir: &Path) {
+    let Ok(_pin) = pin_directory(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some((pid, job)) = name
+            .to_str()
+            .and_then(|s| s.strip_suffix(".part"))
+            .and_then(|s| s.split_once('.'))
+        else {
+            continue;
+        };
+        if !pid
+            .parse::<u32>()
+            .is_ok_and(|n| n > 0 && n.to_string() == pid)
+            || !job
+                .parse::<u64>()
+                .is_ok_and(|n| n > 0 && n.to_string() == job)
+            || !ordinary(&entry.path(), false)
+        {
+            continue;
+        }
+        // Exclusive, no reparse traversal, delete on close. A live worker's
+        // handle prevents this open even if it is in another process.
+        let _ = File::options()
+            .read(true)
+            .share_mode(0)
+            .custom_flags(0x0020_0000 | 0x0400_0000)
+            .open(entry.path());
+    }
+}
+
+fn cancel_ready(dir: Result<PathBuf>, version: &str) -> Value {
+    let removed = dir.is_ok_and(|folder| {
+        let path = folder.join(filename(version));
+        match path.symlink_metadata() {
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+            Ok(_) => ordinary(&path, false) && fs::remove_file(path).is_ok(),
+        }
+    });
+    if removed {
+        status(true, "cancelled", "", "")
+    } else {
+        // A failed delete must never leave the installer eligible to run.
+        status(true, "cleanup", version, "cleanup")
+    }
+}
 fn state() -> &'static Mutex<State> {
     STATE.get_or_init(|| {
         let supported = launcher(VERSION).is_ok();
+        if supported && let Ok(dir) = update_folder(false) {
+            clean_partials(&dir);
+        }
         let mut initial = status(supported, "idle", "", "");
         if (supported || installed_path().is_ok())
             && let Ok(path) = update_folder(false).map(|p| p.join("result"))
@@ -620,7 +674,12 @@ fn download(job: u64, v: &str) -> Result<()> {
     let dir = folder()?;
     let part = dir.join(format!("{}.{}.part", std::process::id(), job));
     let target = dir.join(name);
-    let mut file = File::create_new(&part).map_err(|_| "storage")?;
+    let mut file = File::options()
+        .write(true)
+        .create_new(true)
+        .share_mode(1)
+        .open(&part)
+        .map_err(|_| "storage")?;
     let result = (|| {
         let n = get(
             msi["browser_download_url"].as_str().ok_or("metadata")?,
@@ -674,16 +733,16 @@ fn command(name: &str, v: &str, restart: bool) -> Result<Value> {
     if name == "updateCancel" {
         clear_result();
         JOB.fetch_add(1, Ordering::AcqRel);
-        if phase == "ready"
-            && let Ok(dir) = folder()
+        state.status = if matches!(phase, "ready" | "cleanup")
             && let Some(version) = state.status["version"].as_str()
         {
-            let path = dir.join(filename(version));
-            if ordinary(&path, false) {
-                let _ = fs::remove_file(path);
-            }
-        }
-        state.status = status(true, "cancelled", "", "");
+            cancel_ready(folder(), version)
+        } else {
+            status(true, "cancelled", "", "")
+        };
+        return Ok(state.status.clone());
+    }
+    if phase == "cleanup" {
         return Ok(state.status.clone());
     }
     if !newer(v, VERSION) {
@@ -1027,6 +1086,40 @@ pub fn helper() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancellation_and_partial_cleanup_preserve_locked_files() {
+        let dir = env::temp_dir().join(format!("luma-cleanup-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join(filename("4.0.5"));
+        let open = |p: &Path| {
+            File::options()
+                .write(true)
+                .create_new(true)
+                .share_mode(1)
+                .open(p)
+                .unwrap()
+        };
+        let lock = open(&path);
+        let pending = cancel_ready(Ok(dir.clone()), "4.0.5");
+        assert_eq!(pending["phase"], "cleanup");
+        assert_eq!(pending["version"], "4.0.5");
+        drop(lock);
+        assert_eq!(cancel_ready(Ok(dir.clone()), "4.0.5")["phase"], "cancelled");
+        assert!(!path.exists());
+        let active = dir.join("21.2.part");
+        let live = open(&active);
+        let stale = dir.join("12.7.part");
+        let other = dir.join("other.5.part");
+        fs::write(&stale, b"unfinished").unwrap();
+        fs::write(&other, b"unrelated").unwrap();
+        clean_partials(&dir);
+        assert!(active.exists() && other.exists() && !stale.exists());
+        drop(live);
+        clean_partials(&dir);
+        assert!(!active.exists());
+        fs::remove_file(other).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn windows_shell_profile_confirmation_requires_matching_installed_version() {
         let mut pending = pending_result(true, VERSION, "ok");

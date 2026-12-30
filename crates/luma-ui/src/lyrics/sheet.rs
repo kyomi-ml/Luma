@@ -172,7 +172,8 @@ impl Luma {
                     let at = row.time.or(row.jump);
                     let active = moment.row == Some(i) && moment.count == 0;
                     let response = if let Some(at) = at {
-                        let hit = hit(ui, r, out.id.with(("seek", i)), &row.text, Sense::click());
+                        let hit =
+                            raw_hit(ui, r, out.id.with(("seek", i)), &row.text, Sense::click());
                         if hit.clicked() {
                             jump = Some(at);
                             follow = true;
@@ -288,7 +289,7 @@ impl Luma {
                         let (r, out) =
                             ui.allocate_exact_size(vec2(ui.available_width(), 46.), Sense::hover());
                         let button =
-                            hit(ui, r, out.id.with(("match", n)), &row.text, Sense::click());
+                            raw_hit(ui, r, out.id.with(("match", n)), &row.text, Sense::click());
                         if button.hovered() {
                             ui.painter().rect_filled(r, 11., white(16));
                         }

@@ -14,6 +14,7 @@ const errors = {
   metadata: 'Не удалось подтвердить версию установщика.',
   integrity: 'Проверка SHA-256 не пройдена. Установка отменена.',
   storage: 'Не удалось записать MSI. Проверьте свободное место.',
+  cleanup: 'Не удалось удалить MSI. Закройте файл и повторите удаление.',
   handoff: 'Не удалось установить обновление. Закройте другие окна плеера и повторите попытку.',
   previous: 'Обновление не завершилось. Прежняя версия осталась на компьютере.',
   cancelledPrevious: 'Установка отменена. Прежняя версия осталась на компьютере.',
@@ -53,6 +54,7 @@ export function useUpdates(settings, notice, closePlayer) {
   const reading = useRef(null)
   const locked = useRef(false)
   const installing = useRef(false)
+  const cancelled = useRef(false)
   const current = useRef()
   const enabled = automaticUpdates(settings)
   const auto = enabled && settings.autoInstall === true && status?.supported
@@ -60,6 +62,8 @@ export function useUpdates(settings, notice, closePlayer) {
 
   async function run(name, ...args) {
     if (!profile.current) return
+    if (name === 'updateCancel') cancelled.current = true
+    if (name === 'updateDownload') cancelled.current = false
     const id = ++generation.current
     reading.current?.abort()
     const request = name === 'updateStatus' ? new AbortController() : null
@@ -104,7 +108,7 @@ export function useUpdates(settings, notice, closePlayer) {
     const owner = profile.current
     if (!owner || !current.current.status || current.current.unread) return
     const phase = current.current.status?.phase
-    if (locked.current || busy(phase) || phase === 'ready' || phase === 'installing') return
+    if (locked.current || busy(phase) || phase === 'ready' || phase === 'cleanup' || phase === 'installing') return
     locked.current = true
     pending(true)
     fail('')
@@ -140,7 +144,7 @@ export function useUpdates(settings, notice, closePlayer) {
   }, [automatic, settings.autoInstall])
 
   async function install(restart, version) {
-    if (installing.current || !profile.current) return false
+    if ((!restart && cancelled.current) || installing.current || !profile.current) return false
     installing.current = true
     try {
       const result = await run('updateInstall', version, restart)
@@ -153,7 +157,7 @@ export function useUpdates(settings, notice, closePlayer) {
     // The host can finish verification while the player is saving its queue,
     // before the next status poll. Never wait for an unfinished download.
     const latest = await call('updateStatus').catch(() => null)
-    if (!current.current.auto || latest?.phase !== 'ready') return true
+    if (cancelled.current || !current.current.auto || latest?.phase !== 'ready') return true
     return install(false, latest.version)
   }
   async function open(kind) {
@@ -211,6 +215,7 @@ export function ReleaseUpdates({ updates, change }) {
   const phase = status?.phase
   const working = busy(phase)
   const ready = phase === 'ready'
+  const cleanup = phase === 'cleanup'
   const native = status?.supported
   const hash = status?.sha256 || release?.sha256
   const progress = status?.total ? Math.floor(100 * status.received / status.total) : 0
@@ -233,7 +238,7 @@ export function ReleaseUpdates({ updates, change }) {
       <div className="hrow actions">
         {retryStatus
           ? <Button onClick={retryStatus}>{tr('Повторить')}</Button>
-          : <Button onClick={() => check()} disabled={!status || checking || working || ready || phase === 'installing'}>{tr('Проверить обновления')}</Button>}
+          : <Button onClick={() => check()} disabled={!status || checking || working || ready || cleanup || phase === 'installing'}>{tr('Проверить обновления')}</Button>}
         <Button onClick={() => open('releases')}>{tr('Релиз на GitHub')}</Button>
       </div>
       {(error || status?.error) && <p role="alert">{trStatus(error || errors[status.error] || errors.busy)}</p>}
@@ -258,8 +263,8 @@ export function ReleaseUpdates({ updates, change }) {
       {phase === 'downloading' && !retryStatus && <progress aria-label={tr('Загрузка MSI')} value={progress} max="100" />}
       <div className="hrow actions">
         {ready && <Button primary onClick={install}>{tr('Установить и перезапустить')}</Button>}
-        {(working || ready) && <Button onClick={cancel}>{tr(ready ? 'Удалить загрузку' : 'Отменить загрузку')}</Button>}
-        {release?.sha256 && !working && !ready && phase !== 'installing' && (!native || release.update) && (
+        {(working || ready || cleanup) && <Button onClick={cancel}>{tr(ready || cleanup ? 'Удалить загрузку' : 'Отменить загрузку')}</Button>}
+        {release?.sha256 && !working && !ready && !cleanup && phase !== 'installing' && (!native || release.update) && (
           <>
             <Button primary onClick={native ? download : () => open('msi')}>{tr(native ? 'Скачать обновление' : 'Скачать MSI x64')}</Button>
             <span>Luma {release.latest} · {Math.ceil(release.size / 1048576)}{tr(' МБ')}</span>

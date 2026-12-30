@@ -494,20 +494,23 @@ impl Luma {
             }
         });
     }
-    pub(crate) fn mix_progress(&self, ui: &mut Ui) {
-        let Some(end) = self.temp["mixGoal"]["end"].as_u64() else {
-            return;
-        };
+    pub(super) fn mix_seconds_left(&self) -> f64 {
         let available = rows(&self.data["queue"])
             .get(self.player.index..)
             .unwrap_or_default();
-        let left = planning::seconds_left(
+        planning::seconds_left(
             available,
             self.settings(),
             &self.data["soundAnalysis"],
             self.player.elapsed,
             self.player.duration,
-        );
+        )
+    }
+    pub(crate) fn mix_progress(&self, ui: &mut Ui) {
+        let Some(end) = self.temp["mixGoal"]["end"].as_u64() else {
+            return;
+        };
+        let left = self.mix_seconds_left();
         group(ui, |ui| {
             subtitle(
                 ui,
@@ -527,6 +530,9 @@ impl Luma {
                 ),
             );
             message(ui, &finish(millis(), left, end));
+            if self.temp["mixGoal"]["manual"] == true {
+                return;
+            }
             message(
                 ui,
                 if !self.player.playing {
@@ -550,6 +556,9 @@ impl Luma {
         let Some(end) = self.temp["mixGoal"]["end"].as_u64() else {
             return;
         };
+        if self.temp["mixGoal"]["manual"] == true {
+            return;
+        }
         if !self.player.playing {
             self.temp["mixGoal"]["paused"] = json!(true);
             return;
@@ -586,7 +595,7 @@ impl Luma {
             "discovery",
             args("replan", parameters),
             move |app, result| {
-                if app.temp["mixGoal"]["end"] != end {
+                if app.temp["mixGoal"]["end"] != end || app.temp["mixGoal"]["manual"] == true {
                     return;
                 }
                 app.temp["mixGoal"]["busy"] = json!(false);

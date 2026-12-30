@@ -347,7 +347,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luma-discovery"
-version = "4.0.4"
+version = "4.0.5"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "luma-links"
-version = "4.0.4"
+version = "4.0.5"
 dependencies = [
  "base64",
  "bytes",
@@ -378,7 +378,7 @@ dependencies = [
 
 [[package]]
 name = "luma-queue"
-version = "4.0.4"
+version = "4.0.5"
 dependencies = [
  "luma-discovery",
  "luma-links",

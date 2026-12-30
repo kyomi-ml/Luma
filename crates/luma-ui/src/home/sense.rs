@@ -5,6 +5,15 @@ use crate::{
 };
 
 impl Luma {
+    pub(crate) fn forget_last_mix(&mut self) {
+        if !self.settings()["senseLast"].is_null() {
+            self.data["settings"]["senseLast"] = Value::Null;
+            self.changed("settings");
+        }
+        self.temp["homeSense"] = Value::Null;
+        self.temp["homeMixOpen"] = false.into();
+    }
+
     /// Resolve only identifiers remembered by this profile. Store the order
     /// and totals, not a second copy of lyrics, artwork or the local library.
     pub(super) fn home_sense_snapshot(&mut self) {
@@ -123,10 +132,7 @@ impl Luma {
                 false,
                 true,
             ) {
-                self.data["settings"]["senseLast"] = Value::Null;
-                self.changed("settings");
-                self.temp["homeSense"] = Value::Null;
-                self.temp["homeMixOpen"] = false.into();
+                self.forget_last_mix();
                 ui.memory_mut(|m| m.request_focus(Id::new("sense-home")));
             }
         });

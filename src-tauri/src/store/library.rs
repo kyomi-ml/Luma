@@ -13,23 +13,20 @@ CREATE TABLE IF NOT EXISTS device.music_folders(
  path TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES people);
 ";
 
-fn locations(c: &Connection, with_digest: bool) -> Result<Vec<Value>> {
-    let mut ids = HashMap::new();
-    if with_digest {
-        let mut query = c.prepare(
-            "SELECT json_extract(e.value,'$.file'), json_extract(e.value,'$.digest')
-            FROM device.device_values d, json_each(d.data) e WHERE d.key='files' AND e.type='object'
-            AND json_type(e.value,'$.file')='text' AND json_type(e.value,'$.digest')='text'",
-        )?;
-        let mut rows = query.query([])?;
-        while let Some(row) = rows.next()? {
-            ids.insert(row.get::<_, String>(0)?, row.get::<_, String>(1)?);
-        }
-    }
-    let mut q = c.prepare("SELECT key,path FROM device.locations")?;
-    let rows = q.query_map([], |r| {
-        let key: String = r.get(0)?;
-        Ok(json!({"key":key,"path":r.get::<_,String>(1)?,"digest":ids.remove(&key)}))
+fn locations(c: &Connection, adding: bool, with_digest: bool) -> Result<Vec<Value>> {
+    // A binding may outlive its library row for playback in a saved list.
+    // Repair still needs those bindings. Add only skips current recordings.
+    search::index_files(c)?;
+    let mut q = c.prepare(
+        "SELECT l.key,l.path,CASE WHEN ?2 THEN f.digest END
+         FROM device.locations l LEFT JOIN temp.library_files f ON f.key=l.key
+         WHERE NOT ?1 OR f.key IS NOT NULL OR l.key GLOB 'art-*' OR l.key GLOB 'cloud-*'",
+    )?;
+    let rows = q.query_map(params![adding, with_digest], |r| {
+        Ok(
+            json!({"key":r.get::<_,String>(0)?,"path":r.get::<_,String>(1)?,
+            "digest":r.get::<_,Option<String>>(2)?}),
+        )
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -81,16 +78,33 @@ fn commit(c: &Connection, owner: i64, root: &str, state: &Value, request: &Value
         Value::Null => vec![],
         _ => return Err("invalid device library".into()),
     };
-    let mut paths: HashSet<String> = locations(c, false)?
-        .into_iter()
-        .filter_map(|v| v["path"].as_str().map(str::to_lowercase))
-        .collect();
     let mut ids: HashMap<_, _> = files
         .iter()
         .enumerate()
         .filter_map(|(i, f)| f["file"].as_str().map(|k| (k.to_owned(), i)))
         .collect();
     let adding = state["mode"] == "add";
+    let mut paths = HashSet::new();
+    let mut retained = HashMap::new();
+    {
+        let mut q = c.prepare("SELECT key,path,owner FROM device.locations ORDER BY rowid")?;
+        let mut bindings = q.query([])?;
+        while let Some(row) = bindings.next()? {
+            let key = row.get_ref(0)?.as_str()?;
+            let path = row.get_ref(1)?.as_str()?.to_lowercase();
+            if adding
+                && !ids.contains_key(key)
+                && !key.starts_with("art-")
+                && !key.starts_with("cloud-")
+            {
+                retained
+                    .entry(path)
+                    .or_insert((key.to_owned(), row.get::<_, Option<i64>>(2)?));
+            } else {
+                paths.insert(path);
+            }
+        }
+    }
     let key = root.to_lowercase();
     let inherited = folder_owner(c, &key, owner)?;
     if adding {
@@ -121,29 +135,42 @@ fn commit(c: &Connection, owner: i64, root: &str, state: &Value, request: &Value
             let slot = row["slot"].as_i64().ok_or("missing scan slot")?;
             let payload: String = fetch.query_row(params![owner, slot, path], |r| r.get(0))?;
             let mut original: Value = serde_json::from_str(&payload)?;
-            let item = &original["track"];
-            let id = str_field(item, "file")?;
-            if item["id"] != format!("local-{id}")
-                || ids.insert(id.to_owned(), files.len()).is_some()
+            let item = &mut original["track"];
+            let scanned = str_field(item, "file")?;
+            if item["id"] != format!("local-{scanned}") {
+                return Err("conflicting media id".into());
+            }
+            let actual = if let Some((id, previous)) = retained.remove(&normalized) {
+                // Preserve both the key used by playlists and the original
+                // owner, including an unclaimed binding from a legacy profile.
+                item["id"] = json!(format!("local-{id}"));
+                item["file"] = Value::String(id);
+                previous
+            } else {
+                let actual = roots
+                    .iter()
+                    .find(|(p, _)| Path::new(&normalized).starts_with(p))
+                    .map_or(inherited, |(_, o)| *o);
+                c.execute(
+                    "INSERT INTO device.locations VALUES(?,?,?)",
+                    params![scanned, path, actual],
+                )?;
+                Some(actual)
+            };
+            if ids
+                .insert(str_field(item, "file")?.to_owned(), files.len())
+                .is_some()
             {
                 return Err("conflicting media id".into());
             }
-            let actual = roots
-                .iter()
-                .find(|(p, _)| Path::new(&normalized).starts_with(p))
-                .map_or(inherited, |(_, o)| *o);
-            if actual != owner {
+            if actual != Some(owner) {
                 conflicts += 1
             }
-            c.execute(
-                "INSERT INTO device.locations VALUES(?,?,?)",
-                params![id, path, actual],
-            )?;
             if let Some(art) = original.get("art") {
                 bind(
                     c,
                     &json!({(str_field(art,"key")?):str_field(art,"path")?}),
-                    Some(actual),
+                    actual,
                 )?;
             }
             files.push(original["track"].take());
@@ -249,7 +276,9 @@ impl Hub {
                 }
                 let mut work = json!({"root":root,"id":state["id"],"mode":state["mode"],"done":done,"stage":stage});
                 match stage.as_str() {
-                    "list" => work["known"] = Value::Array(locations(&tx, false)?),
+                    "list" => {
+                        work["known"] = Value::Array(locations(&tx, state["mode"] == "add", false)?)
+                    }
                     "scan" => {
                         let mut q=tx.prepare("SELECT path FROM device.scan_entries WHERE owner=? AND slot>=? ORDER BY slot LIMIT 12")?;
                         let paths = q
@@ -260,7 +289,7 @@ impl Hub {
                         work["paths"] = json!(paths);
                     }
                     "compare" => {
-                        work["known"] = Value::Array(locations(&tx, true)?);
+                        work["known"] = Value::Array(locations(&tx, state["mode"] == "add", true)?);
                         let mut q=tx.prepare("SELECT slot, json_remove(record,'$.art','$.track') FROM device.scan_entries
                               WHERE owner=? AND record IS NOT NULL ORDER BY slot")?;
                         let mut entries = q.query([owner])?;
@@ -479,6 +508,77 @@ mod tests {
         assert_eq!(
             hub.run(&legacy, "mount", Value::Null)?["f"],
             json!(new_path)
+        );
+
+        // Removing the library row leaves the playlist binding in place.
+        // A second profile can scan that path, without claiming the recording.
+        hub.run(
+            &legacy,
+            "storageWrite",
+            json!({"epoch":args["epoch"],"value":{"files":[]}}),
+        )?;
+        hub.run(
+            &legacy,
+            "chooseLocal",
+            json!({"epoch":args["epoch"],"value":alt["owner"]}),
+        )?;
+        let epoch = open(&mut hub)?["epoch"].clone();
+        let job = hub.library(
+            "libraryBegin",
+            &json!({"epoch":epoch,"mode":"add","root":moved}),
+        )?;
+        let mut args = json!({"id":job["id"],"epoch":epoch,"stage":"list","done":0,
+            "result":{"paths":[new_path],"duplicates":0,"skipped":0}});
+        assert_eq!(hub.library("libraryWork", &args)?["known"], json!([]));
+        hub.library("libraryRecord", &args)?;
+        args["stage"] = json!("scan");
+        args["result"] = json!([{"path":new_path,"digest":"abc",
+            "track":{"id":"local-new","file":"new","digest":"abc","title":"Rescanned"}}]);
+        hub.library("libraryRecord", &args)?;
+        args["stage"] = json!("compare");
+        args["done"] = json!(1);
+        let work = hub.library("libraryWork", &args)?;
+        assert_eq!(work["known"], json!([]));
+        args["result"] = json!({"proposed":work["candidates"],"missing":0,"ambiguous":0});
+        hub.library("libraryRecord", &args)?;
+        assert_eq!(
+            hub.library("libraryCommit", &args)?,
+            json!({"changed":1,"conflicts":1})
+        );
+        assert_eq!(
+            hub.library("libraryFiles", &args)?,
+            json!([
+                {"id":"local-f","file":"f","digest":"abc","title":"Rescanned"}
+            ])
+        );
+        let bindings = hub.run(&legacy, "mount", Value::Null)?;
+        assert_eq!(bindings, json!({"f":new_path}));
+        let job = hub.library(
+            "libraryBegin",
+            &json!({"epoch":epoch,"mode":"add","root":moved}),
+        )?;
+        let scan = json!({"epoch":epoch,"id":job["id"]});
+        assert_eq!(
+            hub.library("libraryWork", &scan)?["known"][0]["path"],
+            json!(new_path)
+        );
+        hub.library("libraryCancel", &scan)?;
+        let ownership = json!({"epoch":epoch,"value":{"file":"f"}});
+        assert!(hub.run(&legacy, "ownedRecording", ownership).is_err());
+        hub.run(
+            &legacy,
+            "chooseLocal",
+            json!({"epoch":epoch,"value":profile["owner"]}),
+        )?;
+        let epoch = open(&mut hub)?["epoch"].clone();
+        let ownership = json!({"epoch":epoch,"value":{"file":"f"}});
+        assert_eq!(
+            hub.run(&legacy, "ownedRecording", ownership)?["path"],
+            json!(new_path)
+        );
+        assert_eq!(
+            hub.run(&legacy, "storageRead", Value::Null)?["lists"],
+            before["lists"]
         );
         Ok(())
     }

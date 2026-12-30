@@ -27,6 +27,7 @@ fn explanation(key: &str) -> &'static str {
         "metadata" => "Не удалось подтвердить версию установщика.",
         "integrity" => "Проверка SHA-256 не пройдена. Установка отменена.",
         "storage" => "Не удалось записать MSI. Проверьте свободное место.",
+        "cleanup" => "Не удалось удалить MSI. Закройте файл и повторите удаление.",
         "handoff" => {
             "Не удалось установить обновление. Закройте другие окна плеера и повторите попытку."
         }
@@ -53,6 +54,7 @@ pub(super) struct State {
     error: String,
     next: Option<Instant>,
     restart: bool,
+    cancel_requested: bool,
 }
 impl State {
     fn phase(&self) -> &str {
@@ -65,7 +67,10 @@ impl State {
         !self.status.is_null()
             && !self.locked()
             && !working(self.phase())
-            && !matches!(self.phase(), "ready" | "installing" | "confirming")
+            && !matches!(
+                self.phase(),
+                "ready" | "cleanup" | "installing" | "confirming"
+            )
     }
     fn auto_install(&self, settings: &Value) -> bool {
         self.status["supported"] == true && automatic(settings) && settings["autoInstall"] == true
@@ -96,6 +101,14 @@ impl Luma {
         let state = &mut self.updates;
         if state.request.is_some() || self.storage.pending_close {
             return;
+        }
+        // An exit can overtake the cancel response. The user's intent takes
+        // precedence even when that response is lost.
+        if name == "updateCancel" {
+            state.cancel_requested = true;
+            state.restart = false;
+        } else if name == "updateDownload" {
+            state.cancel_requested = false;
         }
         state.generation += 1;
         let rev = state.generation;
@@ -134,16 +147,21 @@ impl Luma {
             if working(state.phase()) {
                 state.poll = Some(current + Duration::from_millis(500));
             }
-            if first && automatic(app.settings()) && app.updates.phase() != "error" {
-                app.updates.next = Some(current + START);
+            if first && automatic(app.settings()) {
+                let delay = if app.updates.phase() == "error" {
+                    DAY
+                } else {
+                    START
+                };
+                app.updates.next = Some(current + delay);
             }
             let state = &app.updates;
             if old != state.phase() {
                 let version = string(&state.status["version"]);
                 match state.phase() {
                     "ready" => app.notice(format!("{} · {version}", tr("Обновление готово"))),
-                    "updated" => app.notice(format!("{}{version}", tr("Установлена версия "))),
-                    "error" => app.notice(explanation(string(&state.status["error"]))),
+                    "updated" => app.notice(format!("{} {version}", tr("Установлена версия"))),
+                    "error" | "cleanup" => app.notice(explanation(string(&state.status["error"]))),
                     _ => {}
                 }
             }
@@ -197,10 +215,10 @@ impl Luma {
                     }
                     if background {
                         app.notice(format!(
-                            "{}{}{}",
-                            tr("Доступна версия "),
+                            "{} {} {}",
+                            tr("Доступна версия"),
                             string(&app.updates.release["latest"]),
-                            tr(" · Настройки → Хранилище")
+                            tr("· Настройки → Хранилище")
                         ));
                     }
                     if app.updates.auto_install(app.settings())
@@ -218,7 +236,9 @@ impl Luma {
         self.storage.pending_close = true;
         let restart = std::mem::take(&mut self.updates.restart);
         self.updates.generation += 1;
-        if !restart && !self.updates.auto_install(self.settings()) {
+        if !restart
+            && (self.updates.cancel_requested || !self.updates.auto_install(self.settings()))
+        {
             self.fire("exitAfterSave", json!([]));
             return;
         }
@@ -323,7 +343,7 @@ impl Luma {
         });
         if !self.updates.error.is_empty() {
             message(ui, &self.updates.error)
-        } else if phase == "error" {
+        } else if matches!(phase, "error" | "cleanup") {
             let error = string(&status["error"]);
             message(ui, explanation(error));
             if matches!(
@@ -370,11 +390,12 @@ impl Luma {
         } else if available {
             message(
                 ui,
-                &format!("{}{}", tr("Доступна версия "), string(&release["latest"])),
+                &format!("{} {}", tr("Доступна версия"), string(&release["latest"])),
             );
         } else if release["latest"].is_string() {
             message(ui, "Новых версий не найдено");
-        } else if phase == "updated" {
+        }
+        if phase == "updated" {
             if status["restartFailed"] == true {
                 message(ui, explanation("restart"));
             }
@@ -390,10 +411,10 @@ impl Luma {
                     self.updates.restart = true;
                     self.close();
                 }
-                if (ready || busy)
+                if (ready || busy || phase == "cleanup")
                     && action(
                         ui,
-                        if ready {
+                        if ready || phase == "cleanup" {
                             "Удалить загрузку"
                         } else {
                             "Отменить загрузку"
@@ -423,13 +444,13 @@ impl Luma {
                     message(
                         ui,
                         &format!(
-                            "Luma {} · {}{}",
+                            "Luma {} · {} {}",
                             string(&release["latest"]),
                             release["size"]
                                 .as_u64()
                                 .unwrap_or_default()
                                 .div_ceil(1048576),
-                            tr(" МБ")
+                            tr("МБ")
                         ),
                     );
                 }
@@ -468,6 +489,41 @@ mod tests {
     }
     fn answer(a: &mut Luma, req: Request, v: Value) {
         a.receive(Event::Result(req.id, Ok(v)))
+    }
+    #[test]
+    fn stored_failure_delays_but_does_not_disable_daily_checks() {
+        let mut a = app();
+        a.updates_init();
+        let req = pop(&mut a, "updateStatus");
+        let before = Instant::now();
+        answer(
+            &mut a,
+            req,
+            json!({"supported":true,"phase":"error","error":"network"}),
+        );
+        assert!(a.updates.next.unwrap() >= before + DAY);
+        a.updates.next = Some(before);
+        a.updates_tick();
+        a.updates_tick();
+        pop(&mut a, "checkVersion");
+    }
+    #[test]
+    fn exit_does_not_arm_an_update_while_cancellation_is_pending() {
+        let mut a = app();
+        a.data["settings"]["autoInstall"] = json!(true);
+        a.updates.status = json!({"supported":true,"phase":"ready","version":"4.0.5"});
+        a.update_command("updateCancel");
+        let cancel = pop(&mut a, "updateCancel");
+        a.close();
+        let sent = a.requests();
+        assert!(sent.iter().any(|r| r.name == "exitAfterSave"));
+        assert!(
+            !sent
+                .iter()
+                .any(|r| matches!(r.name.as_str(), "updateStatus" | "updateInstall"))
+        );
+        answer(&mut a, cancel, json!({"phase":"cancelled"}));
+        assert!(!a.requests().iter().any(|r| r.name == "updateInstall"));
     }
     #[test]
     fn opt_out_and_upgrade_compatibility() {

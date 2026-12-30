@@ -19,11 +19,25 @@ impl Drop for Progress<'_> {
 
 impl Api<'_> {
     pub async fn export(&self, title: &Value, items: &Value, context: &Value) -> Result<Value> {
-        let _active =
-            self.core
-                .exporting
-                .start(Value::Null, false, "Уже идёт экспорт плейлиста")?;
+        let active = self
+            .core
+            .exporting
+            .start(Value::Null, false, "Уже идёт экспорт плейлиста")?;
         let _progress = Progress(&self.core.notify);
+        tokio::select! {
+            biased;
+            _ = active.job.stop.cancelled() => Err(crate::CANCELLED.into()),
+            result = self.export_active(title, items, context, &active.job.stop) => result,
+        }
+    }
+
+    async fn export_active(
+        &self,
+        title: &Value,
+        items: &Value,
+        context: &Value,
+        stop: &tokio_util::sync::CancellationToken,
+    ) -> Result<Value> {
         let uid = self.session.uid()?;
         let plan = self.plan(items, context).await?;
         let items = rows(items);
@@ -41,7 +55,7 @@ impl Api<'_> {
             .ok_or("Укажите название плейлиста")?;
         let title: String = title.chars().take(100).collect();
         let kind = self.create_private(&uid, &title).await?;
-        self.fill(&uid, &kind, items)
+        self.fill(&uid, &kind, items, stop)
             .await
             .map_err(|_| INTERRUPTED.into())
     }
@@ -60,11 +74,20 @@ impl Api<'_> {
         Ok(json!({"track":id,"id":digest,"key":key}))
     }
 
-    async fn fill(&self, uid: &str, kind: &str, items: &[Value]) -> Result<Value> {
+    async fn fill(
+        &self,
+        uid: &str,
+        kind: &str,
+        items: &[Value],
+        stop: &tokio_util::sync::CancellationToken,
+    ) -> Result<Value> {
         let mut entries = Vec::with_capacity(items.len());
         let mut uploaded = Vec::new();
         let mut skipped = 0;
         for (index, item) in items.iter().enumerate() {
+            if stop.is_cancelled() {
+                return Err(crate::CANCELLED.into());
+            }
             if present(&item["file"]) {
                 (self.core.notify)(
                     "progress",

@@ -100,17 +100,20 @@ pub(super) struct Connections {
     qr: Option<PairingCode>,
     waiting: bool,
     binding: bool,
+    keys_active: bool,
 }
 impl Luma {
     pub(super) fn hotkeys_init(&mut self) {
-        let bindings = if self.settings()["keysOn"] == true {
-            keys(&self.settings()["keys"])
-        } else {
-            json!({})
-        };
-        self.action("hotkeys", json!([bindings]));
+        self.bind_keys(
+            self.settings()["keysOn"] == true,
+            keys(&self.settings()["keys"]),
+            false,
+        );
     }
     fn save_keys(&mut self, active: bool, bindings: Value) {
+        self.bind_keys(active, bindings, true);
+    }
+    fn bind_keys(&mut self, active: bool, bindings: Value, save: bool) {
         if self.connections.binding {
             return;
         }
@@ -120,18 +123,28 @@ impl Luma {
             app.connections.binding = false;
             match response {
                 Ok(_) => {
-                    app.set("keysOn", json!(active));
-                    app.set("keys", bindings);
+                    app.connections.keys_active = active;
+                    if save {
+                        app.set("keysOn", json!(active));
+                        app.set("keys", bindings);
+                    }
                     app.temp["keyDraft"] = Value::Null;
                     app.temp["keyError"] = Value::Null;
                 }
-                Err(error) => app.temp["keyError"] = json!(error),
+                Err(error) => {
+                    // Shell retains the previously registered set on conflict.
+                    // A failed startup has no active set, even if keysOn is saved.
+                    app.temp["keyError"] = json!(error);
+                    if !save {
+                        app.notice(error);
+                    }
+                }
             }
         });
     }
     fn key_editor(&mut self, ui: &mut Ui) {
         ui.collapsing(tr("Глобальные сочетания клавиш"),|ui|{
-            let mut active=self.settings()["keysOn"]==true;
+            let mut active=self.connections.keys_active;
             let current=keys(&self.settings()["keys"]);
             let mut draft=if self.temp["keyDraft"].is_object(){self.temp["keyDraft"].clone()}else{current.clone()};
             ui.add_enabled_ui(!self.connections.binding,|ui|{
@@ -388,6 +401,36 @@ impl Luma {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_conflict_preserves_saved_keys_and_allows_one_retry() {
+        let mut a = Luma::with_context(Default::default(), Default::default());
+        let saved = json!({"next":"Ctrl+Shift+N"});
+        a.data["settings"]["keys"] = saved.clone();
+        a.data["settings"]["keysOn"] = json!(true);
+        a.hotkeys_init();
+        let init = a.requests().pop().unwrap();
+        assert_eq!(init.name, "hotkeys");
+        a.receive(crate::Event::Result(init.id, Err("conflict".into())));
+        assert!(!a.connections.keys_active);
+        assert_eq!(a.temp["keyError"], "conflict");
+        assert_eq!(a.settings()["keys"], saved);
+        assert_eq!(a.settings()["keysOn"], true);
+        a.save_keys(true, keys(&saved));
+        a.save_keys(true, keys(&saved));
+        let mut requests = a.requests();
+        assert_eq!(requests.len(), 1);
+        let retry = requests.pop().unwrap();
+        assert_eq!(retry.args, init.args);
+        a.receive(crate::Event::Result(retry.id, Ok(json!(true))));
+        assert!(a.connections.keys_active);
+        assert!(a.temp["keyError"].is_null());
+        a.requests();
+        a.save_keys(true, keys(&Value::Null));
+        let edit = a.requests().pop().unwrap();
+        a.receive(crate::Event::Result(edit.id, Err("conflict".into())));
+        assert!(a.connections.keys_active);
+        assert_eq!(a.settings()["keys"]["next"], saved["next"]);
+    }
     #[test]
     fn retained_bindings_and_opt_out() {
         let values = keys(&json!({"next":"Ctrl+Shift+N","retired":"Ctrl+Alt+L"}));

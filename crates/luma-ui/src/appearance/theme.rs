@@ -171,7 +171,7 @@ impl Luma {
             let (r, _) = ui.allocate_exact_size(vec2(full, 39.), Sense::hover());
             let control = ui.make_persistent_id(("look", index));
             let select = Rect::from_min_max(r.min, pos2(r.right() - 45., r.bottom()));
-            let response = hit(ui, select, control, name, Sense::click());
+            let response = raw_hit(ui, select, control, name, Sense::click());
             let p = ui.painter();
             glass(
                 p,

@@ -38,6 +38,23 @@ pub(super) fn ok(app: &mut Luma, op: &str, value: Value) {
     app.receive(HostEvent::Result(req.id, Ok(value)));
 }
 #[test]
+fn file_tool_history_restores_the_panel_but_never_carries_it_to_another_profile() {
+    let mut app = fixture();
+    app.file_page(Page::Health);
+    app.navigate("home");
+    app.history_go(false);
+    assert_eq!(app.nav.page, "tools");
+    assert_eq!(app.files.page, Page::Health);
+    app.history_go(true);
+    assert_eq!(app.nav.page, "home");
+    app.install(&mut json!({"profile":{"epoch":43},"data":{}}))
+        .unwrap();
+    app.history_go(false);
+    assert_eq!(app.nav.page, "home");
+    assert_eq!(app.files.page, Page::Folders);
+}
+
+#[test]
 fn sparse_and_legacy_tags_recover_the_correct_index_after_a_move() {
     let mut app = fixture();
     let mut records: Vec<_> = (0..100)

@@ -424,17 +424,18 @@ pub async fn thumbnail(data: &[u8]) -> Option<Thumbnail> {
         smtc::from_png(data).await
     }
 }
-pub fn native_art(epoch: u64, serial: u64, thumb: &Thumbnail) {
+pub fn native_art(epoch: u64, serial: u64, thumb: &Thumbnail) -> bool {
     SESSION.with(|slot| {
         if let Ok(state) = slot.try_borrow()
             && let Some(s) = state.as_ref()
             && s.last.accepts_art(epoch, serial)
             && let Some(c) = s.controls.as_ref().filter(|s| s.active)
         {
+            let result = c.art(thumb);
             #[cfg(feature = "qa")]
-            probe::result("coverHr", &c.art(thumb));
-            #[cfg(not(feature = "qa"))]
-            let _ = c.art(thumb);
+            probe::result("coverHr", &result);
+            return result.is_ok();
         }
-    });
+        false
+    })
 }

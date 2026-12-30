@@ -373,6 +373,167 @@ fn file_tags_stay_with_the_current_profile() -> Result<()> {
 }
 
 #[test]
+fn endpoint_level_and_eq_stay_personal_after_restart() -> Result<()> {
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let mut hub = profiles::Hub::default();
+    let open = |uid| json!({"account":{"uid":uid},"snapshot":{}});
+    for (uid, level, bass) in [(711, 0.76, 3), (712, 0.12, -2)] {
+        let profile = hub.run(&root, "profileOpen", open(uid))?;
+        let initial = hub.run(&root, "storageRead", Value::Null)?;
+        assert!(initial["settings"]["outputSound"]["dev"].is_null());
+        if uid == 712 {
+            assert_eq!(initial["settings"]["outputs"]["dev"], "headphones");
+            assert_eq!(initial["settings"]["keysOn"], true);
+        }
+        hub.run(
+            &root,
+            "storageWrite",
+            json!({"epoch":profile["epoch"],"value":{"settings":{
+                "keysOn":true,"outputs":{"dev":"headphones"},"lastSoundOutput":"dev",
+                "outputSound":{"dev":{"volume":level,"eq":{"bass":bass}}}
+            }}}),
+        )?;
+    }
+    drop(hub);
+    let mut hub = profiles::Hub::default();
+    for (uid, level, bass) in [(711, 0.76, 3), (712, 0.12, -2)] {
+        hub.run(&root, "profileOpen", open(uid))?;
+        let state = hub.run(&root, "storageRead", Value::Null)?;
+        assert_eq!(
+            state["settings"]["outputSound"]["dev"],
+            json!({"volume":level,"eq":{"bass":bass}})
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn old_shared_output_can_only_lower_the_level_once_and_preserves_mute() -> Result<()> {
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let mut hub = profiles::Hub::default();
+    let profile = hub.run(&root, "profileOpen", json!({"snapshot":{}}))?;
+    hub.run(
+        &root,
+        "storageWrite",
+        json!({"epoch":profile["epoch"],"value":{
+            "volume":0,"beforeMute":0.9,"settings":{"lastSoundOutput":"dev"}
+        }}),
+    )?;
+    drop(hub);
+    let db = connect(&root.with_file_name("v6").join("device.sqlite3"))?;
+    db.execute("INSERT INTO device_values VALUES('common',?)",
+        [json!({"outputs":{"dev":"headphones"},"outputSound":{"dev":{"volume":0.12,"eq":{"bass":8}}}}).to_string()])?;
+    drop(db);
+    let mut hub = profiles::Hub::default();
+    let profile = hub.run(&root, "profileOpen", json!({}))?;
+    let state = hub.run(&root, "storageRead", Value::Null)?;
+    assert_eq!(state["volume"], 0);
+    assert_eq!(state["beforeMute"], 0.12);
+    assert_eq!(state["settings"]["outputs"]["dev"], "headphones");
+    assert!(state["settings"]["outputSound"]["dev"].is_null());
+    hub.run(
+        &root,
+        "storageWrite",
+        json!({"epoch":profile["epoch"],"value":{"volume":0.5}}),
+    )?;
+    hub.run(&root, "profileOpen", json!({}))?;
+    assert_eq!(hub.run(&root, "storageRead", Value::Null)?["volume"], 0.5);
+    Ok(())
+}
+
+#[test]
+fn bad_legacy_playlist_rejects_the_whole_selection_and_keeps_the_offer() -> Result<()> {
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let mut hub = profiles::Hub::default();
+    let profile = hub.run(
+        &root,
+        "profileOpen",
+        json!({"snapshot":{
+            "lists":[{"id":"ok","tracks":[]},42],"history":[{"id":"a"}]
+        }}),
+    )?;
+    let request = json!({"epoch":profile["epoch"],"value":{"groups":["history","collections"]}});
+    for _ in 0..2 {
+        assert!(hub.run(&root, "importSelected", request.clone()).is_err());
+        assert_eq!(hub.run(&root, "profileInfo", Value::Null)?, profile);
+        let state = hub.run(&root, "storageRead", Value::Null)?;
+        assert_eq!(state["history"], json!([]));
+        assert_eq!(state["lists"], json!([]));
+    }
+    hub.run(
+        &root,
+        "importSelected",
+        json!({"epoch":profile["epoch"],"value":{"groups":["history"]}}),
+    )?;
+    assert_eq!(
+        hub.run(&root, "storageRead", Value::Null)?["history"][0]["id"],
+        "a"
+    );
+    Ok(())
+}
+
+#[test]
+fn partial_legacy_import_and_later_expire_on_restart_even_after_upgrade() -> Result<()> {
+    let root = fixture().join("v5");
+    fs::create_dir(&root)?;
+    let mut hub = profiles::Hub::default();
+    let profile = hub.run(
+        &root,
+        "profileOpen",
+        json!({"snapshot":{
+            "queue":[{"id":"b"}],"position":0,"history":[{"id":"a"}],"journal":[],
+            "counts":{"played":0,"failed":3,"replaced":0}
+        }}),
+    )?;
+    hub.run(
+        &root,
+        "importSelected",
+        json!({"epoch":profile["epoch"],"value":{"groups":["history"]}}),
+    )?;
+    assert_eq!(hub.run(&root, "profileOpen", json!({}))?["deferred"], true);
+    drop(hub);
+    let db = connect(&root.with_file_name("v6").join("device.sqlite3"))?;
+    db.execute_batch(
+        "DELETE FROM device_values WHERE key='groupsV2';
+        INSERT INTO device_values VALUES('deferred','true'),('groups','{\"queue\":1}');",
+    )?;
+    drop(db);
+    let mut again = profiles::Hub::default();
+    let remaining = json!({"queue":1,"statistics":3});
+    let profile = again.run(&root, "profileOpen", json!({}))?;
+    assert_eq!(profile["groups"], remaining);
+    assert_eq!(profile["deferred"], false);
+    again.run(&root, "deferImport", profile)?;
+    assert_eq!(
+        again.run(&root, "profileInfo", Value::Null)?["deferred"],
+        true
+    );
+    drop(again);
+    let mut again = profiles::Hub::default();
+    let profile = again.run(&root, "profileOpen", json!({}))?;
+    assert_eq!(profile["groups"], remaining);
+    assert_eq!(profile["deferred"], false);
+    again.run(
+        &root,
+        "importSelected",
+        json!({"epoch":profile["epoch"],
+        "value":{"groups":["queue","history","statistics"]}}),
+    )?;
+    let state = again.run(&root, "storageRead", Value::Null)?;
+    assert_eq!(state["history"], json!([{"id":"a"}]));
+    assert_eq!(state["queue"], json!([{"id":"b"}]));
+    assert_eq!(state["counts"]["failed"], 3);
+    assert_eq!(
+        again.run(&root, "profileInfo", Value::Null)?["groups"],
+        json!({})
+    );
+    Ok(())
+}
+
+#[test]
 fn separate_profiles_share_files_and_only_published_lists() -> Result<()> {
     let v5 = fixture().join("v5");
     fs::create_dir(&v5)?;

@@ -10,7 +10,8 @@ async function copy() {
   const { owner, epoch, marker, library } = await send({ op: 'identity' })
   if (library) {
     window.__lumaTestLibrary?.()
-    const { state } = legacyState(localStorage)
+    const { state, warning } = legacyState(localStorage)
+    if (warning) state.migrationWarning = warning
     const data = new TextEncoder().encode(JSON.stringify(state))
     const part = 192 * 1024
     for (let offset = 0; offset < data.length; offset += part) {

@@ -71,7 +71,7 @@ impl Luma {
         ui.horizontal_wrapped(|ui| {
             if compact {
                 if size > 0 {
-                    message(ui, &format!("{}{}{size}", slot + 1, tr(" из ")));
+                    message(ui, &format!("{} {} {size}", slot + 1, tr("из")));
                 }
                 if action(ui, "Все треки") {
                     self.navigate("queue");

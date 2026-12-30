@@ -92,6 +92,47 @@ fn desktop_and_drawer_render_within_their_viewports() {
 }
 
 #[test]
+fn manual_timed_mix_keeps_forecast_and_rejects_pending_and_future_replans() {
+    let mut app = fixture("mix");
+    app.ready = true;
+    app.epoch = 7;
+    let queue = Value::Array(rows(&app.data["files"])[..3].to_vec());
+    app.play_selection(&queue, 0, true);
+    app.player_event(json!({"event":"started","serial":app.player.serial}));
+    let end = millis() + 400_000;
+    app.temp["mixGoal"] = json!({"end":end,"pool":[],"paused":true});
+    app.mix_tick();
+    let pending = request(&mut app, "discovery");
+    assert_eq!(pending.args[0], "replan");
+    app.reorder(1, Some(2));
+    let edited = app.data["queue"].clone();
+    assert_eq!(edited[1]["id"], queue[2]["id"]);
+    assert_eq!(app.temp["mixGoal"]["end"], end);
+    assert_eq!(app.temp["finiteMix"], true);
+    app.receive(HostEvent::Result(pending.id, Ok(queue)));
+    let before = app.mix_seconds_left();
+    app.control("pause");
+    app.mix_tick();
+    app.set("rate", json!(2.));
+    app.control("play");
+    app.player_event(json!({"event":"started","serial":app.player.serial}));
+    app.mix_tick();
+    assert!(app.mix_seconds_left() < before);
+    assert_eq!(app.data["queue"], edited);
+    assert_eq!(app.temp["mixGoal"]["end"], end);
+    app.data["settings"]["autoplay"] = true.into();
+    app.select_slot(2, 0.);
+    app.player_event(json!({"event":"started","serial":app.player.serial}));
+    app.player_event(json!({"event":"ended","serial":app.player.serial}));
+    assert!(!app.player.playing && !app.player.loading);
+    assert!(
+        !app.requests()
+            .iter()
+            .any(|r| r.name == "continuation" || r.args[0] == "replan")
+    );
+}
+
+#[test]
 fn private_sense_is_local_and_never_mutates_remembered_mix() {
     let mut app = fixture("sense");
     app.data["settings"]["privateMode"] = json!(true);

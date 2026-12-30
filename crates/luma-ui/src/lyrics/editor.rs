@@ -63,8 +63,10 @@ impl Editor {
         self.history.current.cursor = Cursor { line, word: 0 };
         self.locate = true;
     }
-    fn input(&mut self, ui: &mut Ui) {
-        let key = ui.make_persistent_id("personal-lyrics");
+    fn input(&mut self, ui: &mut Ui, key: Id, active: bool) {
+        if !active {
+            ui.memory_mut(|m| m.surrender_focus(key));
+        }
         let mut draft = self.history.current.text.clone();
         let mut output = TextEdit::multiline(&mut draft)
             .id(key)
@@ -110,7 +112,7 @@ impl Editor {
         {
             self.history.current.cursor = Cursor { line, word: 0 };
         }
-        if self.locate {
+        if self.locate && active {
             self.locate = false;
             let position = self
                 .history
@@ -276,8 +278,13 @@ impl Luma {
                 publish = button(ui, "Check", say("Применить", "Apply"), true);
             }
         } else {
+            let key = ui.make_persistent_id("personal-lyrics");
+            let active = !self.shortcuts_blocked(ui.ctx()) && self.temp["quick"] != true;
+            let owns_keys = active && ui.memory(|m| m.focused().is_none_or(|id| id == key));
             let command = ui.input_mut(|i| {
-                if i.consume_key(Modifiers::CTRL, Key::Enter) {
+                if !owns_keys {
+                    ""
+                } else if i.consume_key(Modifiers::CTRL, Key::Enter) {
                     "stamp"
                 } else if i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Z)
                     || i.consume_key(Modifiers::CTRL, Key::Y)
@@ -349,7 +356,7 @@ impl Luma {
             ScrollArea::vertical()
                 .id_salt(("editor", self.player.serial))
                 .max_height(240.)
-                .show(ui, |ui| ed.input(ui));
+                .show(ui, |ui| ed.input(ui, key, active));
             if !busy && !doc.limited() && !ed.changed {
                 let text = &ed.history.current.text;
                 if let Some(next) = target(text, ed.history.current.cursor, ed.words) {
@@ -451,4 +458,52 @@ impl Luma {
         }
         self.library_lyrics.editor = Some(ed);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn undo_in_a_playlist_dialog_does_not_change_the_lyrics_draft() {
+    use crate::chrome::tests::{frame, press};
+    let mut app = Luma::with_context(Context::default(), Default::default());
+    app.ready = true;
+    app.epoch = 42;
+    app.nav.visible = true;
+    app.nav.page = "home".into();
+    app.player.active = json!({"id":"local-hello","file":"hello","title":"Fixture"});
+    app.player.serial = 7;
+    app.player.duration = 125.;
+    app.drawer("lyrics");
+    app.load_lyrics(true);
+    app.temp["lyrics"]["tab"] = json!("editor");
+    let mut editor = Editor::new("one".into(), &app.context, 125.);
+    editor.update(
+        Revision {
+            text: "two".into(),
+            cursor: Cursor::default(),
+        },
+        false,
+    );
+    assert!(editor.history.undoable());
+    app.library_lyrics.editor = Some(editor);
+    app.new_playlist();
+    frame(&mut app, vec![]);
+    frame(&mut app, vec![Event::Text("Sample".into())]);
+    assert_eq!(app.temp["listName"], "Sample");
+    let ctrl = Modifiers::CTRL | Modifiers::COMMAND;
+    press(&mut app, Key::Z, ctrl);
+    assert_eq!(app.nav.modal, "create");
+    assert_eq!(app.lyric_record()["draft"]["text"], "two");
+    assert_eq!(app.temp["listName"], "");
+    press(&mut app, Key::Escape, Modifiers::NONE);
+    assert!(app.nav.modal.is_empty());
+    press(&mut app, Key::K, ctrl);
+    frame(&mut app, vec![Event::Text("Query".into())]);
+    assert_eq!(app.nav.query, "Query");
+    press(&mut app, Key::Z, ctrl);
+    assert_eq!(app.nav.query, "");
+    assert_eq!(app.lyric_record()["draft"]["text"], "two");
+    press(&mut app, Key::Escape, Modifiers::NONE);
+    assert_eq!(app.nav.drawer, "lyrics");
+    press(&mut app, Key::Z, ctrl);
+    assert_eq!(app.lyric_record()["draft"]["text"], "one");
 }

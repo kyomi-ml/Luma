@@ -133,7 +133,7 @@ impl Luma {
             return;
         }
         let mut step = 0;
-        if self.deck_open() {
+        if self.deck_open() && !self.shortcuts_blocked(ui.ctx()) {
             step = gestures(ui, r, &mut self.temp[STATE]);
             let key = ui.input(|i| {
                 i.events.iter().find_map(|e| match e {

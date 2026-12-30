@@ -67,6 +67,7 @@ impl Luma {
         self.put("journal", json!([]));
         self.put("history", json!([]));
         self.put("counts", json!({"played":0,"failed":0,"replaced":0}));
+        self.forget_last_mix();
         self.temp["replay"] = Value::Null;
         self.temp["filterKey"] = Value::Null;
     }

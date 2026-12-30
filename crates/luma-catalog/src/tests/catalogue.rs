@@ -1,4 +1,22 @@
 use super::*;
+
+#[tokio::test]
+async fn invalid_search_is_distinct_from_an_empty_response() {
+    let f = Fixture::logged(|r| match r.path.as_str() {
+        "/search" => match r.param("text")[0].as_str() {
+            "null" => Reply::result(Value::Null),
+            "invalid" => Reply::result(json!({"tracks":{"results":false}})),
+            _ => Reply::result(json!({"tracks":{"results":[]}})),
+        },
+        _ => panic!("unexpected endpoint"),
+    })
+    .await;
+    for query in ["null", "invalid"] {
+        assert!(f.call("search", &[json!(query)]).await.is_err());
+    }
+    let empty = f.call("search", &[json!("empty")]).await.unwrap();
+    assert_eq!(empty["tracks"], json!([]));
+}
 use crate::{
     http::yandex_url,
     model::{album, track_in, valid_track},

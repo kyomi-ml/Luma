@@ -92,7 +92,13 @@ impl Core {
             // A read failure must not mark the legacy migration as complete.
             let mut initial = json!({"account":account});
             initial["snapshot"] = self.library_snapshot().await?;
+            let warning = initial["snapshot"]
+                .as_object_mut()
+                .and_then(|state| state.remove("migrationWarning"));
             info = self.db("profileOpen", initial).await?;
+            if let Some(Value::String(message)) = warning {
+                info["migrationWarning"] = json!(message);
+            }
         }
         let epoch = info["epoch"]
             .as_u64()
@@ -119,8 +125,12 @@ impl Core {
             && info["unowned"].as_array().is_none_or(Vec::is_empty)
             && info["groups"].as_object().is_none_or(|o| o.is_empty())
             && data["homeLayout"].is_null();
-        let mut result =
-            json!({"firstLaunch":welcome,"tray":self.tray,"reduced":super::window::reduced()});
+        let mut result = json!({
+            "firstLaunch": welcome,
+            "tray": self.tray,
+            "reduced": super::window::reduced(),
+            "solid": super::window::reduced_transparency()
+        });
         result["startupMs"] = json!({"profile":profile_ms,"library":library_ms,"storage":started.elapsed().as_millis()-profile_ms-library_ms,"total":started.elapsed().as_millis()});
         result["profile"] = info;
         result["data"] = data;
@@ -199,7 +209,7 @@ impl Core {
         let (formats, limit): (&[&str], usize) = match kind {
             "playlist" => (
                 &[
-                    "xml", "txt", "csv", "json", "tsv", "m3u", "m3u8", "pls", "wpl", "xspf",
+                    "xml", "txt", "csv", "json", "tsv", "m3u", "m3u8", "pls", "wpl",
                 ],
                 8 * 1024 * 1024,
             ),
@@ -429,7 +439,10 @@ impl Core {
             "resourceHint" => Ok(resources::hint()),
             "catalogPreview" | "upload" => {
                 let context = self
-                    .db("yandexContext", json!({"epoch":epoch,"op":"owned"}))
+                    .db(
+                        "yandexContext",
+                        json!({"epoch":epoch,"op":"owned","export":true}),
+                    )
                     .await?;
                 self.service
                     .request(name, json!([args[0], args[1], context]))

@@ -316,7 +316,7 @@ impl Luma {
                         continue;
                     }
                     let name = string(&item["title"]);
-                    let open = hit(
+                    let open = raw_hit(
                         ui,
                         r.with_max_x(r.right() - 45.),
                         out.id.with("release"),
@@ -400,7 +400,7 @@ impl Luma {
                             continue;
                         }
                         let name = string(&artist["title"]);
-                        let response = hit(
+                        let response = raw_hit(
                             ui,
                             r.with_max_x(r.right() - 46.),
                             out.id.with("artist"),
