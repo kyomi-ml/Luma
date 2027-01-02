@@ -1,5 +1,6 @@
 //! Tray commands are snapshots. A stale Like click carries the old occurrence
 //! ticket and cannot toggle the current recording after a track/profile change.
+pub(crate) mod palette;
 use crate::{Ui, reveal, send};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -120,7 +121,7 @@ fn menu(app: &AppHandle, view: &Status) -> tauri::Result<Menu<Wry>> {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let menu = menu(app, &status(&Value::Null))?;
-    TrayIconBuilder::with_id(PLAYER)
+    let icon = TrayIconBuilder::with_id(PLAYER)
         .tooltip("Luma")
         .icon(tauri::image::Image::from_bytes(include_bytes!(
             "../../public/tray.png"
@@ -156,6 +157,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build(app)?;
+    let _ = icon.with_inner_tray_icon(|tray| {
+        // SAFETY: Tauri runs this closure on the icon owner's thread.
+        unsafe { palette::attach(tray.window_handle(), "graphite") };
+    });
     Ok(())
 }
 
@@ -198,6 +203,15 @@ pub fn apply(app: &AppHandle, snapshot: Value) {
             return;
         };
         session.revision.store(revision, Ordering::Release);
+        let palette = match snapshot["silver"].as_str() {
+            Some("black") => "black",
+            Some("silver") => "silver",
+            _ => "graphite",
+        };
+        let _ = icon.with_inner_tray_icon(move |tray| {
+            // SAFETY: the live tray handle belongs to this UI thread.
+            unsafe { palette::attach(tray.window_handle(), palette) };
+        });
         let view = status(&snapshot);
         if icon.set_tooltip(Some(&view.tooltip)).is_err()
             || menu(&h, &view)

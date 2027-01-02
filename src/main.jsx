@@ -409,7 +409,7 @@ function App({ warning }) {
     return selectVersion(t, choices[t.id], db.tracks[t.id], custom[t.id], merge)
   }
   const p = usePlayer({ resolve, notice, settings, chart, files, change })
-  useTrayStatus({ p, settings, liked, like, profile })
+  useTrayStatus({ p, settings, silver: look.visual.silver, liked, like, profile })
   const now = p.selected
   useFileMatches({
     uid: p.privateTrack ? '' : matchUid, files: manual.files, selected: now?.file, matches, save: saveFileMatches,

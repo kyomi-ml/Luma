@@ -496,6 +496,7 @@ impl eframe::App for Host {
         } else {
             self.app.background_tick(ctx);
         }
+        self.shell.set_palette(self.app.tray_palette());
         if self.app.overlay_visible() {
             let id = egui::ViewportId::from_hash_of("luma-lyrics");
             let options = egui::ViewportBuilder::default()

@@ -1812,7 +1812,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luma-discovery"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "chrono",
  "fancy-regex",
@@ -1824,7 +1824,7 @@ dependencies = [
 
 [[package]]
 name = "luma-engine"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "cpal",
  "crossbeam-channel",
@@ -1839,7 +1839,7 @@ dependencies = [
 
 [[package]]
 name = "luma-import"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "base64 0.22.1",
  "indexmap",
@@ -1853,7 +1853,7 @@ dependencies = [
 
 [[package]]
 name = "luma-links"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1872,7 +1872,7 @@ dependencies = [
 
 [[package]]
 name = "luma-queue"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "luma-discovery",
  "luma-links",
@@ -1882,7 +1882,7 @@ dependencies = [
 
 [[package]]
 name = "luma-replay"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "ab_glyph",
  "chrono",
@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "luma-ui"
-version = "4.0.5"
+version = "4.0.6"
 dependencies = [
  "bytemuck",
  "chrono",

@@ -5,7 +5,7 @@ import { uiLocale } from './uiText.mjs'
 
 // Do not send track IDs, local paths or private titles to the shell. A menu
 // item carries a one-use ticket for this exact playback occurrence and state.
-export function useTrayStatus({ p, settings, liked, like, profile }) {
+export function useTrayStatus({ p, settings, silver, liked, like, profile }) {
   const hidden = !!(settings.privateMode || p.privateTrack)
   const raw = p.activeRaw
   const matching = !!raw?.id && p.active?.id === raw.id
@@ -30,8 +30,10 @@ export function useTrayStatus({ p, settings, liked, like, profile }) {
   const consumed = useRef(null)
   const version = useRef(0)
   const english = useRef(false)
+  const palette = useRef(silver)
   useLayoutEffect(() => {
     english.current = settings.language === 'en'
+    palette.current = silver
     action.current = ticket ? { id: raw.id, ticket, run: () => like(raw), current: p.watchSelection() } : null
   })
   useLayoutEffect(() => {
@@ -44,6 +46,7 @@ export function useTrayStatus({ p, settings, liked, like, profile }) {
         epoch,
         revision: ++version.current,
         en: english.current,
+        silver: palette.current,
         state: 'idle',
         hidden: true,
         title: '',
@@ -77,6 +80,7 @@ export function useTrayStatus({ p, settings, liked, like, profile }) {
       epoch: profile.epoch,
       revision: ++version.current,
       en: settings.language === 'en',
+      silver,
       hidden,
       state,
       title,
@@ -88,6 +92,7 @@ export function useTrayStatus({ p, settings, liked, like, profile }) {
   }, [
     profile.epoch,
     settings.language,
+    silver,
     state,
     title,
     ticket,

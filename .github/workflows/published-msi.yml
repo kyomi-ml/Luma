@@ -37,6 +37,7 @@ jobs:
           - { mode: player, baseline: '4.0.2' }
           - { mode: player, baseline: '4.0.3' }
           - { mode: player, baseline: '4.0.4' }
+          - { mode: player, baseline: '4.0.5' }
     runs-on: windows-latest
     timeout-minutes: 18
     defaults:
@@ -126,7 +127,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Save verified recovery dialog screenshots
-        if: always() && (matrix.baseline == '3.2.0' || matrix.baseline == '3.2.1' || matrix.baseline == '3.2.2' || matrix.baseline == '3.2.3' || matrix.baseline == '3.3.0' || matrix.baseline == '3.3.1' || matrix.baseline == '3.4.0' || matrix.baseline == '4.0.0' || matrix.baseline == '4.0.1' || matrix.baseline == '4.0.2' || matrix.baseline == '4.0.3' || matrix.baseline == '4.0.4')
+        if: always() && (matrix.baseline == '3.2.0' || matrix.baseline == '3.2.1' || matrix.baseline == '3.2.2' || matrix.baseline == '3.2.3' || matrix.baseline == '3.3.0' || matrix.baseline == '3.3.1' || matrix.baseline == '3.4.0' || matrix.baseline == '4.0.0' || matrix.baseline == '4.0.1' || matrix.baseline == '4.0.2' || matrix.baseline == '4.0.3' || matrix.baseline == '4.0.4' || matrix.baseline == '4.0.5')
         uses: actions/upload-artifact@v4
         with:
           name: noctlume-msi-recovery-${{ matrix.baseline }}

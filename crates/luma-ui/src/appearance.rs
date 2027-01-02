@@ -68,6 +68,13 @@ impl Luma {
             .map_or_else(|| self.settings(), |v| &v.value["look"])
     }
 
+    pub fn tray_palette(&self) -> &str {
+        match string(&self.effective_look()["silver"]) {
+            palette @ ("black" | "silver") => palette,
+            _ => "graphite",
+        }
+    }
+
     pub(crate) fn appearance_view(&mut self, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 9.;
         self.sound_choice(
@@ -195,4 +202,18 @@ impl Luma {
             self.set(key, json!(n.round() as u8));
         }
     }
+}
+
+#[test]
+fn tray_palette_follows_preview_and_restores_the_saved_color_on_cancel() {
+    let mut app = Luma::with_context(Context::default(), Default::default());
+    app.data["settings"]["silver"] = json!("invalid");
+    assert_eq!(app.tray_palette(), "graphite");
+    app.data["settings"]["silver"] = json!("silver");
+    let mut preview = app.theme_snapshot();
+    preview["look"]["silver"] = json!("black");
+    app.preview_theme(Some(preview));
+    assert_eq!(app.tray_palette(), "black");
+    app.appearance.theme.preview = None;
+    assert_eq!(app.tray_palette(), "silver");
 }

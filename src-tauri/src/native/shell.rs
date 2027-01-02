@@ -93,6 +93,7 @@ fn parse(bindings: &Value) -> Result<Vec<(&'static str, HotKey)>, String> {
 
 pub struct Shell {
     tray: Option<TrayIcon>,
+    palette: String,
     last: Value,
     manager: Option<GlobalHotKeyManager>,
     keys: Vec<(&'static str, HotKey)>,
@@ -119,6 +120,7 @@ impl Shell {
         if cfg!(any(test, feature = "qa")) {
             return Self {
                 tray: None,
+                palette: String::new(),
                 last: Value::Null,
                 manager: None,
                 keys: vec![],
@@ -133,6 +135,7 @@ impl Shell {
         }));
         Self {
             tray,
+            palette: String::new(),
             last: Value::Null,
             manager,
             keys: vec![],
@@ -143,6 +146,15 @@ impl Shell {
     }
     pub fn ready(&self) -> bool {
         self.tray.is_some()
+    }
+    pub fn set_palette(&mut self, name: &str) {
+        if self.palette != name
+            && let Some(icon) = &self.tray
+        {
+            // SAFETY: Shell owns the tray icon on the native event-loop thread.
+            unsafe { crate::player_tray::palette::attach(icon.window_handle(), name) };
+            name.clone_into(&mut self.palette);
+        }
     }
     pub fn bind(&mut self, bindings: &Value) -> Reply {
         let keys = parse(bindings)?;
